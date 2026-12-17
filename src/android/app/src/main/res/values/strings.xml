@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- Foreground Service -->
+  <string name="fg_channel_name">Background Service</string>
+  <string name="fg_channel_desc">SyncClipboard background sync service</string>
+  <string name="fg_notification_running">Background service running</string>
+  <string name="fg_notification_stopping">Stopping...</string>
+  <string name="fg_action_temp_stop">Pause</string>
+  <string name="fg_action_stop">Stop</string>
+  <string name="fg_timeout_content">System limits background tasks to 6 hours after the main screen is closed. Tap to restart.</string>
+
+  <!-- Shortcut -->
+  <string name="shortcut_download_label">Download</string>
+  <string name="shortcut_upload_label">Upload</string>
+
+  <!-- Tile (Quick Settings) -->
+  <string name="tile_download_label">Download</string>
+  <string name="tile_upload_label">Upload</string>
+  <string name="process_text_label">Upload</string>
+
+  <!-- SMS Forwarder -->
+  <string name="sms_channel_name">SMS Verification Code Upload</string>
+  <string name="sms_channel_desc">SMS verification code background upload notification</string>
+  <string name="sms_processing">Processing SMS verification code…</string>
+  <string name="sms_uploaded_title">Verification code uploaded: %s</string>
+  <string name="sms_auto_close">Auto close in 30 seconds</string>
+  <string name="sms_upload_failed">Verification code upload failed: %s</string>
+  <string name="sms_cancel">Cancel</string>
+</resources>

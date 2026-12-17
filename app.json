@@ -1,0 +1,61 @@
+{
+  "expo": {
+    "name": "SyncClipboard",
+    "slug": "syncclipboard-mobile",
+    "scheme": "syncclipboard",
+    "version": "1.1.8",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#ffffff"
+    },
+    "ios": {
+      "supportsTablet": true
+    },
+    "android": {
+      "versionCode": 162,
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#ffffff"
+      },
+      "predictiveBackGestureEnabled": false,
+      "package": "com.jericx.syncclipboardmobile",
+      "permissions": ["android.permission.REQUEST_INSTALL_PACKAGES"]
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "./plugins/build/withNativeLogger.js",
+      "./plugins/build/withNetworkSecurityConfig.js",
+      "./plugins/build/withQuickSettingsTileManifest.js",
+      "./plugins/build/withProcessTextManifest.js",
+      "./plugins/build/withQuickActionActivity.js",
+      "./plugins/build/withShareActivity.js",
+      "./plugins/build/withServiceRestartActivity.js",
+      "./plugins/build/withAndroidNativeCode.js",
+      "./plugins/build/withClipboardOverlayPermission.js",
+      "./plugins/build/withNativeUtilPermission.js",
+      "./plugins/build/withSmsPermission.js",
+      "./plugins/build/withStaticSmsReceiver.js",
+      "./plugins/build/withForegroundService.js",
+      "./plugins/build/withShizukuProvider.js",
+      "./plugins/build/withDarkSplashScreen.js",
+      "./plugins/build/withAbiSplits.js",
+      [
+        "expo-sharing",
+        {
+          "android": {
+            "enabled": false,
+            "singleShareMimeTypes": ["*/*"]
+          }
+        }
+      ],
+      "expo-localization",
+      "expo-sqlite"
+    ]
+  }
+}
