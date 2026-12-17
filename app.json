@@ -1,8 +1,8 @@
 {
   "expo": {
-    "name": "SyncClipboard",
-    "slug": "syncclipboard-mobile",
-    "scheme": "syncclipboard",
+    "name": "YClipboard",
+    "slug": "yclipboard",
+    "scheme": "yclipboard",
     "version": "1.1.8",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -22,7 +22,7 @@
         "backgroundColor": "#ffffff"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "com.jericx.syncclipboardmobile",
+      "package": "com.yagay.yclipboard",
       "permissions": ["android.permission.REQUEST_INSTALL_PACKAGES"]
     },
     "web": {

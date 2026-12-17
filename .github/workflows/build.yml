@@ -6,11 +6,9 @@ permissions:
 on:
   push:
     branches:
-      - main
-      - dev
-      - ci
+      - upstream-ci-disabled
     tags:
-      - 'v*'
+      - 'upstream-disabled-*'
 
 jobs:
   code-style:
@@ -32,4 +30,5 @@ jobs:
     name: Publish Gitee Release
     needs: [code-style, android-build, unit-tests]
     uses: ./.github/workflows/publish-gitee-release.yml
+    if: ${{ false }}
     secrets: inherit

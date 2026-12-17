@@ -54,7 +54,7 @@ beforeEach(() => {
   originalActEnvironment = testGlobal.IS_REACT_ACT_ENVIRONMENT;
   testGlobal.IS_REACT_ACT_ENVIRONMENT = true;
   mockSettingsStore.setState({ isLoaded: false });
-  jest.spyOn(Linking, 'getInitialURL').mockResolvedValue('syncclipboard://home');
+  jest.spyOn(Linking, 'getInitialURL').mockResolvedValue('yclipboard://home');
   (networkAutoSwitchService.ensureCurrentServer as jest.Mock).mockResolvedValue(undefined);
   (requestServiceRuntime as jest.Mock).mockRejectedValue(new Error('Headless unavailable'));
   jest.spyOn(console, 'error').mockImplementation(() => {});

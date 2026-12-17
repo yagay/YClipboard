@@ -1,0 +1,84 @@
+package expo.modules.shizukuclipboard
+
+import android.app.Application
+import android.content.BroadcastReceiver
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.Build
+import android.os.ResultReceiver
+import io.github.libxposed.api.XposedModule
+import io.github.libxposed.api.XposedModuleInterface
+
+/** API 102. Only SystemUI, authenticated requests, no network, no clipboard history. */
+class YClipboardXposedEntry : XposedModule() {
+    private var receiver: BroadcastReceiver? = null
+    private var context: Context? = null
+
+    override fun onPackageLoaded(param: XposedModuleInterface.PackageLoadedParam) {
+        if (param.packageName != PrivilegedClipboardProtocol.SYSTEM_UI) return
+        runCatching {
+            val className = param.applicationInfo.className ?: Application::class.java.name
+            val clazz = param.defaultClassLoader.loadClass(className)
+            val create = clazz.getMethod("onCreate")
+            hook(create).intercept { chain ->
+                val result = chain.proceed()
+                val app = chain.thisObject as? Application
+                if (app != null) runCatching { install(app) }
+                result
+            }
+        }
+    }
+
+    private fun install(app: Application) {
+        if (Application.getProcessName() != PrivilegedClipboardProtocol.SYSTEM_UI || receiver != null) return
+        val rx = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                if (intent.action != PrivilegedClipboardProtocol.REQUEST) return
+                if (Build.VERSION.SDK_INT >= 34 && sentFromUid >= 0) {
+                    val expected = runCatching {
+                        context.packageManager.getApplicationInfo(PrivilegedClipboardProtocol.APP_PACKAGE, 0).uid
+                    }.getOrNull()
+                    if (expected != sentFromUid) return
+                }
+                @Suppress("DEPRECATION")
+                val reply = intent.getParcelableExtra<ResultReceiver>(PrivilegedClipboardProtocol.REPLY) ?: return
+                val value = runCatching {
+                    val manager = context.getSystemService(ClipboardManager::class.java)
+                    PrivilegedClipboardProtocol.snapshot(manager?.primaryClip)
+                }.getOrElse { PrivilegedClipboardProtocol.unavailable() }
+                runCatching { reply.send(0, value) }
+            }
+        }
+        if (Build.VERSION.SDK_INT >= 33) {
+            app.registerReceiver(rx, IntentFilter(PrivilegedClipboardProtocol.REQUEST),
+                PrivilegedClipboardProtocol.PERMISSION, null, Context.RECEIVER_EXPORTED)
+        } else {
+            @Suppress("DEPRECATION")
+            app.registerReceiver(rx, IntentFilter(PrivilegedClipboardProtocol.REQUEST),
+                PrivilegedClipboardProtocol.PERMISSION, null)
+        }
+        context = app
+        receiver = rx
+    }
+
+    override fun onHotReloading(param: XposedModuleInterface.HotReloadingParam): Boolean {
+        val rx = receiver
+        if (rx != null) {
+            if (runCatching { context?.unregisterReceiver(rx) }.isFailure) return false
+        }
+        receiver = null
+        context = null
+        return true
+    }
+
+    override fun onHotReloaded(param: XposedModuleInterface.HotReloadedParam) {
+        super.onHotReloaded(param)
+        runCatching {
+            val app = Class.forName("android.app.ActivityThread").getDeclaredMethod("currentApplication")
+                .invoke(null) as? Application
+            if (app != null) install(app)
+        }
+    }
+}

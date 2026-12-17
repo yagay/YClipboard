@@ -1,3 +1,7 @@
+jest.mock('@/services/clipboard/PrivilegedClipboard', () => ({
+  readPrivilegedText: jest.fn(),
+  closePrivilegedRoot: jest.fn(),
+}));
 import * as Clipboard from 'expo-clipboard';
 import * as overlay from 'clipboard-overlay';
 import * as shizuku from 'shizuku-clipboard';

@@ -79,7 +79,7 @@ class ShizukuClipboardModule : Module() {
     private val userServiceArgs by lazy {
         Shizuku.UserServiceArgs(
             ComponentName(
-                appContext.reactContext?.packageName ?: "com.jericx.syncclipboardmobile",
+                appContext.reactContext?.packageName ?: "com.yagay.yclipboard",
                 ClipboardUserService::class.java.name
             )
         )

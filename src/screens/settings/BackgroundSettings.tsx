@@ -1,4 +1,4 @@
-import { SettingsSection, SettingSwitch } from '@/components/settings';
+import { SettingsSection, SettingSwitch, SettingDropdown } from '@/components/settings';
 import { useSyncedState } from '@/hooks/useSyncedState';
 import { configService } from '@/services/ConfigService';
 import { requestServiceRuntime } from '@/services/ServiceRuntime';
@@ -14,6 +14,8 @@ import {
   requestShizukuPermission,
 } from 'shizuku-clipboard';
 import type { SettingsModuleProps } from './types';
+import type { ClipboardAccessMode } from '@/services/clipboard/ProviderPolicy';
+import { closePrivilegedRoot } from '@/services/clipboard/PrivilegedClipboard';
 
 /** 后台任务及 Android 保活和剪贴板访问设置。 */
 export const BackgroundSettings = ({ showMessage }: SettingsModuleProps) => {
@@ -363,6 +365,33 @@ export const BackgroundSettings = ({ showMessage }: SettingsModuleProps) => {
       showMessage(error instanceof Error ? error.message : t('common.setFailed'), 'error');
     }
   };
+  const changeAccess = (mode: ClipboardAccessMode) => {
+    const apply = async () => {
+      try {
+        if (mode !== 'root') closePrivilegedRoot();
+        await updateModule('clipboard', {
+          clipboardAccessMode: mode,
+          ...(mode === 'shizuku' ? { enableShizukuClipboard: true } : {}),
+          ...(mode === 'overlay' ? { enableClipboardOverlay: true } : {}),
+        });
+      } catch (error: unknown) {
+        showMessage(error instanceof Error ? error.message : t('common.setFailed'), 'error');
+      }
+    };
+    if (mode === 'shizuku' && !ensureShizukuReady()) return;
+    if (mode === 'overlay' && !hasOverlayPermission()) {
+      requestOverlayPermission();
+      return;
+    }
+    if (mode === 'root' || mode === 'lsposed') {
+      Alert.alert(t('settings.privilegedConsentTitle'), t('settings.privilegedConsentMessage'), [
+        { text: t('common.cancel'), style: 'cancel' },
+        { text: t('common.confirmEnable'), onPress: apply },
+      ]);
+      return;
+    }
+    void apply();
+  };
   return (
     <>
       <SettingsSection title={t('settings.backgroundTasksSection')}>
@@ -391,6 +420,37 @@ export const BackgroundSettings = ({ showMessage }: SettingsModuleProps) => {
       </SettingsSection>
 
       <SettingsSection title={t('settings.clipboardAccessSection')}>
+        {Platform.OS === 'android' && config?.clipboardAccessMode !== undefined && (
+          <>
+            <SettingDropdown<ClipboardAccessMode>
+              label={t('settings.clipboardAccessMode')}
+              description={t('settings.clipboardAccessModeDesc')}
+              options={(
+                ['legacy', 'auto', 'root', 'lsposed', 'shizuku', 'overlay', 'native'] as const
+              ).map((value) => ({
+                label: t(`settings.provider_${value}`),
+                value,
+              }))}
+              value={config.clipboardAccessMode}
+              onChange={changeAccess}
+            />
+            <SettingSwitch
+              label={t('settings.clipboardFallback')}
+              description={t('settings.clipboardFallbackDesc')}
+              value={config.clipboardFallback === true}
+              onChange={async (enabled) => {
+                try {
+                  await updateModule('clipboard', { clipboardFallback: enabled });
+                } catch (error: unknown) {
+                  showMessage(
+                    error instanceof Error ? error.message : t('common.setFailed'),
+                    'error'
+                  );
+                }
+              }}
+            />
+          </>
+        )}
         <SettingSwitch
           label={t('settings.clipboardOverlay')}
           value={localBackgroundTasksEnabled && localClipboardOverlayEnabled}
@@ -414,6 +474,38 @@ export const BackgroundSettings = ({ showMessage }: SettingsModuleProps) => {
         title={t('settings.backgroundReliabilitySection')}
         description={t('settings.backgroundReliabilityDesc')}
       >
+        {Platform.OS === 'android' && config?.backgroundRuntimeMode !== undefined && (
+          <SettingDropdown<'legacy' | 'foreground' | 'shizuku'>
+            label={t('settings.runtimeMode')}
+            description={t('settings.runtimeModeDesc')}
+            options={[
+              { label: t('settings.provider_legacy'), value: 'legacy' },
+              { label: t('settings.runtimeForeground'), value: 'foreground' },
+              { label: t('settings.provider_shizuku'), value: 'shizuku' },
+            ]}
+            value={config.backgroundRuntimeMode}
+            onChange={async (mode) => {
+              if (mode === 'shizuku' && !ensureShizukuReady()) return;
+              try {
+                await updateModule('background', {
+                  backgroundRuntimeMode: mode,
+                  ...(mode !== 'legacy'
+                    ? {
+                        enableForegroundNotification: true,
+                        enableForegroundServiceSticky: true,
+                        enableShizukuRecovery: mode === 'shizuku',
+                      }
+                    : {}),
+                });
+              } catch (error: unknown) {
+                showMessage(
+                  error instanceof Error ? error.message : t('common.setFailed'),
+                  'error'
+                );
+              }
+            }}
+          />
+        )}
         <SettingSwitch
           label={t('settings.foregroundNotification')}
           value={localBackgroundTasksEnabled && localForegroundNotification}

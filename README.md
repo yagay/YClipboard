@@ -1,4 +1,17 @@
-# SyncClipboard Mobile
+# YClipboard
+
+基于 Jeric-X/syncclipboard-mobile 官方 main（9f67c4d2700e21918d93962cef5d72712a8de0bc），MIT 许可证。保留原版 UI、历史和同步功能；应用包名 `com.yagay.yclipboard`。
+
+## YClipboard 实验版本
+
+- 设置 → 后台剪贴板读取 → 剪贴板访问方式：原有模式、自动、Root（实验）、LSPosed（实验）、Shizuku、悬浮窗口、原生。
+- 手动模式默认严格使用所选 Provider；仅主动开启回退才使用已经授权的原有方式。自动模式不自动申请 Root / LSPosed 权限。
+- Root 使用 libsu 独立服务，复用上游剪贴板访问代码；LSPosed API 102 在 SystemUI 注入，签名权限保护本地 IPC。两者当前是**实验性文本快照读取**，使用现有轮询；无独立 Root 联网守护、无特权图片/文件传输，也尚无新增原生事件监听。系统标记敏感的剪贴板不对这两个 Provider 返回内容。不要将未测试模式用于生产。
+- 后台运行设置与访问方式独立，支持原有设置、前台服务、Shizuku 恢复；Root 独立后台同步引擎未实现。
+- GitHub Actions 的 YClipboard arm64 Debug 工作流用于构建，旧上游自动发布已禁用。不向上游 Gitee 发布。
+- 原有历史记录与网络协议保持不变。上游功能及许可见下文。真机需在用户明确授权后测试；首次激活 LSPosed 作用域可能需要重启 SystemUI。
+
+## 上游 SyncClipboard Mobile
 
 中文 | [English](README_EN.md)
 

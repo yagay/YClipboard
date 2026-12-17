@@ -3,6 +3,7 @@ package expo.modules.shizukuclipboard
 import android.app.PendingIntent
 import android.content.ClipData
 import android.content.ClipDescription
+import android.os.Bundle
 import android.os.Binder
 import android.os.IBinder
 import android.os.Parcel
@@ -173,6 +174,17 @@ class ClipboardUserService : IClipboardUserService.Stub() {
                 }
             }
             return super.onTransact(code, data, reply, flags)
+        }
+    }
+
+    /** Snapshot for the opt-in Root provider. Sensitive clips are never returned. */
+    override fun getSafeTextSnapshot(): Bundle {
+        return try {
+            val clipboard = getClipboardService() ?: return PrivilegedClipboardProtocol.unavailable()
+            val clip = findAndInvokeMethod(clipboard, "getPrimaryClip", throwOnFailure = true) as? ClipData
+            PrivilegedClipboardProtocol.snapshot(clip)
+        } catch (_: Exception) {
+            PrivilegedClipboardProtocol.unavailable()
         }
     }
 

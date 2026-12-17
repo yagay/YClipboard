@@ -196,17 +196,14 @@ export const AboutSettings = ({ showMessage }: SettingsModuleProps) => {
 
       <SettingDropdown
         label={t('settings.updateChannel')}
-        options={[
-          { label: 'Gitee', value: 'gitee' as const },
-          { label: 'GitHub', value: 'github' as const },
-        ]}
+        options={[{ label: 'GitHub', value: 'github' as const }]}
         value={localUpdateChannel}
         onChange={(value) => handleToggleUpdateChannel(value)}
       />
 
       <SettingItem description={t('settings.openSource')}>
         <TouchableOpacity
-          onPress={() => Linking.openURL('https://github.com/Jeric-X/syncclipboard-mobile')}
+          onPress={() => Linking.openURL('https://github.com/yagay/YClipboard')}
           hitSlop={{ top: 10, right: 10, bottom: 10, left: 10 }}
         >
           <MaterialCommunityIcons name="github" size={24} color={theme.colors.textTertiary} />

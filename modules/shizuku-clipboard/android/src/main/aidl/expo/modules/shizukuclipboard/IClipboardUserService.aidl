@@ -2,6 +2,7 @@ package expo.modules.shizukuclipboard;
 
 import expo.modules.shizukuclipboard.IClipboardChangedCallback;
 import android.app.PendingIntent;
+import android.os.Bundle;
 
 interface IClipboardUserService {
     String getPrimaryClipText() = 1;
@@ -15,5 +16,6 @@ interface IClipboardUserService {
     void clearRecoveryWatch(IBinder callerToken) = 10;
     void acknowledgeRecoveryReady(IBinder callerToken) = 11;
     void reportRecoveryStartupFailed(IBinder callerToken) = 12;
+    Bundle getSafeTextSnapshot() = 13;
     void destroy() = 16777114;
 }

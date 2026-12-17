@@ -1,3 +1,7 @@
+jest.mock('@/services/clipboard/PrivilegedClipboard', () => ({
+  readPrivilegedText: jest.fn(),
+  closePrivilegedRoot: jest.fn(),
+}));
 import React from 'react';
 // @ts-expect-error React Native 的 Jest 依赖提供 renderer，但未附带类型声明。
 import TestRenderer, { act } from 'react-test-renderer';

@@ -65,7 +65,7 @@ All code should be written with cross-platform portability in mind (see [Cross-P
 | Headless         | `src/tasks/SmsUploadTask.ts`                          | Background SMS verification code upload (no UI)                                      |
 | Headless runtime | `src/services/headless/ServiceRuntimeHeadlessTask.ts` | Persistent background services without an Activity                                   |
 
-`App.tsx` handles cold/hot start deep link routing: parses `syncclipboard://` URLs to determine whether to show the main UI or an overlay (share receive, quick upload/download).
+`App.tsx` handles cold/hot start deep link routing: parses `yclipboard://` URLs to determine whether to show the main UI or an overlay (share receive, quick upload/download).
 
 ### State Management
 

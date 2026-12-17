@@ -19,6 +19,63 @@ import {
   dismissClipboardOverlay,
 } from '../services/overlay/OverlayManager';
 import { nativeSaveClipboardImageToFile } from 'native-util';
+import {
+  providerOrder,
+  runProviders,
+  type ClipboardProvider,
+} from '@/services/clipboard/ProviderPolicy';
+import { closePrivilegedRoot, readPrivilegedText } from '@/services/clipboard/PrivilegedClipboard';
+
+async function currentProviderOrder(): Promise<ClipboardProvider[] | null> {
+  const config = await configService.getConfig();
+  if (config?.clipboardAccessMode && config.clipboardAccessMode !== 'root') closePrivilegedRoot();
+  return config?.clipboardAccessMode && config.clipboardAccessMode !== 'legacy'
+    ? providerOrder(config)
+    : null;
+}
+
+let lastStatus = '';
+function reportProvider(provider: ClipboardProvider, status: string): void {
+  const current = provider + ':' + status;
+  if (lastStatus !== current) console.info('[YClipboardProvider]', current);
+  lastStatus = current;
+}
+
+async function readExplicitText<T>(
+  order: ClipboardProvider[],
+  fromText: (text: string) => T,
+  shizukuRead: () => Promise<T>,
+  overlayRead: () => Promise<T>,
+  nativeRead: () => Promise<T>,
+  empty: T
+): Promise<T> {
+  return runProviders<T>(
+    order,
+    async (provider) => {
+      if (provider === 'root' || provider === 'lsposed') {
+        const result = await readPrivilegedText(provider);
+        if (result.status !== 'ok') return { status: result.status };
+        return { status: 'ok', value: fromText(result.text ?? '') };
+      }
+      if (provider === 'shizuku') {
+        if (!(await shouldUseShizuku())) return { status: 'unavailable' };
+        return { status: 'ok', value: await shizukuRead() };
+      }
+      if (provider === 'overlay') {
+        const release = await acquireClipboardOverlay();
+        if (!release) return { status: 'unavailable' };
+        try {
+          return { status: 'ok', value: await overlayRead() };
+        } finally {
+          await release();
+        }
+      }
+      return { status: 'ok', value: await nativeRead() };
+    },
+    reportProvider,
+    empty
+  );
+}
 
 /** 释放剪贴板对共享悬浮窗的占用。 */
 export async function dismissOverlay(): Promise<void> {
@@ -33,7 +90,8 @@ export async function dismissOverlay(): Promise<void> {
 async function shouldUseShizuku(): Promise<boolean> {
   if (Platform.OS !== 'android' || !shizukuModule) return false;
   const config = await configService.getConfig();
-  if (!(config?.enableShizukuClipboard ?? false)) return false;
+  if (!providerOrder(config).includes('shizuku') && config?.enableShizukuClipboard !== true)
+    return false;
   if (!shizukuModule.isShizukuAvailable()) return false;
   if (!shizukuModule.hasShizukuPermission()) return false;
   return true;
@@ -43,13 +101,30 @@ async function shouldUseShizuku(): Promise<boolean> {
 export async function isShizukuClipboardRequested(): Promise<boolean> {
   if (Platform.OS !== 'android') return false;
   const config = await configService.getConfig();
-  return config?.enableShizukuClipboard === true;
+  return (
+    (config?.clipboardAccessMode === 'shizuku' ||
+      config?.clipboardAccessMode === 'auto' ||
+      !config?.clipboardAccessMode ||
+      config.clipboardAccessMode === 'legacy') &&
+    config?.enableShizukuClipboard === true
+  );
 }
 
 /**
  * 获取剪贴板文本
  */
 export async function getStringAsync(options?: Clipboard.GetStringOptions): Promise<string> {
+  const order = await currentProviderOrder();
+  if (order)
+    return readExplicitText(
+      order,
+      (text) => text,
+      shizukuModule.getStringViaShizuku,
+      overlayModule.getStringViaOverlay,
+      () => Clipboard.getStringAsync(options),
+      ''
+    );
+
   if (await shouldUseShizuku()) {
     try {
       const result = await shizukuModule!.getStringViaShizuku();
@@ -88,6 +163,17 @@ export async function setStringAsync(
  * 检查剪贴板是否有文本
  */
 export async function hasStringAsync(): Promise<boolean> {
+  const order = await currentProviderOrder();
+  if (order)
+    return readExplicitText(
+      order,
+      (text) => text.length > 0,
+      shizukuModule.hasStringViaShizuku,
+      overlayModule.hasStringViaOverlay,
+      Clipboard.hasStringAsync,
+      false
+    );
+
   if (await shouldUseShizuku()) {
     try {
       return await shizukuModule!.hasStringViaShizuku();
@@ -112,6 +198,35 @@ export async function hasStringAsync(): Promise<boolean> {
  * 检查剪贴板是否有图片
  */
 export async function hasImageAsync(): Promise<boolean> {
+  const order = await currentProviderOrder();
+  if (order)
+    return runProviders<boolean>(
+      order,
+      async (provider) => {
+        if (provider === 'root' || provider === 'lsposed') {
+          const result = await readPrivilegedText(provider);
+          // Privileged text-only provider cannot safely hand off image URI permission.
+          return result.status === 'blocked' ? { status: 'blocked' } : { status: 'unavailable' };
+        }
+        if (provider === 'shizuku') {
+          if (!(await shouldUseShizuku())) return { status: 'unavailable' };
+          return { status: 'ok', value: await shizukuModule.hasImageViaShizuku() };
+        }
+        if (provider === 'overlay') {
+          const release = await acquireClipboardOverlay();
+          if (!release) return { status: 'unavailable' };
+          try {
+            return { status: 'ok', value: await overlayModule.hasImageViaOverlay() };
+          } finally {
+            await release();
+          }
+        }
+        return { status: 'ok', value: await Clipboard.hasImageAsync() };
+      },
+      reportProvider,
+      false
+    );
+
   if (await shouldUseShizuku()) {
     try {
       return await shizukuModule!.hasImageViaShizuku();
@@ -138,7 +253,16 @@ export async function hasImageAsync(): Promise<boolean> {
 export async function getImageAsync(
   options: Clipboard.GetImageOptions
 ): Promise<Clipboard.ClipboardImage | null> {
-  const releaseOverlay = await acquireClipboardOverlay();
+  const order = await currentProviderOrder();
+  if (
+    order &&
+    !order.some(
+      (provider) => provider === 'overlay' || provider === 'native' || provider === 'shizuku'
+    )
+  )
+    return null;
+  const releaseOverlay =
+    !order || order.includes('overlay') ? await acquireClipboardOverlay() : null;
   if (releaseOverlay) {
     try {
       const result = await overlayModule!.getImageViaOverlay();
@@ -155,6 +279,7 @@ export async function getImageAsync(
       await releaseOverlay();
     }
   }
+  if (order && !order.includes('native')) return null;
   return Clipboard.getImageAsync(options);
 }
 
@@ -166,7 +291,16 @@ export async function getImageAsync(
 export async function saveImageToFileAsync(
   destDirPath: string
 ): Promise<{ filePath: string; mimeType: string } | null> {
-  const releaseOverlay = await acquireClipboardOverlay();
+  const order = await currentProviderOrder();
+  if (
+    order &&
+    !order.some(
+      (provider) => provider === 'overlay' || provider === 'native' || provider === 'shizuku'
+    )
+  )
+    return null;
+  const releaseOverlay =
+    !order || order.includes('overlay') ? await acquireClipboardOverlay() : null;
   if (releaseOverlay) {
     try {
       const result = await overlayModule!.saveImageToFileViaOverlay(destDirPath);
@@ -179,6 +313,7 @@ export async function saveImageToFileAsync(
     }
   }
   // 前台模式：使用 native-util 直接读取系统剪贴板并写入文件
+  if (order && !order.includes('native')) return null;
   if (Platform.OS === 'android') {
     const result = await nativeSaveClipboardImageToFile(destDirPath);
     return result ? { filePath: result.filePath, mimeType: result.mimeType } : null;

@@ -1,4 +1,4 @@
-package com.jericx.syncclipboardmobile.quickaction
+package com.yagay.yclipboard.quickaction
 
 import android.content.res.Configuration
 import android.os.Bundle
@@ -8,7 +8,7 @@ import com.facebook.react.ReactActivityDelegate
 import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint.fabricEnabled
 import com.facebook.react.defaults.DefaultReactActivityDelegate
 
-import com.jericx.syncclipboardmobile.BuildConfig
+import com.yagay.yclipboard.BuildConfig
 import expo.modules.ReactActivityDelegateWrapper
 
 /**

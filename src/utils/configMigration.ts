@@ -105,6 +105,22 @@ export function migrateAppConfig(value: unknown, defaults: AppConfig): AppConfig
   return {
     ...defaults,
     ...raw,
+    clipboardAccessMode: [
+      'legacy',
+      'auto',
+      'root',
+      'lsposed',
+      'shizuku',
+      'overlay',
+      'native',
+    ].includes(String(raw.clipboardAccessMode))
+      ? raw.clipboardAccessMode
+      : 'legacy',
+    clipboardFallback: raw.clipboardFallback === true,
+    backgroundRuntimeMode:
+      raw.backgroundRuntimeMode === 'foreground' || raw.backgroundRuntimeMode === 'shizuku'
+        ? raw.backgroundRuntimeMode
+        : 'legacy',
     servers,
     activeServerIndex,
     networkAutoSwitch: migrateAutoSwitch(raw.networkAutoSwitch),

@@ -19,6 +19,7 @@ export const CONFIG_MODULE_FIELDS = {
   ],
   background: [
     'enableBackgroundTasks',
+    'backgroundRuntimeMode',
     'enableBackgroundDownload',
     'enableBackgroundUpload',
     'enableOverlayKeepAlive',
@@ -27,7 +28,13 @@ export const CONFIG_MODULE_FIELDS = {
     'enableForegroundNotification',
     'enableForegroundServiceSticky',
   ],
-  clipboard: ['enableClipboardOverlay', 'enableShizukuClipboard', 'enableSmsForwarding'],
+  clipboard: [
+    'enableClipboardOverlay',
+    'enableShizukuClipboard',
+    'enableSmsForwarding',
+    'clipboardAccessMode',
+    'clipboardFallback',
+  ],
   history: [
     'maxHistoryItems',
     'enableHistorySync',

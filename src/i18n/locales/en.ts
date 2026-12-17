@@ -220,6 +220,25 @@ const en: DeepString<typeof zh> = {
     showImageCopyButtonDesc: 'Show a copy-to-clipboard button on image history items',
     // Background tasks
     backgroundTasksSection: 'Background Tasks',
+    clipboardAccessMode: 'Clipboard access method',
+    clipboardAccessModeDesc:
+      'Root and LSPosed are experimental text providers; images use the existing methods.',
+    clipboardFallback: 'Allow fallback',
+    clipboardFallbackDesc:
+      'Fall back only to already authorized existing methods; never request root automatically.',
+    privilegedConsentTitle: 'Enable privileged clipboard access?',
+    privilegedConsentMessage:
+      'Clipboard access uses this mode only after you select it. Sensitive clips are excluded. Root and LSPosed require separate authorization and device testing.',
+    provider_legacy: 'Original behavior',
+    provider_auto: 'Auto (authorized methods)',
+    provider_root: 'Root (experimental)',
+    provider_lsposed: 'LSPosed (experimental)',
+    provider_shizuku: 'Shizuku',
+    provider_overlay: 'Overlay',
+    provider_native: 'Native',
+    runtimeMode: 'Background runtime policy',
+    runtimeModeDesc: 'Existing task runtime or foreground service with optional Shizuku recovery.',
+    runtimeForeground: 'Foreground service',
     clipboardAccessSection: 'Background Clipboard Access',
     backgroundReliabilitySection: 'Background Reliability',
     backgroundRecoverySection: 'Automatic Recovery',

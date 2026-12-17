@@ -10,7 +10,7 @@ import * as Sharing from 'expo-sharing';
 import { nativeCopyFileToDirectory, resetSharingState, type ProgressInfo } from 'native-util';
 import i18n from '@/i18n';
 
-const APP_PACKAGE = 'com.jericx.syncclipboardmobile';
+const APP_PACKAGE = 'com.yagay.yclipboard';
 
 /**
  * 将文件复制到指定目录。

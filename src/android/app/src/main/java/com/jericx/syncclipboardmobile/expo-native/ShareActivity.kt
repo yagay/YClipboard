@@ -1,4 +1,4 @@
-package com.jericx.syncclipboardmobile.share
+package com.yagay.yclipboard.share
 
 import android.content.Intent
 import android.content.res.Configuration
@@ -15,7 +15,7 @@ import com.facebook.react.ReactActivityDelegate
 import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint.fabricEnabled
 import com.facebook.react.defaults.DefaultReactActivityDelegate
 
-import com.jericx.syncclipboardmobile.BuildConfig
+import com.yagay.yclipboard.BuildConfig
 import expo.modules.ReactActivityDelegateWrapper
 
 /**

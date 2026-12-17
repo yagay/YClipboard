@@ -15,8 +15,8 @@ import { setDynamicShortcuts } from 'shortcut';
 import { moveTaskToBack, setExcludeFromRecents } from 'native-util';
 import { networkAutoSwitchService } from './src/services/NetworkAutoSwitchService';
 
-const QUICK_UPLOAD_URL = 'syncclipboard://quick-upload';
-const QUICK_DOWNLOAD_URL = 'syncclipboard://quick-download';
+const QUICK_UPLOAD_URL = 'yclipboard://quick-upload';
+const QUICK_DOWNLOAD_URL = 'yclipboard://quick-download';
 
 function parseQuickTileUrl(url: string | null): {
   isQuickTile: boolean;

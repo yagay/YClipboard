@@ -71,7 +71,11 @@ export class ShizukuRecoveryTask extends LongRunningTask {
   }
 
   private isConfigEnabled(config: AppConfig): boolean {
-    return config.enableShizukuRecovery === true && config.enableBackgroundTasks;
+    return (
+      config.backgroundRuntimeMode !== 'foreground' &&
+      config.enableShizukuRecovery === true &&
+      config.enableBackgroundTasks
+    );
   }
 
   private apply(): void {

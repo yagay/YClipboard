@@ -1,0 +1,33 @@
+name: YClipboard arm64 Debug
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: npm ci
+      - run: npm run plugin:build
+      - run: npx expo prebuild --platform android --no-install
+      - name: Build arm64 Debug
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:assembleDebug -PreactNativeArchitectures=arm64-v8a --console=plain
+      - uses: actions/upload-artifact@v7
+        with:
+          name: YClipboard-arm64-debug
+          path: android/app/build/outputs/apk/debug/*arm64*debug.apk
+          if-no-files-found: error
