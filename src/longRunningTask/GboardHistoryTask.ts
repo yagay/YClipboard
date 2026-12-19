@@ -58,10 +58,12 @@ class GboardHistoryTask extends LongRunningTask {
             .map((item) => ({
               text: item.text,
               timestamp: Math.max(item.timestamp, item.lastAccessed ?? item.timestamp),
+              starred: item.starred,
             }))
             .filter((item) => Number.isFinite(item.timestamp) && item.timestamp > 0)
-            .sort((a, b) => b.timestamp - a.timestamp)
+            .sort((a, b) => Number(b.starred) - Number(a.starred) || b.timestamp - a.timestamp)
             .slice(0, 30)
+            .sort((a, b) => b.timestamp - a.timestamp)
         : [];
       const reply = await exchangeGboardHistory(entries);
       if (reply?.status !== 'ok' || !status.autoImport || !reply.items?.length) return;
