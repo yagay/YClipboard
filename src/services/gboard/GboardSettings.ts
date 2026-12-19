@@ -25,6 +25,7 @@ export type GboardHistoryEntry = { text: string; timestamp: number; pinned?: boo
 export type GboardPreview = {
   status: string;
   items?: string[];
+  pinnedItems?: string[];
 };
 
 export type GboardDiagnostics = {
