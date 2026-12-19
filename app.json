@@ -46,6 +46,7 @@
       "./plugins/build/withDarkSplashScreen.js",
       "./plugins/build/withAbiSplits.js",
       "./plugins/build/withStandaloneDebug.js",
+      "./plugins/build/withAndroidCompileSdk.js",
       [
         "expo-sharing",
         {
