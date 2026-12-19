@@ -66,4 +66,3 @@ class GboardPolicyTest {
         assertFalse(GboardHistoryRules.isGboardProcess("com.android.systemui"))
     }
 }
-

@@ -56,4 +56,3 @@ internal object GboardMerge {
             .take(MAX_ROWS).toList()
     }
 }
-

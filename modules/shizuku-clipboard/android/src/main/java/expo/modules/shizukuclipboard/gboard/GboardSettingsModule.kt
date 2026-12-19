@@ -211,4 +211,3 @@ class GboardSettingsModule : Module() {
         }
     }
 }
-

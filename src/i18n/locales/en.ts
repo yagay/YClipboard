@@ -820,4 +820,3 @@ const en: DeepString<typeof zh> = {
 };
 
 export default en;
-

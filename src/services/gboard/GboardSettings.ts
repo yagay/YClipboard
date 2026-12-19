@@ -169,4 +169,3 @@ export async function exchangeGboardHistory(texts: string[]) {
   });
   return result;
 }
-

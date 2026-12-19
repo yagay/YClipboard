@@ -106,4 +106,3 @@ internal object GboardHistoryRules {
     fun isGboardProcess(name: String): Boolean = name == GboardPolicy.PACKAGE ||
         name.startsWith(GboardPolicy.PACKAGE + ":")
 }
-

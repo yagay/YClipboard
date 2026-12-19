@@ -618,4 +618,3 @@ internal class GboardHooks(private val module: XposedModule) {
         return true
     }
 }
-

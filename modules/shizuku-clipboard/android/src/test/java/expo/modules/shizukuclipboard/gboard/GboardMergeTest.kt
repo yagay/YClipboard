@@ -44,4 +44,3 @@ class GboardMergeTest {
         assertFalse(GboardPolicy().autoImport)
     }
 }
-
