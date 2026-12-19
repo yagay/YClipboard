@@ -11,6 +11,7 @@ import {
   TextInput,
   TouchableOpacity,
   Alert,
+  Modal,
   Share,
   Animated,
   Easing,
@@ -101,6 +102,9 @@ export function HistoryScreen() {
   const layout = useWindowDimensions();
 
   const [searchText, setSearchText] = useState('');
+  const [favoriteEditorOpen, setFavoriteEditorOpen] = useState(false);
+  const [favoriteDraft, setFavoriteDraft] = useState('');
+  const [savingFavorite, setSavingFavorite] = useState(false);
   const [tabIndex, setTabIndex] = useState(0);
   const [isMultiSelectMode, setIsMultiSelectMode] = useState(false);
   const [sortField, setSortField] = useState<'timestamp' | 'lastAccessed'>('timestamp');
@@ -367,6 +371,34 @@ export function HistoryScreen() {
     },
     [showMessage]
   );
+
+  // Manually created favorites use the same persistent history database as captured entries.
+  const handleAddFavorite = useCallback(async () => {
+    const text = favoriteDraft.trim();
+    if (!text || savingFavorite) return;
+    setSavingFavorite(true);
+    try {
+      const profileHash = await calculateTextHash(text);
+      const existing = await historyStorage.getItem(profileHash);
+      if (existing) {
+        if (!existing.starred) await toggleStar(profileHash);
+      } else {
+        await addItems([createHistoryItem({
+          type: 'Text', text, profileHash, hasData: false,
+          timestamp: Date.now(), starred: true,
+        })]);
+      }
+      setFavoriteDraft('');
+      setFavoriteEditorOpen(false);
+      setTabIndex(4);
+      showMessage('已保存到收藏', 'success');
+    } catch (error) {
+      console.error('[HistoryScreen] Failed to add favorite:', error);
+      showMessage('收藏保存失败', 'error');
+    } finally {
+      setSavingFavorite(false);
+    }
+  }, [favoriteDraft, savingFavorite, addItems, toggleStar, showMessage]);
 
   // 切换收藏状态
   const handleToggleStar = useCallback(
@@ -1058,6 +1090,10 @@ export function HistoryScreen() {
   const menuItems = useMemo<MenuItemConfig[]>(() => {
     const items: MenuItemConfig[] = [
       {
+        label: '手动添加收藏',
+        onPress: () => setFavoriteEditorOpen(true),
+      },
+      {
         label: t('history.addImage'),
         onPress: handleImportImage,
       },
@@ -1199,6 +1235,23 @@ export function HistoryScreen() {
           </Text>
         </View>
       )}
+      <Modal visible={favoriteEditorOpen} transparent animationType="fade" onRequestClose={() => setFavoriteEditorOpen(false)}>
+        <View style={{ flex: 1, justifyContent: 'center', padding: 24, backgroundColor: 'rgba(0,0,0,0.55)' }}>
+          <View style={{ padding: 20, borderRadius: 16, backgroundColor: theme.colors.surface }}>
+            <Text style={{ color: theme.colors.text, fontSize: 18, marginBottom: 12 }}>手动添加收藏</Text>
+            <TextInput multiline value={favoriteDraft} onChangeText={setFavoriteDraft}
+              placeholder="输入要永久收藏的文字" placeholderTextColor={theme.colors.textSecondary}
+              style={{ minHeight: 110, maxHeight: 240, textAlignVertical: 'top', color: theme.colors.text,
+                borderWidth: 1, borderColor: theme.colors.border, borderRadius: 8, padding: 12 }} />
+            <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginTop: 16, gap: 20 }}>
+              <TouchableOpacity onPress={() => setFavoriteEditorOpen(false)}><Text style={{ color: theme.colors.text }}>取消</Text></TouchableOpacity>
+              <TouchableOpacity disabled={!favoriteDraft.trim() || savingFavorite} onPress={handleAddFavorite}>
+                <Text style={{ color: theme.colors.primary }}>{savingFavorite ? '保存中…' : '保存收藏'}</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
       {/* 搜索栏 */}
       <View style={[styles.searchContainer, { backgroundColor: theme.colors.surface }]}>
         <TextInput
