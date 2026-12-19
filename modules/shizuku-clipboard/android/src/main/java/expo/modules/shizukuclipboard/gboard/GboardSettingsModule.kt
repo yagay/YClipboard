@@ -168,6 +168,7 @@ class GboardSettingsModule : Module() {
                             GboardMerge.unique(data?.getStringArrayList("items").orEmpty(), emptySet(), latest.protectSensitive)
                             else emptyList()
                         finish(mapOf("status" to (data?.getString("status") ?: "unavailable"), "items" to incoming,
+                            "pinnedItems" to incoming.filter { it in data?.getStringArrayList("pinnedItems").orEmpty() },
                             "published" to (data?.getInt("accepted") ?: 0)))
                     }
                 }
