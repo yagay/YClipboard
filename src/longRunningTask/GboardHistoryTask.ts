@@ -80,6 +80,15 @@ class GboardHistoryTask extends LongRunningTask {
           await historyService.addLocalContent(await localClipboard.getTextContentFromString(text));
         },
       });
+      // Apply Gboard native pins after the text import has completed.
+      // Never automatically unstar: a missing observation is not proof of an unpin.
+      for (const text of reply.pinnedItems ?? []) {
+        const hash = await calculateTextHash(text);
+        const item = (await historyStorage.getItemByLocalHash(hash)) ?? (await historyService.getItem(hash));
+        if (item && !item.isDeleted && !item.starred) {
+          await historyStorage.toggleStar(item.profileHash);
+        }
+      }
     } catch {
       recordDiagnostic('gboard', 'export', 'failed');
     } finally {
