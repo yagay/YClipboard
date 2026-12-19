@@ -1135,9 +1135,11 @@ export function HistoryScreen() {
     const items: MenuItemConfig[] = [
       {
         label: '手动添加收藏',
-        onPress: () => { setEditingFavorite(null);
+        onPress: () => {
+          setEditingFavorite(null);
           setFavoriteDraft('');
-          setFavoriteEditorOpen(true); },
+          setFavoriteEditorOpen(true);
+        },
       },
       {
         label: t('history.addImage'),
