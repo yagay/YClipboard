@@ -18,6 +18,7 @@ import {
   clipboardModeOptions,
   providerOrder,
   type ClipboardAccessMode,
+  type ClipboardFallbackMethod,
 } from '@/services/clipboard/ProviderPolicy';
 import { runtimePolicy } from '@/services/BackgroundRuntimePolicy';
 import { closePrivilegedRoot } from '@/services/clipboard/PrivilegedClipboard';
@@ -309,14 +310,13 @@ export const BackgroundSettings = ({ showMessage }: SettingsModuleProps) => {
           {
             text: t('settings.confirmOk'),
             onPress: async () => {
-              if (clipboardAccessMode === 'legacy' && !hasOverlayPermission()) {
+              if (!hasOverlayPermission()) {
                 requestOverlayPermission();
                 return;
               }
               setLocalClipboardOverlayEnabled(true);
               try {
                 await configService.updateModule('clipboard', { enableClipboardOverlay: true });
-                if (!hasOverlayPermission()) requestOverlayPermission();
               } catch (error: unknown) {
                 setLocalClipboardOverlayEnabled(false);
                 showMessage(
@@ -343,12 +343,11 @@ export const BackgroundSettings = ({ showMessage }: SettingsModuleProps) => {
 
   // 处理切换 Shizuku 获取剪贴板
   const handleToggleShizukuClipboard = async (enabled: boolean) => {
-    if (enabled && clipboardAccessMode === 'legacy' && !ensureShizukuReady()) return;
+    if (enabled && !ensureShizukuReady()) return;
 
     setLocalShizukuClipboardEnabled(enabled);
     try {
       await configService.updateModule('clipboard', { enableShizukuClipboard: enabled });
-      if (enabled && clipboardAccessMode !== 'legacy') ensureShizukuReady(true);
     } catch (error: unknown) {
       setLocalShizukuClipboardEnabled(!enabled);
       showMessage(error instanceof Error ? error.message : t('common.setFailed'), 'error');
@@ -421,6 +420,27 @@ export const BackgroundSettings = ({ showMessage }: SettingsModuleProps) => {
       return;
     }
     void apply();
+  };
+  const changeBackup = (method: ClipboardFallbackMethod) => {
+    const apply = async () => {
+      try {
+        await configService.updateModule('clipboard', { clipboardFallbackMethod: method });
+      } catch (error: unknown) {
+        showMessage(error instanceof Error ? error.message : t('common.setFailed'), 'error');
+      }
+    };
+    if (method.includes('overlay')) {
+      Alert.alert(
+        t('settings.enableClipboardOverlayTitle'),
+        t('settings.enableClipboardOverlayMessage'),
+        [
+          { text: t('common.cancel'), style: 'cancel' },
+          { text: t('common.confirmEnable'), onPress: apply },
+        ]
+      );
+      return;
+    }
+    return apply();
   };
   return (
     <>
@@ -540,25 +560,32 @@ export const BackgroundSettings = ({ showMessage }: SettingsModuleProps) => {
                 }}
               />
             )}
+            {access.showBackupSelector && (
+              <SettingDropdown<ClipboardFallbackMethod>
+                label={t('settings.clipboardFallbackMethod')}
+                description={t('settings.clipboardFallbackMethodDesc')}
+                options={access.backupOptions.map((value) => ({
+                  value,
+                  label: t(`settings.backup_${value}`),
+                }))}
+                value={access.backupMethod}
+                disabled={!config}
+                onChange={changeBackup}
+              />
+            )}
           </>
         )}
-        {access.showOverlayCandidate && (
+        {access.showLegacySwitches && (
           <SettingSwitch
             label={t('settings.clipboardOverlay')}
-            description={
-              clipboardAccessMode !== 'legacy' ? t('settings.fallbackCandidateDesc') : undefined
-            }
             value={localClipboardOverlayEnabled}
             onChange={handleToggleClipboardOverlay}
             disabled={!config}
           />
         )}
-        {access.showShizukuCandidate && (
+        {access.showLegacySwitches && (
           <SettingSwitch
             label={t('settings.shizukuClipboard')}
-            description={
-              clipboardAccessMode !== 'legacy' ? t('settings.fallbackCandidateDesc') : undefined
-            }
             descriptionLink={{
               text: t('settings.shizukuWebsite'),
               onPress: () => Linking.openURL('https://shizuku.rikka.app/'),

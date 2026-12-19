@@ -1,25 +1,38 @@
 import type { AppConfig } from '@/types/storage';
 
 export type ClipboardAccessMode = NonNullable<AppConfig['clipboardAccessMode']>;
+export type ClipboardFallbackMethod = NonNullable<AppConfig['clipboardFallbackMethod']>;
 export type ClipboardProvider = 'root' | 'lsposed' | 'shizuku' | 'overlay' | 'native';
 type Settings = Pick<
   AppConfig,
   | 'clipboardAccessMode'
   | 'clipboardAutoPriority'
   | 'clipboardFallback'
+  | 'clipboardFallbackMethod'
   | 'enableShizukuClipboard'
   | 'enableClipboardOverlay'
 >;
 
-/** Privileged providers are opt-in. Automatic mode uses only existing authorized settings. */
-export function providerOrder(config: Partial<Settings> | null): ClipboardProvider[] {
-  const mode = config?.clipboardAccessMode ?? 'legacy';
-  const legacy: ClipboardProvider[] = [
-    ...(config?.enableShizukuClipboard ? ['shizuku' as const] : []),
-    ...(config?.enableClipboardOverlay ? ['overlay' as const] : []),
+export function legacyFallbackMethod(config: Partial<Settings> | null): ClipboardFallbackMethod {
+  if (config?.enableShizukuClipboard)
+    return config.enableClipboardOverlay ? 'shizuku-overlay' : 'shizuku';
+  return config?.enableClipboardOverlay ? 'overlay' : 'native';
+}
+
+function alternatives(method: ClipboardFallbackMethod): ClipboardProvider[] {
+  return [
+    ...(method === 'shizuku' || method === 'shizuku-overlay' ? ['shizuku' as const] : []),
+    ...(method === 'overlay' || method === 'shizuku-overlay' ? ['overlay' as const] : []),
     'native',
   ];
-  if (mode === 'legacy') return legacy;
+}
+
+/** Privileged providers are opt-in. Automatic mode uses the selected alternatives. */
+export function providerOrder(config: Partial<Settings> | null): ClipboardProvider[] {
+  const mode = config?.clipboardAccessMode ?? 'legacy';
+  const legacy = legacyFallbackMethod(config);
+  if (mode === 'legacy') return alternatives(legacy);
+  const backup = alternatives(config?.clipboardFallbackMethod ?? legacy);
   if (mode === 'auto') {
     const privileged: ClipboardProvider[] =
       config?.clipboardAutoPriority === 'root-first'
@@ -31,11 +44,11 @@ export function providerOrder(config: Partial<Settings> | null): ClipboardProvid
             : config?.clipboardAutoPriority === 'lsposed'
               ? ['lsposed']
               : [];
-    return [...privileged, ...legacy];
+    return [...privileged, ...backup];
   }
   if (!['root', 'lsposed', 'shizuku', 'overlay', 'native'].includes(mode)) return ['native'];
   return mode !== 'native' && config?.clipboardFallback
-    ? [mode, ...legacy.filter((provider) => provider !== mode)]
+    ? [mode, ...backup.filter((provider) => provider !== mode)]
     : [mode];
 }
 
@@ -47,14 +60,33 @@ export function clipboardModeOptions(config: Partial<Settings> | null) {
   const mode = config?.clipboardAccessMode ?? 'legacy';
   const order = providerOrder(config);
   const canFallback = mode !== 'legacy' && mode !== 'auto' && mode !== 'native';
-  const showCandidates =
-    mode === 'legacy' || mode === 'auto' || (canFallback && config?.clipboardFallback === true);
+  const method = config?.clipboardFallbackMethod ?? legacyFallbackMethod(config);
+  const backupOrder = alternatives(method).filter((provider) => provider !== mode);
+  const backupShizuku = backupOrder.includes('shizuku');
+  const backupOverlay = backupOrder.includes('overlay');
+  const backupMethod: ClipboardFallbackMethod = backupShizuku
+    ? backupOverlay
+      ? 'shizuku-overlay'
+      : 'shizuku'
+    : backupOverlay
+      ? 'overlay'
+      : 'native';
+  const backupOptions: ClipboardFallbackMethod[] = [
+    'native',
+    'shizuku',
+    'overlay',
+    'shizuku-overlay',
+  ];
   return {
     mode,
     order,
     canFallback,
-    showShizukuCandidate: showCandidates && mode !== 'shizuku',
-    showOverlayCandidate: showCandidates && mode !== 'overlay',
+    showBackupSelector: mode === 'auto' || (canFallback && config?.clipboardFallback === true),
+    backupMethod,
+    backupOptions: backupOptions
+      .filter((option) => mode !== 'shizuku' || !option.includes('shizuku'))
+      .filter((option) => mode !== 'overlay' || !option.includes('overlay')),
+    showLegacySwitches: mode === 'legacy',
     supportsFiles: order.some((provider) => provider === 'root' || provider === 'lsposed'),
   };
 }

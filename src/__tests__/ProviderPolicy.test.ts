@@ -55,3 +55,38 @@ test('explicit native never falls back to privileged legacy settings', () => {
     })
   ).toEqual(['native']);
 });
+
+test('explicit native-only backup ignores previous Mobile switches without modifying original mode', () => {
+  const config = {
+    clipboardFallback: true,
+    clipboardFallbackMethod: 'native' as const,
+    enableShizukuClipboard: true,
+    enableClipboardOverlay: true,
+  };
+  expect(providerOrder({ ...config, clipboardAccessMode: 'root' })).toEqual(['root', 'native']);
+  expect(
+    providerOrder({ ...config, clipboardAccessMode: 'lsposed', clipboardFallback: false })
+  ).toEqual(['lsposed']);
+  expect(providerOrder({ ...config, clipboardAccessMode: 'legacy' })).toEqual([
+    'shizuku',
+    'overlay',
+    'native',
+  ]);
+});
+
+test('backup choices never repeat the selected primary method', () => {
+  const config = { clipboardFallback: true, clipboardFallbackMethod: 'shizuku-overlay' as const };
+  expect(providerOrder({ ...config, clipboardAccessMode: 'shizuku' })).toEqual([
+    'shizuku',
+    'overlay',
+    'native',
+  ]);
+  expect(providerOrder({ ...config, clipboardAccessMode: 'overlay' })).toEqual([
+    'overlay',
+    'shizuku',
+    'native',
+  ]);
+  expect(
+    providerOrder({ ...config, clipboardAccessMode: 'auto', clipboardAutoPriority: 'root-first' })
+  ).toEqual(['root', 'lsposed', 'shizuku', 'overlay', 'native']);
+});

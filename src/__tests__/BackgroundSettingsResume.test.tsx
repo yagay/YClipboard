@@ -163,12 +163,12 @@ function settingLabels() {
 
 it.each([
   ['root', false, true, true, false, false],
-  ['lsposed', true, true, true, true, true],
-  ['shizuku', true, false, true, false, true],
-  ['overlay', true, false, true, true, false],
+  ['lsposed', true, true, true, false, false],
+  ['shizuku', true, false, true, false, false],
+  ['overlay', true, false, true, false, false],
   ['native', true, false, false, false, false],
   ['legacy', true, false, false, true, true],
-  ['auto', false, false, false, true, true],
+  ['auto', false, false, false, false, false],
 ] as const)(
   'mode %s exposes only effective controls',
   async (mode, fallback, file, canFallback, shizuku, overlay) => {
@@ -185,6 +185,14 @@ it.each([
       expect(labels.includes('settings.clipboardFallback')).toBe(canFallback);
       expect(labels.includes('settings.shizukuClipboard')).toBe(shizuku);
       expect(labels.includes('settings.clipboardOverlay')).toBe(overlay);
+      expect(
+        root.root
+          .findAllByType('setting-dropdown')
+          .some(
+            (item: { props: { label: string } }) =>
+              item.props.label === 'settings.clipboardFallbackMethod'
+          )
+      ).toBe(mode === 'auto' || (canFallback && fallback));
     } finally {
       Platform.OS = original;
     }
@@ -265,6 +273,34 @@ it('auto with a privileged priority exposes file sync but not a redundant fallba
     });
     expect(settingLabels()).toContain('settings.clipboardFileSync');
     expect(settingLabels()).not.toContain('settings.clipboardFallback');
+  } finally {
+    Platform.OS = original;
+  }
+});
+
+it('Root backup method is separately selected without changing old reading switches', async () => {
+  const original = Platform.OS;
+  Platform.OS = 'android';
+  try {
+    await render(false, {
+      clipboardAccessMode: 'root',
+      clipboardFallback: true,
+      enableShizukuClipboard: true,
+      enableClipboardOverlay: true,
+    });
+    const backup = root.root
+      .findAllByType('setting-dropdown')
+      .find(
+        (item: { props: { label: string } }) =>
+          item.props.label === 'settings.clipboardFallbackMethod'
+      );
+    expect(backup.props.value).toBe('shizuku-overlay');
+    await act(async () => {
+      await backup.props.onChange('native');
+    });
+    expect(configService.updateModule).toHaveBeenCalledWith('clipboard', {
+      clipboardFallbackMethod: 'native',
+    });
   } finally {
     Platform.OS = original;
   }

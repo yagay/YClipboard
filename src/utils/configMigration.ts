@@ -6,6 +6,7 @@ import {
   type NetworkAutoSwitchConfig,
   type NetworkAutoSwitchRule,
 } from '@/types/networkAutoSwitch';
+import { legacyFallbackMethod } from '@/services/clipboard/ProviderPolicy';
 import { createStableId } from './id';
 
 const NETWORK_TYPES = new Set<MobileNetworkType>(['wifi', 'cellular', 'ethernet', 'vpn', 'other']);
@@ -117,6 +118,14 @@ export function migrateAppConfig(value: unknown, defaults: AppConfig): AppConfig
       ? raw.clipboardAccessMode
       : 'legacy',
     clipboardFallback: raw.clipboardFallback === true,
+    clipboardFallbackMethod: ['native', 'shizuku', 'overlay', 'shizuku-overlay'].includes(
+      String(raw.clipboardFallbackMethod)
+    )
+      ? raw.clipboardFallbackMethod
+      : legacyFallbackMethod({
+          enableShizukuClipboard: raw.enableShizukuClipboard === true,
+          enableClipboardOverlay: raw.enableClipboardOverlay === true,
+        }),
     enableClipboardFileSync: raw.enableClipboardFileSync === true,
     clipboardAutoPriority: ['root', 'lsposed', 'root-first', 'lsposed-first'].includes(
       String(raw.clipboardAutoPriority)

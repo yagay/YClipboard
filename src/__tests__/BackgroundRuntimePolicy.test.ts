@@ -60,6 +60,16 @@ test('permissions follow both independent choices, not stale hidden toggles', ()
       clipboardAccessMode: 'root',
       backgroundRuntimeMode: 'root',
       clipboardFallback: true,
+      clipboardFallbackMethod: 'shizuku-overlay',
     })
   ).toMatchObject({ overlay: true, shizuku: true });
+  expect(
+    modePermissionRequirements({
+      ...saved,
+      clipboardAccessMode: 'root',
+      backgroundRuntimeMode: 'root',
+      clipboardFallback: true,
+      clipboardFallbackMethod: 'native',
+    })
+  ).toMatchObject({ overlay: false, shizuku: false });
 });

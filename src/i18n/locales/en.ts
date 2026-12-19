@@ -221,15 +221,21 @@ const en: DeepString<typeof zh> = {
     // Background tasks
     backgroundTasksSection: 'Background Tasks',
     clipboardAccessMode: 'Background read method',
-    clipboardAccessModeDesc: 'Choose a read method. Root and LSPosed still require device testing.',
+    clipboardAccessModeDesc:
+      'Choose one primary method. Root and LSPosed do not require Shizuku or an overlay; device testing is pending.',
     providerOrder: 'Configured read order: {{order}}',
     accessHint_root: 'Root: authorize YClipboard in your root manager.',
     accessHint_lsposed: 'LSPosed: enable the module and select SystemUI scope.',
     accessHint_shizuku: 'Shizuku: start and authorize it; check Permissions.',
     accessHint_overlay: 'Overlay: grant permission to display over other apps.',
     accessHint_native: 'Native: Android restricts background clipboard access.',
-    fallbackCandidateDesc:
-      'Participates in automatic selection or fallback in the configured order.',
+    clipboardFallbackMethod: 'Backup read method',
+    clipboardFallbackMethodDesc:
+      'Native only is available. Shizuku and overlay are optional backups; authorize them in Permissions if selected.',
+    backup_native: 'Native only',
+    backup_shizuku: 'Shizuku → Native',
+    backup_overlay: 'Overlay → Native',
+    'backup_shizuku-overlay': 'Shizuku → Overlay → Native',
     shizukuGrantSelected:
       'Shizuku selected. Grant permission to reconnect without selecting it again.',
     runtimeHint_legacy:
@@ -241,17 +247,17 @@ const en: DeepString<typeof zh> = {
     runtimeHint_root:
       'Uses foreground service, sticky recovery and the Root guardian automatically. Root authorization required.',
     autoPriority: 'Automatic mode priority',
-    priority_legacy: 'Existing methods only',
-    priority_root: 'Root → existing methods',
-    priority_lsposed: 'LSPosed → existing methods',
-    'priority_root-first': 'Root → LSPosed → existing methods',
-    'priority_lsposed-first': 'LSPosed → Root → existing methods',
+    priority_legacy: 'Backup methods only',
+    priority_root: 'Root → backup methods',
+    priority_lsposed: 'LSPosed → backup methods',
+    'priority_root-first': 'Root → LSPosed → backup methods',
+    'priority_lsposed-first': 'LSPosed → Root → backup methods',
     clipboardFileSync: 'Sync clipboard files',
     clipboardFileSyncDesc:
       'Allow the selected Root or LSPosed provider to read a copied single file and synchronize it according to upload/download settings. Off by default.',
     clipboardFallback: 'Allow fallback',
     clipboardFallbackDesc:
-      'If the main provider is unavailable, try the enabled candidates below and the native API.',
+      'Off uses only the primary provider. On allows the selected backup method when the primary is unavailable.',
     privilegedConsentTitle: 'Enable privileged clipboard access?',
     privilegedConsentMessage:
       'Clipboard access uses this mode only after you select it. Sensitive clips are excluded. Root and LSPosed require separate authorization and device testing.',
