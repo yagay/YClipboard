@@ -144,7 +144,7 @@ class GboardSettingsModule : Module() {
                 }.onFailure { finish(mapOf("status" to "unavailable")) }
             }
         }
-        AsyncFunction("exchangeHistory") { texts: List<String>, timestamps: List<Double>, promise: Promise ->
+        AsyncFunction("exchangeHistory") { texts: List<String>, timestamps: List<Double>, pinned: List<Boolean>, promise: Promise ->
             val context = appContext.reactContext
             val current = runCatching { GboardPolicy.from(preferences()?.all ?: emptyMap<String, Any>()) }
                 .getOrDefault(GboardPolicy())
@@ -158,7 +158,7 @@ class GboardSettingsModule : Module() {
                 }
                 val times = timestamps.map { if (it.isFinite() && it > 0 && it < Long.MAX_VALUE.toDouble()) it.toLong() else 0L }.toLongArray()
                 val outgoing = if (current.mergeHistory)
-                    GboardMerge.uniqueTimed(GboardMerge.fromWire(texts, times), emptySet(), current.protectSensitive)
+                    GboardMerge.uniqueTimed(GboardMerge.fromWire(texts, times, pinned.toBooleanArray()), emptySet(), current.protectSensitive)
                     else emptyList()
                 val receiver = object : ResultReceiver(main) {
                     override fun onReceiveResult(resultCode: Int, data: Bundle?) {
@@ -176,6 +176,7 @@ class GboardSettingsModule : Module() {
                     context.sendBroadcast(Intent(GboardIpc.REQUEST).setPackage(GboardPolicy.PACKAGE)
                         .putExtra("op", "exchange").putStringArrayListExtra("items", ArrayList(outgoing.map { it.text }))
                         .putExtra("timestamps", outgoing.map { it.timestamp }.toLongArray())
+                        .putExtra("pinned", outgoing.map { it.pinned }.toBooleanArray())
                         .putExtra(GboardIpc.REPLY, receiver))
                 }.onFailure { finish(mapOf("status" to "unavailable")) }
             }
