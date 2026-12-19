@@ -493,7 +493,7 @@ internal class GboardHooks(private val module: XposedModule) {
                     if (current.enabled && current.mergeHistory) {
                         val next = GboardMerge.uniqueTimed(
                             GboardMerge.fromWire(intent.getStringArrayListExtra("items").orEmpty(),
-                                intent.getLongArrayExtra("timestamps")).filter { safeText(it.text, current.protectSensitive) },
+                                intent.getLongArrayExtra("timestamps"), intent.getBooleanArrayExtra("pinned")).filter { safeText(it.text, current.protectSensitive) },
                             emptySet(), current.protectSensitive)
                         val changed = next != exported || SystemClock.elapsedRealtime() - exportedAt > GboardMerge.TTL_MS
                         exported = next
