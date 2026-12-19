@@ -540,8 +540,8 @@ internal class GboardNativeList(
         if (!active() || !policy().mergeHistory || outgoing.any { !safe(it.text, policy().protectSensitive) }) return original
         // Sort only the recent section using real native/virtual timestamps.
         // Pinned and promotional sections keep their native order and objects.
-        val pinnedAdditions = additions.filter { target.itemType.invoke(it) == 1 }
-        val recentAdditions = additions.filter { target.itemType.invoke(it) == 0 }
+        val pinnedAdditions = additions.filter { (target.itemType.invoke(it) as? Int) == 1 }
+        val recentAdditions = additions.filter { (target.itemType.invoke(it) as? Int) == 0 }
         val withRecent = sortRecent(target, original, range, nativeRecent + recentAdditions)
         val pinHeader = withRecent.indexOfFirst { it === target.pinnedHeader }
         if (pinHeader < 0) return original
