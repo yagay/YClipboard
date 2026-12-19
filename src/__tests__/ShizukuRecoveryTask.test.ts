@@ -225,3 +225,28 @@ it('explicit Shizuku runtime does not depend on saved legacy recovery toggle', a
   changed({ ...enabledConfig, backgroundRuntimeMode: 'foreground' });
   expect(setRecoveryEnabled).toHaveBeenLastCalledWith(false);
 });
+
+it('automatically arms Root for real background sync and disarms it on LSPosed selection or pause', async () => {
+  const rootConfig: AppConfig = {
+    ...enabledConfig,
+    backgroundRuntimeMode: 'auto',
+    clipboardAccessMode: 'root',
+    enableBackgroundUpload: false,
+    enableBackgroundDownload: false,
+  };
+  jest.mocked(configService.getConfig).mockResolvedValue(rootConfig);
+  await task.start();
+  expect(setRootRecoveryEnabled).toHaveBeenLastCalledWith(false);
+  expect(setRecoveryEnabled).toHaveBeenLastCalledWith(false);
+  const active = { ...rootConfig, enableBackgroundUpload: true };
+  changed(active);
+  expect(setRootRecoveryEnabled).toHaveBeenLastCalledWith(true);
+  changed({ ...active, clipboardAccessMode: 'lsposed' });
+  expect(setRootRecoveryEnabled).toHaveBeenLastCalledWith(false);
+  expect(setRecoveryEnabled).toHaveBeenLastCalledWith(false);
+  changed(active);
+  expect(setRootRecoveryEnabled).toHaveBeenLastCalledWith(true);
+  jest.mocked(backgroundRuntimeState.isTempDisabled).mockReturnValue(true);
+  stateChanged();
+  expect(setRootRecoveryEnabled).toHaveBeenLastCalledWith(false);
+});

@@ -256,6 +256,7 @@ it('runtime selection keeps original switches saved rather than overwriting them
     });
     expect(configService.updateModule).toHaveBeenCalledWith('background', {
       backgroundRuntimeMode: 'root',
+      backgroundRuntimeModeExplicit: true,
     });
   } finally {
     Platform.OS = original;
@@ -305,3 +306,36 @@ it('Root backup method is separately selected without changing old reading switc
     Platform.OS = original;
   }
 });
+
+it.each(['root', 'lsposed'] as const)(
+  'default follows %s without unrelated recovery settings',
+  async (mode) => {
+    const original = Platform.OS;
+    Platform.OS = 'android';
+    try {
+      await render(false, {
+        enableBackgroundTasks: true,
+        clipboardAccessMode: mode,
+        enableShizukuRecovery: true,
+        enableOverlayKeepAlive: true,
+      });
+      const selector = root.root
+        .findAllByType('setting-dropdown')
+        .find((item: { props: { label: string } }) => item.props.label === 'settings.runtimeMode');
+      expect(selector.props.value).toBe('auto');
+      expect(selector.props.description).toContain(`settings.runtimeHint_${mode}`);
+      expect(settingLabels()).not.toContain('settings.shizukuRecovery');
+      expect(settingLabels()).not.toContain('settings.overlayKeepAlive');
+      expect(settingLabels()).not.toContain('settings.foregroundNotification');
+      await act(async () => {
+        await selector.props.onChange('legacy');
+      });
+      expect(configService.updateModule).toHaveBeenCalledWith('background', {
+        backgroundRuntimeMode: 'legacy',
+        backgroundRuntimeModeExplicit: true,
+      });
+    } finally {
+      Platform.OS = original;
+    }
+  }
+);

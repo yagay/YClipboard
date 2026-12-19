@@ -133,12 +133,16 @@ export function migrateAppConfig(value: unknown, defaults: AppConfig): AppConfig
     )
       ? raw.clipboardAutoPriority
       : 'legacy',
+    // Old versions always persisted legacy, even when users never selected a runtime.
+    // Automatic resolves to the same legacy behavior unless a privileged primary is selected.
     backgroundRuntimeMode:
       raw.backgroundRuntimeMode === 'foreground' ||
       raw.backgroundRuntimeMode === 'shizuku' ||
-      raw.backgroundRuntimeMode === 'root'
+      raw.backgroundRuntimeMode === 'root' ||
+      (raw.backgroundRuntimeMode === 'legacy' && raw.backgroundRuntimeModeExplicit === true)
         ? raw.backgroundRuntimeMode
-        : 'legacy',
+        : 'auto',
+    backgroundRuntimeModeExplicit: raw.backgroundRuntimeModeExplicit === true,
     servers,
     activeServerIndex,
     networkAutoSwitch: migrateAutoSwitch(raw.networkAutoSwitch),

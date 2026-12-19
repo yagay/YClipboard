@@ -4,6 +4,12 @@ import type { AppConfig } from '@/types/storage';
 type RuntimeConfig = Pick<
   AppConfig,
   | 'backgroundRuntimeMode'
+  | 'clipboardAccessMode'
+  | 'clipboardAutoPriority'
+  | 'clipboardFallback'
+  | 'clipboardFallbackMethod'
+  | 'enableShizukuClipboard'
+  | 'enableClipboardOverlay'
   | 'enableForegroundNotification'
   | 'enableForegroundServiceSticky'
   | 'enableOverlayKeepAlive'
@@ -12,19 +18,31 @@ type RuntimeConfig = Pick<
 
 /** Explicit policies own their infrastructure; legacy preferences are preserved for switching back. */
 export function runtimePolicy(config: Partial<RuntimeConfig> | null) {
-  const mode = config?.backgroundRuntimeMode ?? 'legacy';
-  const legacy = mode === 'legacy';
+  const mode = config?.backgroundRuntimeMode ?? 'auto';
+  const primary = providerOrder(config)[0];
+  // Follow only the first explicitly selected provider, not backup methods. LSPosed
+  // never launches a Root guardian implicitly, and legacy users keep their switches.
+  const effectiveMode =
+    mode === 'auto'
+      ? primary === 'root'
+        ? 'root'
+        : primary === 'lsposed'
+          ? 'foreground'
+          : 'legacy'
+      : mode;
+  const legacy = effectiveMode === 'legacy';
   return {
     mode,
+    effectiveMode,
     legacy,
     foregroundNotification: !legacy || config?.enableForegroundNotification === true,
     sticky: !legacy || config?.enableForegroundServiceSticky !== false,
     overlayKeepAlive: legacy && config?.enableOverlayKeepAlive === true,
     startupOverlay: legacy,
     recovery:
-      mode === 'root'
+      effectiveMode === 'root'
         ? ('root' as const)
-        : mode === 'shizuku' || (legacy && config?.enableShizukuRecovery === true)
+        : effectiveMode === 'shizuku' || (legacy && config?.enableShizukuRecovery === true)
           ? ('shizuku' as const)
           : null,
   };

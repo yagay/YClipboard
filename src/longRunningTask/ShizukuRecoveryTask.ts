@@ -75,7 +75,17 @@ export class ShizukuRecoveryTask extends LongRunningTask {
   }
 
   private isConfigEnabled(config: AppConfig): boolean {
-    return config.enableBackgroundTasks && runtimePolicy(config).recovery !== null;
+    const policy = runtimePolicy(config);
+    return (
+      config.enableBackgroundTasks &&
+      policy.recovery !== null &&
+      // The automatic guardian is for actual background sync. Manual/legacy policies
+      // retain their existing behavior even with both directions off.
+      (policy.mode !== 'auto' ||
+        policy.effectiveMode !== 'root' ||
+        config.enableBackgroundUpload ||
+        config.enableBackgroundDownload)
+    );
   }
 
   private apply(): void {

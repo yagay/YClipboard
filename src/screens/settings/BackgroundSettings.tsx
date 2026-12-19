@@ -14,6 +14,7 @@ import {
   requestShizukuPermission,
 } from 'shizuku-clipboard';
 import type { SettingsModuleProps } from './types';
+import type { AppConfig } from '@/types/storage';
 import {
   clipboardModeOptions,
   providerOrder,
@@ -189,7 +190,11 @@ export const BackgroundSettings = ({ showMessage }: SettingsModuleProps) => {
     if (enabled) {
       Alert.alert(
         t('settings.enableBackgroundUploadTitle'),
-        t('settings.enableBackgroundUploadMessage'),
+        t(
+          access.order[0] === 'root' || access.order[0] === 'lsposed'
+            ? 'settings.enableBackgroundUploadPrivilegedMessage'
+            : 'settings.enableBackgroundUploadMessage'
+        ),
         [
           { text: t('common.cancel'), style: 'cancel' },
           {
@@ -403,6 +408,14 @@ export const BackgroundSettings = ({ showMessage }: SettingsModuleProps) => {
         }
         if (mode === 'shizuku') ensureShizukuReady(true);
         if (mode === 'overlay' && !hasOverlayPermission()) requestOverlayPermission();
+        const selectedRuntime = runtimePolicy(saved);
+        if (
+          saved.enableBackgroundTasks &&
+          selectedRuntime.mode === 'auto' &&
+          !selectedRuntime.legacy
+        ) {
+          await requestNotificationPermission();
+        }
       } catch (error: unknown) {
         showMessage(error instanceof Error ? error.message : t('common.setFailed'), 'error');
       }
@@ -526,9 +539,17 @@ export const BackgroundSettings = ({ showMessage }: SettingsModuleProps) => {
                 onChange={(value) => {
                   const apply = async () => {
                     try {
-                      await configService.updateModule('clipboard', {
+                      const saved = await configService.updateModule('clipboard', {
                         clipboardAutoPriority: value,
                       });
+                      const selectedRuntime = runtimePolicy(saved);
+                      if (
+                        saved.enableBackgroundTasks &&
+                        selectedRuntime.mode === 'auto' &&
+                        !selectedRuntime.legacy
+                      ) {
+                        await requestNotificationPermission();
+                      }
                     } catch (error: unknown) {
                       showMessage(
                         error instanceof Error ? error.message : t('common.setFailed'),
@@ -629,12 +650,19 @@ export const BackgroundSettings = ({ showMessage }: SettingsModuleProps) => {
         description={t('settings.backgroundReliabilityDesc')}
       >
         {Platform.OS === 'android' && (
-          <SettingDropdown<'legacy' | 'foreground' | 'shizuku' | 'root'>
+          <SettingDropdown<NonNullable<AppConfig['backgroundRuntimeMode']>>
             label={t('settings.runtimeMode')}
             description={
-              t('settings.runtimeModeDesc') + '\n' + t(`settings.runtimeHint_${runtime.mode}`)
+              t('settings.runtimeModeDesc') +
+              '\n' +
+              t(
+                runtime.mode === 'auto' && access.order[0] === 'lsposed'
+                  ? 'settings.runtimeHint_lsposed'
+                  : `settings.runtimeHint_${runtime.effectiveMode}`
+              )
             }
             options={[
+              { label: t('settings.runtimeAuto'), value: 'auto' },
               { label: t('settings.provider_legacy'), value: 'legacy' },
               { label: t('settings.runtimeForeground'), value: 'foreground' },
               { label: t('settings.runtimeRoot'), value: 'root' },
@@ -644,9 +672,13 @@ export const BackgroundSettings = ({ showMessage }: SettingsModuleProps) => {
             disabled={!config}
             onChange={async (mode) => {
               try {
-                await configService.updateModule('background', { backgroundRuntimeMode: mode });
+                const saved = await configService.updateModule('background', {
+                  backgroundRuntimeMode: mode,
+                  backgroundRuntimeModeExplicit: mode !== 'auto',
+                });
                 if (mode === 'shizuku') ensureShizukuReady(true);
-                if (mode !== 'legacy') await requestNotificationPermission();
+                if (mode !== 'legacy' && runtimePolicy(saved).foregroundNotification)
+                  await requestNotificationPermission();
               } catch (error: unknown) {
                 showMessage(
                   error instanceof Error ? error.message : t('common.setFailed'),

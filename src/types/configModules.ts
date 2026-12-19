@@ -20,6 +20,7 @@ export const CONFIG_MODULE_FIELDS = {
   background: [
     'enableBackgroundTasks',
     'backgroundRuntimeMode',
+    'backgroundRuntimeModeExplicit',
     'enableBackgroundDownload',
     'enableBackgroundUpload',
     'enableOverlayKeepAlive',

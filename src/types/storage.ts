@@ -121,8 +121,10 @@ export interface AppConfig {
   clipboardFallbackMethod?: 'native' | 'shizuku' | 'overlay' | 'shizuku-overlay';
   enableClipboardFileSync?: boolean;
   clipboardAutoPriority?: 'legacy' | 'root' | 'lsposed' | 'root-first' | 'lsposed-first';
-  /** Independent lifetime policy: original switches, foreground service, or Shizuku-assisted recovery. */
-  backgroundRuntimeMode?: 'legacy' | 'foreground' | 'shizuku' | 'root';
+  /** Auto follows the selected privileged provider; manual policies remain independent. */
+  backgroundRuntimeMode?: 'auto' | 'legacy' | 'foreground' | 'shizuku' | 'root';
+  /** Distinguishes a newly selected manual legacy policy from the old default. */
+  backgroundRuntimeModeExplicit?: boolean;
 
   /** 是否启用自动上传短信验证码（仅 Android） */
   enableSmsForwarding: boolean;
@@ -368,7 +370,8 @@ export const DEFAULT_APP_CONFIG: AppConfig = {
   clipboardFallbackMethod: 'native',
   enableClipboardFileSync: false,
   clipboardAutoPriority: 'legacy',
-  backgroundRuntimeMode: 'legacy',
+  backgroundRuntimeMode: 'auto',
+  backgroundRuntimeModeExplicit: false,
   enableShizukuClipboard: false, // 默认关闭 Shizuku 获取剪贴板
   enableSmsForwarding: false, // 默认关闭自动上传短信验证码
   debugOverlayVisible: false, // 默认不显示悬浮窗

@@ -1,5 +1,6 @@
 import { modePermissionRequirements, runtimePolicy } from '../services/BackgroundRuntimePolicy';
 import { DEFAULT_APP_CONFIG } from '../types/storage';
+import { migrateAppConfig } from '../utils/configMigration';
 
 const saved = {
   ...DEFAULT_APP_CONFIG,
@@ -72,4 +73,70 @@ test('permissions follow both independent choices, not stale hidden toggles', ()
       clipboardFallbackMethod: 'native',
     })
   ).toMatchObject({ overlay: false, shizuku: false });
+});
+
+test.each([
+  ['root', 'root'],
+  ['lsposed', 'foreground'],
+] as const)(
+  'follow mode resolves %s and ignores stale infrastructure switches',
+  (clipboardAccessMode, effectiveMode) => {
+    const config = { ...saved, clipboardAccessMode, clipboardFallback: false };
+    expect(runtimePolicy(config)).toMatchObject({
+      mode: 'auto',
+      effectiveMode,
+      sticky: true,
+      foregroundNotification: true,
+      overlayKeepAlive: false,
+      startupOverlay: false,
+      recovery: effectiveMode === 'root' ? 'root' : null,
+    });
+    expect(modePermissionRequirements(config)).toEqual({
+      overlay: false,
+      shizuku: false,
+      debugOverlay: false,
+    });
+  }
+);
+
+test.each([
+  ['root', 'root'],
+  ['root-first', 'root'],
+  ['lsposed', 'foreground'],
+  ['lsposed-first', 'foreground'],
+  ['legacy', 'legacy'],
+] as const)(
+  'follows only the authorized primary priority %s',
+  (clipboardAutoPriority, effectiveMode) => {
+    expect(
+      runtimePolicy({
+        ...saved,
+        clipboardAccessMode: 'auto',
+        clipboardAutoPriority,
+      }).effectiveMode
+    ).toBe(effectiveMode);
+  }
+);
+
+test('migration follows privileged mode for the old default but retains explicit manual policies', () => {
+  const old = { ...saved, backgroundRuntimeMode: 'legacy', clipboardAccessMode: 'lsposed' };
+  const migrated = migrateAppConfig(old, DEFAULT_APP_CONFIG);
+  expect(migrated.backgroundRuntimeMode).toBe('auto');
+  expect(runtimePolicy(migrated).effectiveMode).toBe('foreground');
+  expect(migrated.enableIndependentBackground).toBe(false);
+  expect(migrated.enableOverlayKeepAlive).toBe(true);
+  expect(
+    runtimePolicy(
+      migrateAppConfig({ ...old, backgroundRuntimeModeExplicit: true }, DEFAULT_APP_CONFIG)
+    ).effectiveMode
+  ).toBe('legacy');
+  expect(
+    runtimePolicy(migrateAppConfig({ ...old, backgroundRuntimeMode: 'root' }, DEFAULT_APP_CONFIG))
+      .effectiveMode
+  ).toBe('root');
+  expect(
+    runtimePolicy(
+      migrateAppConfig({ ...old, backgroundRuntimeMode: 'foreground' }, DEFAULT_APP_CONFIG)
+    ).effectiveMode
+  ).toBe('foreground');
 });

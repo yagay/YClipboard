@@ -260,7 +260,7 @@ const en: DeepString<typeof zh> = {
       'Off uses only the primary provider. On allows the selected backup method when the primary is unavailable.',
     privilegedConsentTitle: 'Enable privileged clipboard access?',
     privilegedConsentMessage:
-      'Clipboard access uses this mode only after you select it. Sensitive clips are excluded. Root and LSPosed require separate authorization and device testing.',
+      'Clipboard access uses this mode only after you select it. Sensitive clips are excluded. Root and LSPosed require separate authorization and device testing. In follow mode, Root can start a recovery guardian when background sync is enabled; LSPosed uses foreground service recovery.',
     provider_legacy: 'Original behavior',
     provider_auto: 'Auto (authorized methods)',
     provider_root: 'Root (experimental)',
@@ -270,7 +270,10 @@ const en: DeepString<typeof zh> = {
     provider_native: 'Native',
     runtimeMode: 'Background runtime policy',
     runtimeModeDesc:
-      'Independent of clipboard access. Guardians restore the app’s background service.',
+      'Follows clipboard access by default, or choose manually. Guardians only restore the background sync service.',
+    runtimeAuto: 'Follow clipboard mode (default)',
+    runtimeHint_lsposed:
+      'Uses LSPosed clipboard events, foreground service and sticky recovery. No Root or Shizuku guardian or overlay keep-alive.',
     runtimeRoot: 'Root daemon',
     runtimeForeground: 'Foreground service',
     clipboardAccessSection: 'Background Clipboard Access',
@@ -296,6 +299,8 @@ const en: DeepString<typeof zh> = {
       'Notification permission was not granted. Related notifications may not appear, but the feature will remain enabled.',
     backgroundDownload: 'Download remote clipboard in the background',
     backgroundUpload: 'Upload local clipboard in the background',
+    enableBackgroundUploadPrivilegedMessage:
+      'Background upload uses your selected and authorized Root or LSPosed clipboard provider. The default runtime follows that mode; no additional overlay or Shizuku is required.',
     enableBackgroundUploadTitle: 'Enable Background Upload',
     enableBackgroundUploadMessage:
       'You can upload text via the text selection popup without enabling this option.\n\nOn Android 10 and above, apps cannot directly access the clipboard in the background. You may need to enable the overlay window or use another tool to bypass this restriction.',

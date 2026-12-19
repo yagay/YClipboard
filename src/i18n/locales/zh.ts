@@ -245,7 +245,7 @@ const zh = {
     clipboardFallbackDesc: '关闭后仅使用所选主方式；开启后才会尝试下方的可选备用方式。',
     privilegedConsentTitle: '启用特权剪贴板访问？',
     privilegedConsentMessage:
-      '仅在你选择此模式后访问剪贴板，系统标记为敏感的内容不读取。Root 和 LSPosed 需要分别授权或启用，尚需真机验证。',
+      '仅在你选择此模式后访问剪贴板，系统标记为敏感的内容不读取。Root 和 LSPosed 需要分别授权或启用，尚需真机验证。 默认跟随模式时，Root 可在已开启后台同步时启动恢复守护，LSPosed 使用前台服务恢复。',
     provider_legacy: '原有模式',
     provider_auto: '自动（已授权方式）',
     provider_root: 'Root（实验）',
@@ -254,7 +254,10 @@ const zh = {
     provider_overlay: '悬浮窗口',
     provider_native: '系统原生',
     runtimeMode: '后台运行策略',
-    runtimeModeDesc: '与剪贴板读取方式独立。守护仅负责恢复应用后台服务。',
+    runtimeModeDesc: '默认跟随剪贴板读取方式，也可手动选择。守护仅负责恢复后台同步服务。',
+    runtimeAuto: '跟随剪贴板模式（默认）',
+    runtimeHint_lsposed:
+      '使用 LSPosed 监听剪贴板，前台服务和 Sticky 维持后台同步；不启用 Root、Shizuku 守护或悬浮窗保活。',
     runtimeRoot: 'Root 独立守护',
     runtimeForeground: '前台服务',
     clipboardAccessSection: '后台剪贴板读取',
@@ -280,6 +283,8 @@ const zh = {
     backgroundDownload: '后台下载远程剪贴板',
     backgroundUpload: '后台上传本地剪贴板',
     enableBackgroundUploadTitle: '开启后台上传本地剪贴板',
+    enableBackgroundUploadPrivilegedMessage:
+      '后台上传将使用已选择并授权的 Root 或 LSPosed 剪贴板模式。默认后台运行策略将与读取模式联动；无需额外开启悬浮窗或 Shizuku。',
     enableBackgroundUploadMessage:
       '无需启用此选项，SyncClipboard 也支持从选中文字弹出的菜单直接上传文字。\n\nAndroid 10 及以上的系统，应用在后台无法直接获取本地剪贴板内容，你可能需要启用悬浮窗或使用其他工具绕过此限制。',
     shizukuRecovery: '通过 Shizuku 恢复',
