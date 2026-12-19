@@ -376,6 +376,9 @@ const en: DeepString<typeof zh> = {
     gboardImportConfirm:
       'Only selected texts are added to YClipboard history. If history sync is enabled, new entries may be synced to your configured server. Continue?',
     gboardImportResult: 'Added {{added}}, duplicates {{duplicate}}, skipped {{skipped}}',
+    gboardNativeStatus: 'Gboard native list',
+    gboardNativeResult:
+      'Discovered: {{discovered}} · Registered: {{registered}} · Loads: {{loads}} · Converted: {{converted}} · Returned: {{injected}} · Accepted: {{accepted}} · Provider queries: {{queries}}',
     gboardMergeStatus: 'Merged history hook (device validation pending)',
     gboardMergeResult:
       '{{matched}} · {{observed}} queries · {{rejected}} incompatible · {{count}} merged',

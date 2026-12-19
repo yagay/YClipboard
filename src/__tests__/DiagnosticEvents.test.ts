@@ -29,6 +29,26 @@ describe('structured diagnostics privacy', () => {
       enabled: true,
     });
   });
+  it('exports native Gboard stage metrics without exposing clipboard contents', () => {
+    const result = createDiagnosticRecord('gboard', 'probe', 'ok', {
+      nativeDiscovered: true,
+      nativeRegistered: true,
+      nativeLoads: 1,
+      nativeConverted: 3,
+      nativeInjected: 2,
+      providerQueries: 4,
+      accepted: 5,
+    });
+    expect(result).toMatchObject({
+      nativeDiscovered: true,
+      nativeRegistered: true,
+      nativeLoads: 1,
+      nativeConverted: 3,
+      nativeInjected: 2,
+      providerQueries: 4,
+      accepted: 5,
+    });
+  });
   it('only exports structured diagnostic logs, not raw logs', () => {
     expect(isDiagnosticLogName('diagnostic_js_2026-12-19.txt')).toBe(true);
     expect(isDiagnosticLogName('diagnostic_native_2026-12-19.txt')).toBe(true);

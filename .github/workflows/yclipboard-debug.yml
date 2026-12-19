@@ -20,6 +20,11 @@ jobs:
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v6
       - run: npm ci
+      - name: Validate TypeScript and tests
+        run: |
+          npm run lint
+          npm run type-check
+          npm run test -- --runInBand
       - run: npm run plugin:build
       - run: npx expo prebuild --platform android --no-install
       - name: Prepare Android SDK 37

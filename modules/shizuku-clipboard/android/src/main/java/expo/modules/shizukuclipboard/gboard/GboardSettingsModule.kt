@@ -123,7 +123,14 @@ class GboardSettingsModule : Module() {
                             "registered" to data.getInt("registered"), "queryMatched" to data.getBoolean("queryMatched"),
                             "cleanupMatched" to data.getBoolean("cleanupMatched"), "sensitiveMatched" to data.getBoolean("sensitiveMatched"),
                             "mergeMatched" to data.getBoolean("mergeMatched"), "observed" to data.getInt("observed"),
-                            "schemaRejected" to data.getInt("schemaRejected"), "merged" to data.getInt("merged")))
+                            "schemaRejected" to data.getInt("schemaRejected"), "merged" to data.getInt("merged"),
+                            "nativeDiscovered" to data.getBoolean("nativeDiscovered"),
+                            "nativeRegistered" to data.getBoolean("nativeRegistered"),
+                            "nativeLoads" to data.getInt("nativeLoads"),
+                            "nativeConverted" to data.getInt("nativeConverted"),
+                            "nativeInjected" to data.getInt("nativeInjected"),
+                            "providerQueries" to data.getInt("providerQueries"),
+                            "accepted" to data.getInt("accepted")))
                     }
                 }
                 main.postDelayed({ finish(mapOf("status" to "unavailable")) }, 1500)
@@ -154,7 +161,7 @@ class GboardSettingsModule : Module() {
                             GboardMerge.unique(data?.getStringArrayList("items").orEmpty(), emptySet(), latest.protectSensitive)
                             else emptyList()
                         finish(mapOf("status" to (data?.getString("status") ?: "unavailable"), "items" to incoming,
-                            "published" to outgoing.size))
+                            "published" to (data?.getInt("accepted") ?: 0)))
                     }
                 }
                 main.postDelayed({ finish(mapOf("status" to "unavailable")) }, 1800)

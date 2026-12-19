@@ -51,12 +51,14 @@ internal class GboardHooks(private val module: XposedModule) {
     private var application: Application? = null
     private var receiver: BroadcastReceiver? = null
     @Volatile private var lastHistoryUri: Uri? = null
+    @Volatile private var nativeHistoryUri: Uri? = null
     @Volatile private var exported = emptyList<String>()
     @Volatile private var exportedAt = 0L
     @Volatile private var observedTexts = emptyList<String>()
     @Volatile private var observedAt = 0L
     private val mergeMatched = AtomicBoolean(false)
     private val observed = AtomicInteger()
+    private val providerQueries = AtomicInteger()
     private val schemaRejected = AtomicInteger()
     private val merged = AtomicInteger()
     private val inside = ThreadLocal<Boolean>()
@@ -69,8 +71,28 @@ internal class GboardHooks(private val module: XposedModule) {
     @Volatile private var registeredCount = 0
     private val main = Handler(Looper.getMainLooper())
     private val importing = AtomicBoolean(false)
+    private val expireExport = Runnable {
+        exported = emptyList()
+        exportedAt = 0
+        if (!stopped) (lastHistoryUri ?: nativeHistoryUri)?.takeIf(::owns)?.let { uri ->
+            runCatching { application?.contentResolver?.notifyChange(uri, null) }
+        }
+    }
     @Volatile private var activeImport: CancellationSignal? = null
     @Volatile private var stopped = false
+
+    private val nativeList = GboardNativeList(module, { policy }, {
+        if (SystemClock.elapsedRealtime() - exportedAt <= GboardMerge.TTL_MS) exported else emptyList()
+    }, ::safeText, { texts ->
+        if (policy.enabled && (policy.autoImport || policy.allowImport)) {
+            observedTexts = GboardMerge.unique(texts, emptySet(), policy.protectSensitive)
+            observedAt = SystemClock.elapsedRealtime()
+        }
+    }, { count ->
+        mergeMatched.set(true)
+        merged.set(count)
+        log("native list returned virtual entries count=$count")
+    }, { schemaRejected.incrementAndGet(); log("native list validation rejected") }, ::log)
 
     private fun log(message: String) {
         // Never include clipboard content, SQL arguments, filenames or exception messages.
@@ -85,8 +107,20 @@ internal class GboardHooks(private val module: XposedModule) {
             val callback = SharedPreferences.OnSharedPreferenceChangeListener { sp, _ ->
                 policy = runCatching { GboardPolicy.from(sp.all) }.getOrDefault(GboardPolicy())
                 if (!policy.enabled || !policy.allowImport) activeImport?.cancel()
-                if (!policy.enabled || !policy.mergeHistory) { exported = emptyList(); exportedAt = 0 }
-                if (!policy.enabled || !policy.autoImport) { observedTexts = emptyList(); observedAt = 0 }
+                if (!policy.enabled || !policy.mergeHistory) {
+                    val hadItems = exported.isNotEmpty()
+                    exported = emptyList(); exportedAt = 0
+                    main.removeCallbacks(expireExport)
+                    if (hadItems) main.post {
+                        (lastHistoryUri ?: nativeHistoryUri)?.takeIf(::owns)?.let { uri ->
+                            runCatching { application?.contentResolver?.notifyChange(uri, null) }
+                        }
+                    }
+                }
+                if (!policy.enabled || (!policy.autoImport && !policy.allowImport)) { observedTexts = emptyList(); observedAt = 0 }
+                if (policy.enabled && Application.getProcessName() == GboardPolicy.PACKAGE) {
+                    application?.let { app -> main.post { if (!stopped) nativeList.start(app) } }
+                }
                 log("configuration changed enabled=${policy.enabled}")
             }
             preferences = prefs
@@ -132,7 +166,10 @@ internal class GboardHooks(private val module: XposedModule) {
         log("declared clipboard providers=${authorities.size}")
         // Only the main Gboard process responds; registration is delayed until attach completes.
         if (Application.getProcessName() == GboardPolicy.PACKAGE) main.post {
-            if (!stopped) runCatching { registerReceiver(app) }.onFailure { log("history request receiver unavailable") }
+            if (!stopped) {
+                runCatching { registerReceiver(app) }.onFailure { log("history request receiver unavailable") }
+                if (policy.enabled) nativeList.start(app)
+            }
         }
     }
 
@@ -179,6 +216,8 @@ internal class GboardHooks(private val module: XposedModule) {
                 val uri = args.getOrNull(0) as? Uri
                 if (inside.get() == true || !policy.enabled || !owns(uri) ||
                     (provider && Binder.getCallingUid() != Process.myUid())) return@intercept chain.proceed()
+                providerQueries.incrementAndGet()
+                if (nativeList.inLoader() && uri?.lastPathSegment?.toLongOrNull() == null) nativeHistoryUri = uri
                 val bundle = args.getOrNull(2) as? Bundle
                 val selection = if (bundle != null) bundle.getString(ContentResolver.QUERY_ARG_SQL_SELECTION) else args.getOrNull(2) as? String
                 @Suppress("UNCHECKED_CAST")
@@ -210,7 +249,7 @@ internal class GboardHooks(private val module: XposedModule) {
                 inside.set(true)
                 try {
                     val result = if (current.extendHistory) chain.proceed(updated) else chain.proceed()
-                    if (result is Cursor && (current.mergeHistory || current.autoImport))
+                    if (result is Cursor && !nativeList.inLoader() && (current.mergeHistory || current.autoImport))
                         mergeCursor(result, uri!!, current)
                     else result
                 } finally { inside.remove() }
@@ -235,10 +274,10 @@ internal class GboardHooks(private val module: XposedModule) {
                 val values = if (bundle != null) bundle.getStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS) else args.getOrNull(offset + 1) as? Array<String>
                 // Negative IDs are reserved for virtual rows. Never forward their pin/delete
                 // operation to Gboard, even if the feature was disabled since rendering.
-                val virtual = uri?.lastPathSegment?.toLongOrNull()?.let { it <= VIRTUAL_ID_BASE } == true ||
+                val virtual = uri?.lastPathSegment?.toLongOrNull()?.let { it <= GboardMerge.VIRTUAL_ID_BASE } == true ||
                     ((selection?.contains("_id", true) == true || selection?.contains("group_id", true) == true) &&
-                        (values.orEmpty().any { it.toLongOrNull()?.let { n -> n <= VIRTUAL_ID_BASE } == true } ||
-                            Regex("-[0-9]+").findAll(selection.orEmpty()).any { it.value.toLongOrNull()?.let { n -> n <= VIRTUAL_ID_BASE } == true }))
+                        (values.orEmpty().any { it.toLongOrNull()?.let { n -> n <= GboardMerge.VIRTUAL_ID_BASE } == true } ||
+                            Regex("-[0-9]+").findAll(selection.orEmpty()).any { it.value.toLongOrNull()?.let { n -> n <= GboardMerge.VIRTUAL_ID_BASE } == true }))
                 if (virtual) return@intercept 0
                 if (method.name != "delete") return@intercept chain.proceed()
                 val rewrite = GboardHistoryRules.cleanup(selection, values, policy, System.currentTimeMillis())
@@ -252,12 +291,6 @@ internal class GboardHooks(private val module: XposedModule) {
             }
             registeredCount++
         }
-    }
-
-    private companion object {
-        const val VIRTUAL_ID_BASE = -1_000_000_000L
-        val REQUIRED = setOf("_id", "text", "timestamp", "item_type")
-        val SUPPORTED = REQUIRED + setOf("group_id", "mime_type")
     }
 
     private fun safeText(text: String, protect: Boolean): Boolean =
@@ -288,7 +321,7 @@ internal class GboardHooks(private val module: XposedModule) {
                 observedTexts = GboardMerge.unique(nativeTexts, emptySet(), current.protectSensitive)
                 observedAt = SystemClock.elapsedRealtime()
             }
-            if (!current.mergeHistory || !policy.mergeHistory ||
+            if (nativeList.inLoader() || !current.mergeHistory || !policy.mergeHistory ||
                 SystemClock.elapsedRealtime() - exportedAt > GboardMerge.TTL_MS || exported.isEmpty()) return original
             // Read native pinned texts for dedup; failure means no virtual injection.
             val resolver = application?.contentResolver ?: return original
@@ -301,7 +334,7 @@ internal class GboardHooks(private val module: XposedModule) {
                     it.getString(index)?.let { text -> nativeHashes.add(GboardMerge.hash(text)) }
                 }
             }
-            if (!columns.toSet().containsAll(REQUIRED) || !SUPPORTED.containsAll(columns.toSet())) {
+            if (!GboardMerge.supportsSchema(columns)) {
                 schemaRejected.incrementAndGet(); return original
             }
             val extras = GboardMerge.unique(exported.filter { safeText(it, current.protectSensitive) }, nativeHashes, current.protectSensitive)
@@ -310,15 +343,8 @@ internal class GboardHooks(private val module: XposedModule) {
             // Virtual rows first, so Gboard's internal recent-list cap can still show them.
             // They are read-only, with reserved negative IDs and no database counterpart.
             extras.forEachIndexed { index, text ->
-                val id = VIRTUAL_ID_BASE - (GboardMerge.hash(text).take(12).toLong(16) % 1_000_000_000L)
-                val row = columns.map { column -> when (column) {
-                    "_id", "group_id" -> id
-                    "text" -> text
-                    "timestamp" -> System.currentTimeMillis() - index
-                    "item_type" -> 0
-                    "mime_type" -> "text/plain"
-                    else -> null
-                } }.toTypedArray()
+                val id = GboardMerge.virtualId(text)
+                val row = GboardMerge.virtualRow(columns, text, id, System.currentTimeMillis() - index)
                 result.addRow(row)
             }
             original.moveToPosition(-1)
@@ -396,7 +422,7 @@ internal class GboardHooks(private val module: XposedModule) {
                         reply.send(0, Bundle().apply {
                             putString("status", "ok")
                             putBoolean("enabled", policy.enabled)
-                            putInt("registered", registeredCount)
+                            putInt("registered", registeredCount + (if (nativeList.registered.get()) 2 else 0))
                             putBoolean("queryMatched", queryMatched.get())
                             putBoolean("cleanupMatched", cleanupMatched.get())
                             putBoolean("sensitiveMatched", sensitiveMatched.get())
@@ -404,6 +430,13 @@ internal class GboardHooks(private val module: XposedModule) {
                             putInt("observed", observed.get())
                             putInt("schemaRejected", schemaRejected.get())
                             putInt("merged", merged.get())
+                            putInt("providerQueries", providerQueries.get())
+                            putBoolean("nativeDiscovered", nativeList.discovered.get())
+                            putBoolean("nativeRegistered", nativeList.registered.get())
+                            putInt("nativeLoads", nativeList.calls.get())
+                            putInt("nativeConverted", nativeList.converted.get())
+                            putInt("nativeInjected", nativeList.injected.get())
+                            putInt("accepted", if (SystemClock.elapsedRealtime() - exportedAt <= GboardMerge.TTL_MS) exported.size else 0)
                         })
                     }
                     return
@@ -411,15 +444,32 @@ internal class GboardHooks(private val module: XposedModule) {
                 val current = policy
                 if (intent.getStringExtra("op") == "exchange") {
                     if (current.enabled && current.mergeHistory) {
-                        exported = GboardMerge.unique(intent.getStringArrayListExtra("items").orEmpty().filter { safeText(it, current.protectSensitive) }, emptySet(), current.protectSensitive)
+                        val next = GboardMerge.unique(intent.getStringArrayListExtra("items").orEmpty().filter { safeText(it, current.protectSensitive) }, emptySet(), current.protectSensitive)
+                        val changed = next != exported || SystemClock.elapsedRealtime() - exportedAt > GboardMerge.TTL_MS
+                        exported = next
                         exportedAt = SystemClock.elapsedRealtime()
+                        main.removeCallbacks(expireExport)
+                        if (next.isNotEmpty()) main.postDelayed(expireExport, GboardMerge.TTL_MS)
+                        if (changed) (lastHistoryUri ?: nativeHistoryUri)?.takeIf(::owns)?.let { uri ->
+                            // 通知原生观察者重新加载，不写入 Gboard 私有数据库。
+                            runCatching { application?.contentResolver?.notifyChange(uri, null) }
+                        }
                     }
                     val incoming = if (current.enabled && current.autoImport &&
                         SystemClock.elapsedRealtime() - observedAt <= GboardMerge.TTL_MS) observedTexts.filter { safeText(it, current.protectSensitive) } else emptyList()
                     runCatching { reply.send(0, statusBundle("ok").apply {
                         putStringArrayList("items", ArrayList(incoming))
+                        putInt("accepted", if (current.enabled && current.mergeHistory) exported.size else 0)
                     }) }
                     log("history exchange received=${exported.size} returned=${incoming.size}")
+                    return
+                }
+                if (current.enabled && current.allowImport && lastHistoryUri == null &&
+                    observedAt > 0 && SystemClock.elapsedRealtime() - observedAt <= GboardMerge.TTL_MS) {
+                    val preview = observedTexts.filter { safeText(it, current.protectSensitive) }
+                    runCatching { reply.send(0, statusBundle("ok").apply {
+                        putStringArrayList("items", ArrayList(preview))
+                    }) }
                     return
                 }
                 val status = when {
@@ -499,7 +549,7 @@ internal class GboardHooks(private val module: XposedModule) {
     /** Stop external callbacks before API 102 replaces this generation. */
     fun stop(): Boolean {
         // Reject hot reload while a bounded request is still running instead of retaining old code.
-        if (importing.get()) return false
+        if (importing.get() || !nativeList.stop()) return false
         stopped = true
         exported = emptyList()
         observedTexts = emptyList()
@@ -516,6 +566,7 @@ internal class GboardHooks(private val module: XposedModule) {
         application = null
         authorities = emptySet()
         lastHistoryUri = null
+        nativeHistoryUri = null
         return true
     }
 }

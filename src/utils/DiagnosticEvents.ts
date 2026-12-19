@@ -119,6 +119,13 @@ export type DiagnosticDetails = {
   observed?: number;
   schemaRejected?: number;
   merged?: number;
+  nativeDiscovered?: boolean;
+  nativeRegistered?: boolean;
+  nativeLoads?: number;
+  nativeConverted?: number;
+  nativeInjected?: number;
+  providerQueries?: number;
+  accepted?: number;
 };
 
 function oneOf(values: readonly string[], value: unknown): value is string {
@@ -156,6 +163,11 @@ export function createDiagnosticRecord(
     'observed',
     'schemaRejected',
     'merged',
+    'nativeLoads',
+    'nativeConverted',
+    'nativeInjected',
+    'providerQueries',
+    'accepted',
   ] as const) {
     const value = details[key];
     if (typeof value === 'number' && Number.isFinite(value) && value >= 0)
@@ -171,6 +183,8 @@ export function createDiagnosticRecord(
     'cleanupMatched',
     'sensitiveMatched',
     'mergeMatched',
+    'nativeDiscovered',
+    'nativeRegistered',
   ] as const) {
     const value = details[key];
     if (typeof value === 'boolean') safe[key] = value;

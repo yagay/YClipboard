@@ -7,6 +7,29 @@ internal object GboardMerge {
     const val MAX_ROWS = 30
     const val MAX_TEXT = 4000
     const val TTL_MS = 90_000L
+    const val VIRTUAL_ID_BASE = -1_000_000_000L
+    private val required = setOf("_id", "text", "timestamp", "item_type")
+    private val supported = required + setOf("group_id", "mime_type")
+
+    fun supportsSchema(columns: Array<String>, verifiedNulls: Set<String> = emptySet()): Boolean =
+        columns.size == columns.toSet().size && columns.toSet().containsAll(required) &&
+            (supported + verifiedNulls).containsAll(columns.toSet())
+
+    fun virtualId(text: String): Long =
+        VIRTUAL_ID_BASE - (hash(text).take(12).toLong(16) % 1_000_000_000L)
+
+    fun virtualRow(columns: Array<String>, text: String, id: Long, timestamp: Long,
+        verifiedNulls: Set<String> = emptySet()): Array<Any?> {
+        require(supportsSchema(columns, verifiedNulls))
+        return columns.map { column -> when (column) {
+            "_id", "group_id" -> id
+            "text" -> text
+            "timestamp" -> timestamp
+            "item_type" -> 0
+            "mime_type" -> "text/plain"
+            else -> null // 仅允许真实纯文本行中已验证为 null 的扩展列。
+        } }.toTypedArray()
+    }
     fun hash(text: String): String = MessageDigest.getInstance("SHA-256")
         .digest(text.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
 

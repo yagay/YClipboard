@@ -36,6 +36,13 @@ export type GboardDiagnostics = {
   observed?: number;
   schemaRejected?: number;
   merged?: number;
+  nativeDiscovered?: boolean;
+  nativeRegistered?: boolean;
+  nativeLoads?: number;
+  nativeConverted?: number;
+  nativeInjected?: number;
+  providerQueries?: number;
+  accepted?: number;
 };
 
 export const unavailableGboardStatus: GboardStatus = {
@@ -121,6 +128,13 @@ export async function probeGboardHooks(): Promise<GboardDiagnostics> {
     observed: result.observed,
     schemaRejected: result.schemaRejected,
     merged: result.merged,
+    nativeDiscovered: result.nativeDiscovered,
+    nativeRegistered: result.nativeRegistered,
+    nativeLoads: result.nativeLoads,
+    nativeConverted: result.nativeConverted,
+    nativeInjected: result.nativeInjected,
+    providerQueries: result.providerQueries,
+    accepted: result.accepted,
   });
   return result;
 }

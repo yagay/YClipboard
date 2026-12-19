@@ -348,6 +348,9 @@ const zh = {
     gboardImportConfirm:
       '仅导入你选择的文本到 YClipboard 历史；若已开启历史同步，新记录可能同步到已配置服务器。继续？',
     gboardImportResult: '新增 {{added}} 条，重复 {{duplicate}} 条，跳过 {{skipped}} 条',
+    gboardNativeStatus: 'Gboard 原生列表',
+    gboardNativeResult:
+      '发现：{{discovered}} · 注册：{{registered}} · 加载：{{loads}} · 转换：{{converted}} · 返回：{{injected}} · 已接收：{{accepted}} · Provider 查询：{{queries}}',
     gboardMergeStatus: '合并历史 Hook（真机待验证）',
     gboardMergeResult:
       '{{matched}} · 查询 {{observed}} 次 · 不兼容 {{rejected}} 次 · 合并 {{count}} 条',

@@ -258,6 +258,30 @@ export const GboardSettings = ({ showMessage }: SettingsModuleProps) => {
               : t('settings.gboardHookUnavailable')
           }
         />
+        <SettingItem
+          label={t('settings.gboardNativeStatus')}
+          description={
+            diagnostics.status === 'ok'
+              ? t('settings.gboardNativeResult', {
+                  discovered: t(
+                    diagnostics.nativeDiscovered
+                      ? 'settings.gboardMatched'
+                      : 'settings.gboardNotMatched'
+                  ),
+                  registered: t(
+                    diagnostics.nativeRegistered
+                      ? 'settings.gboardMatched'
+                      : 'settings.gboardNotMatched'
+                  ),
+                  loads: diagnostics.nativeLoads ?? 0,
+                  converted: diagnostics.nativeConverted ?? 0,
+                  injected: diagnostics.nativeInjected ?? 0,
+                  accepted: diagnostics.accepted ?? 0,
+                  queries: diagnostics.providerQueries ?? 0,
+                })
+              : t('settings.gboardHookUnavailable')
+          }
+        />
         <SettingSwitch
           label={t('settings.gboardEnabled')}
           description={t('settings.gboardEnabledDesc')}
