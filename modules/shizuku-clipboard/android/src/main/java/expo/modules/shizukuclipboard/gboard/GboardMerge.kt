@@ -61,6 +61,39 @@ internal object GboardMerge {
             else -> null // 仅允许真实纯文本行中已验证为 null 的扩展列。
         } }.toTypedArray()
     }
+    /**
+     * Image row preparation only. The caller must verify Gboard's image model,
+     * thumbnail rendering and paste path before injecting this into the adapter.
+     * Do not infer item_type from the text model or write Gboard's private DB.
+     */
+    fun imageRow(
+        columns: Array<String>,
+        uri: String,
+        mimeType: String,
+        id: Long,
+        timestamp: Long,
+        imageItemType: Int,
+        verifiedNulls: Set<String> = emptySet()
+    ): Array<Any?> {
+        require(uri.startsWith("content://") && !uri.contains('#'))
+        require(mimeType in setOf("image/png", "image/jpeg", "image/webp", "image/gif"))
+        require(timestamp > 0 && id <= VIRTUAL_ID_BASE)
+        require(imageItemType >= 0)
+        require(supportsSchema(columns, verifiedNulls))
+        require("uri" in columns && "mime_type" in columns)
+        return columns.map { column -> when (column) {
+            "_id", "group_id" -> id
+            "text", "html_text" -> null
+            "timestamp" -> timestamp
+            "item_type" -> imageItemType
+            "entity_type" -> 0
+            "sensitive" -> 0
+            "uri" -> uri
+            "mime_type" -> mimeType
+            else -> null
+        } }.toTypedArray()
+    }
+
     fun hash(text: String): String = MessageDigest.getInstance("SHA-256")
         .digest(text.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
 
