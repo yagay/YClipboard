@@ -28,7 +28,7 @@ internal class GboardNativeList(
     private val policy: () -> GboardPolicy,
     private val extras: () -> List<GboardMerge.TimedText>,
     private val safe: (String, Boolean) -> Boolean,
-    private val onObserved: (List<String>) -> Unit,
+    private val onObserved: (List<Pair<String, Boolean>>) -> Unit,
     private val onMerged: (Int) -> Unit,
     private val onReject: () -> Unit,
     private val log: (String) -> Unit
@@ -504,7 +504,7 @@ internal class GboardNativeList(
         if (!active()) return original
         val range = recentRange(target, original) ?: return original
         val hashes = HashSet<String>()
-        val observed = ArrayList<String>()
+        val observed = ArrayList<Pair<String, Boolean>>()
         // 始终保留真实条目及原生分组；不把模块自己的虚拟项再次导入。
         for (item in original) {
             if (item == null || target.headers.any { it === item }) continue
@@ -514,9 +514,9 @@ internal class GboardNativeList(
             if (text.isBlank() || text.length > GboardMerge.MAX_TEXT) continue
             hashes.add(GboardMerge.hash(text))
             val marked = target.sensitive?.invoke(item) as? Boolean
-            if (target.itemType.invoke(item) == 0 && (!p.protectSensitive || marked == false) &&
+            if (target.itemType.invoke(item) in 0..1 && (!p.protectSensitive || marked == false) &&
                 (p.allowImport || p.autoImport) && safe(text, p.protectSensitive) && observed.size < GboardMerge.MAX_ROWS)
-                observed.add(text)
+                observed.add(text to (target.itemType.invoke(item) == 1))
         }
         onObserved(observed)
         if (target.timestamp == null) { onReject(); return original }
