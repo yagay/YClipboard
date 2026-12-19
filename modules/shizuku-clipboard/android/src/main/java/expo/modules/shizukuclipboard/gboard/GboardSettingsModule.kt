@@ -6,6 +6,8 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.ResultReceiver
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import expo.modules.kotlin.Promise
 import java.util.concurrent.atomic.AtomicBoolean
 import android.content.SharedPreferences
@@ -32,6 +34,8 @@ private object GboardFrameworkConnection : XposedServiceHelper.OnServiceListener
 
 /** Configuration via remote preferences; only explicit, permission-checked text previews. */
 class GboardSettingsModule : Module() {
+    private val restartWorker = Executors.newSingleThreadExecutor()
+
     private fun preferences(): SharedPreferences? = GboardFrameworkConnection.service
         ?.getRemotePreferences(GboardPolicy.GROUP)
 
@@ -68,6 +72,37 @@ class GboardSettingsModule : Module() {
             Log.i("YClipboardGboard", "configuration saved enabled=$enabled retention=$extendHistory limit=$limit days=$days protection=$protectSensitive")
             status()
         }
+        AsyncFunction("restartGboard") { promise: Promise ->
+            val context = appContext.reactContext
+            val framework = GboardFrameworkConnection.service
+            if (context == null || !installed(context)) {
+                promise.resolve(mapOf("status" to "not_installed"))
+            } else if (framework == null || runCatching { !framework.scope.contains(GboardPolicy.PACKAGE) }.getOrDefault(true)) {
+                promise.resolve(mapOf("status" to "not_scoped"))
+            } else {
+                restartWorker.execute {
+                    var process: Process? = null
+                    val result = try {
+                        // Never clear app data or modify the selected input method.
+                        process = ProcessBuilder("su", "-c",
+                            "am force-stop " + GboardPolicy.PACKAGE).redirectErrorStream(true).start()
+                        val finished = process.waitFor(8, TimeUnit.SECONDS)
+                        if (!finished) {
+                            process.destroyForcibly()
+                            "timeout"
+                        } else if (process.exitValue() == 0) "ok" else "root_failed"
+                    } catch (e: Exception) {
+                        Log.w("YClipboardGboard", "Gboard restart failed", e)
+                        "root_unavailable"
+                    } finally {
+                        process?.destroy()
+                    }
+                    Log.i("YClipboardGboard", "restart status=$result")
+                    promise.resolve(mapOf("status" to result))
+                }
+            }
+        }
+        OnDestroy { restartWorker.shutdownNow() }
         AsyncFunction("probeHooks") { promise: Promise ->
             val context = appContext.reactContext
             if (context == null) {
