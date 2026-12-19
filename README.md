@@ -9,6 +9,7 @@
 - Root 使用 libsu 独立服务，复用上游剪贴板访问代码；LSPosed API 102 在 SystemUI 注入，签名权限保护本地 IPC。两者当前是**实验性文本快照读取**，使用现有轮询；无独立 Root 联网守护、无特权图片/文件传输，也尚无新增原生事件监听。系统标记敏感的剪贴板不对这两个 Provider 返回内容。不要将未测试模式用于生产。
 - 后台运行设置与访问方式独立，支持原有设置、前台服务、Shizuku 恢复；Root 独立后台同步引擎未实现。
 - GitHub Actions 的 YClipboard arm64 Debug 工作流用于构建，旧上游自动发布已禁用。不向上游 Gitee 发布。
+- Android 8.0（API 26）及以上：LSPosed API 102 的运行时 service 依赖要求最低 API 26，编译 SDK 为 37，目标 SDK 保持上游默认。
 - 原有历史记录与网络协议保持不变。上游功能及许可见下文。真机需在用户明确授权后测试；首次激活 LSPosed 作用域可能需要重启 SystemUI。
 
 ## 上游 SyncClipboard Mobile
