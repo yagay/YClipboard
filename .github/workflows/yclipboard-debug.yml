@@ -22,12 +22,8 @@ jobs:
       - run: npm ci
       - run: npm run plugin:build
       - run: npx expo prebuild --platform android --no-install
-      - name: Install Android SDK 37
-        run: |
-          if [ ! -f "$ANDROID_HOME/platforms/android-37/android.jar" ]; then
-            sdkmanager --install "platforms;android-37"
-          fi
-          test -f "$ANDROID_HOME/platforms/android-37/android.jar"
+      - name: Prepare Android SDK 37
+        run: bash .github/scripts/ensure-android-sdk.sh 37
       - name: Build arm64 Debug
         working-directory: android
         run: |
