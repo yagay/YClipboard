@@ -69,6 +69,30 @@ class GboardMergeTest {
             "native oldest", "YClipboard oldest"), GboardMerge.newestFirst(rows) { it.second }.map { it.first })
     }
 
+    @Test fun imageRowRequiresSafeUriAndVerifiedMimeSchema() {
+        val columns = GboardMerge.nativeColumns + "mime_type"
+        val id = GboardMerge.virtualId("image-content-hash")
+        val row = GboardMerge.imageRow(
+            columns, "content://com.yagay.yclipboard.images/abc",
+            "image/png", id, 123L, 7
+        )
+        assertEquals("content://com.yagay.yclipboard.images/abc", row[columns.indexOf("uri")])
+        assertEquals("image/png", row[columns.indexOf("mime_type")])
+        assertEquals(7, row[columns.indexOf("item_type")])
+        assertNull(row[columns.indexOf("text")])
+        assertEquals(id, row[columns.indexOf("_id")])
+        assertThrows(IllegalArgumentException::class.java) {
+            GboardMerge.imageRow(columns, "file:///private/image.png", "image/png", id, 123L, 7)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            GboardMerge.imageRow(columns, "content://provider/image", "text/plain", id, 123L, 7)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            GboardMerge.imageRow(GboardMerge.nativeColumns,
+                "content://provider/image", "image/png", id, 123L, 7)
+        }
+    }
+
     @Test fun dedupAndSensitiveFilter() {
         assertEquals(listOf("hello", "你好"), GboardMerge.unique(
             listOf("native", "hello", "hello", "123456", "password: test", "你好"),
