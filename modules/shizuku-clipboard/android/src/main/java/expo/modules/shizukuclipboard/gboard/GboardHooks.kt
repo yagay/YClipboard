@@ -56,6 +56,7 @@ internal class GboardHooks(private val module: XposedModule) {
     @Volatile private var exported = emptyList<GboardMerge.TimedText>()
     @Volatile private var exportedAt = 0L
     @Volatile private var observedTexts = emptyList<String>()
+    @Volatile private var observedPinned = emptyList<String>()
     @Volatile private var observedAt = 0L
     private val mergeMatched = AtomicBoolean(false)
     private val observed = AtomicInteger()
@@ -86,7 +87,8 @@ internal class GboardHooks(private val module: XposedModule) {
         if (SystemClock.elapsedRealtime() - exportedAt <= GboardMerge.TTL_MS) exported else emptyList()
     }, ::safeText, { texts ->
         if (policy.enabled && (policy.autoImport || policy.allowImport)) {
-            observedTexts = GboardMerge.unique(texts, emptySet(), policy.protectSensitive)
+            observedTexts = GboardMerge.unique(texts.map { it.first }, emptySet(), policy.protectSensitive)
+            observedPinned = texts.filter { it.second }.map { it.first }.filter { it in observedTexts }
             observedAt = SystemClock.elapsedRealtime()
         }
     }, { count ->
@@ -509,6 +511,7 @@ internal class GboardHooks(private val module: XposedModule) {
                         SystemClock.elapsedRealtime() - observedAt <= GboardMerge.TTL_MS) observedTexts.filter { safeText(it, current.protectSensitive) } else emptyList()
                     runCatching { reply.send(0, statusBundle("ok").apply {
                         putStringArrayList("items", ArrayList(incoming))
+                        putStringArrayList("pinnedItems", ArrayList(incoming.filter { it in observedPinned }))
                         putInt("accepted", if (current.enabled && current.mergeHistory) exported.size else 0)
                     }) }
                     log("history exchange received=${exported.size} returned=${incoming.size}")
