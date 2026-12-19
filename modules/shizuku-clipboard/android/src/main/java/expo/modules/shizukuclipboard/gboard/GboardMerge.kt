@@ -14,6 +14,28 @@ internal object GboardMerge {
     val nativeColumns: Array<String> get() = arrayOf("_id", "text", "html_text", "item_type",
         "entity_type", "timestamp", "sensitive", "uri", "group_id")
 
+    data class TimedText(val text: String, val timestamp: Long)
+
+    // Keep text and its actual stored timestamp paired across both IPC hops.
+    // An outdated sender without timestamps must not manufacture a new copy time.
+    fun fromWire(texts: List<String>, timestamps: LongArray?): List<TimedText> {
+        if (timestamps == null || texts.size != timestamps.size) return emptyList()
+        return texts.take(MAX_ROWS).mapIndexedNotNull { i, text ->
+            timestamps[i].takeIf { it > 0 }?.let { TimedText(text, it) }
+        }
+    }
+
+    // Stable descending order: equal timestamps retain input order (native rows first).
+    fun <T> newestFirst(items: List<T>, timestamp: (T) -> Long): List<T> =
+        items.map { it to timestamp(it) }.sortedByDescending { it.second }.map { it.first }
+
+    fun uniqueTimed(items: List<TimedText>, existing: Set<String>, protect: Boolean): List<TimedText> {
+        val seen = existing.toMutableSet()
+        return newestFirst(items, TimedText::timestamp).asSequence()
+            .filter { it.timestamp > 0 && eligible(it.text, protect) && seen.add(hash(it.text)) }
+            .take(MAX_ROWS).toList()
+    }
+
     fun isVirtualId(id: Long): Boolean = id <= VIRTUAL_ID_BASE
 
     fun supportsSchema(columns: Array<String>, verifiedNulls: Set<String> = emptySet()): Boolean =

@@ -53,7 +53,7 @@ internal class GboardHooks(private val module: XposedModule) {
     private var receiver: BroadcastReceiver? = null
     @Volatile private var lastHistoryUri: Uri? = null
     @Volatile private var nativeHistoryUri: Uri? = null
-    @Volatile private var exported = emptyList<String>()
+    @Volatile private var exported = emptyList<GboardMerge.TimedText>()
     @Volatile private var exportedAt = 0L
     @Volatile private var observedTexts = emptyList<String>()
     @Volatile private var observedAt = 0L
@@ -377,19 +377,16 @@ internal class GboardHooks(private val module: XposedModule) {
             if (!GboardMerge.supportsSchema(columns)) {
                 schemaRejected.incrementAndGet(); return original
             }
-            val extras = GboardMerge.unique(exported.filter { safeText(it, current.protectSensitive) }, nativeHashes, current.protectSensitive)
+            val extras = GboardMerge.uniqueTimed(exported.filter { safeText(it.text, current.protectSensitive) },
+                nativeHashes, current.protectSensitive)
             if (extras.isEmpty()) return original
-            val result = MatrixCursor(columns, original.count + extras.size)
-            // Virtual rows first, so Gboard's internal recent-list cap can still show them.
-            // They are read-only, with reserved negative IDs and no database counterpart.
-            extras.forEachIndexed { index, text ->
-                val id = GboardMerge.virtualId(text)
-                val row = GboardMerge.virtualRow(columns, text, id, System.currentTimeMillis() - index)
-                result.addRow(row)
-            }
+            val stampIndex = original.getColumnIndex("timestamp")
+            if (stampIndex < 0) return original
+            val rows = ArrayList<Array<Any?>>(original.count + extras.size)
             original.moveToPosition(-1)
             while (original.moveToNext()) {
-                result.addRow(Array<Any?>(columns.size) { index -> when (original.getType(index)) {
+                if (original.isNull(stampIndex) || original.getType(stampIndex) != Cursor.FIELD_TYPE_INTEGER) return original
+                rows.add(Array<Any?>(columns.size) { index -> when (original.getType(index)) {
                     Cursor.FIELD_TYPE_INTEGER -> original.getLong(index)
                     Cursor.FIELD_TYPE_FLOAT -> original.getDouble(index)
                     Cursor.FIELD_TYPE_STRING -> original.getString(index)
@@ -397,6 +394,12 @@ internal class GboardHooks(private val module: XposedModule) {
                     else -> null
                 } })
             }
+            // Native records go first on timestamp ties; never give old virtual records a fresh timestamp.
+            extras.forEach { entry ->
+                rows.add(GboardMerge.virtualRow(columns, entry.text, GboardMerge.virtualId(entry.text), entry.timestamp))
+            }
+            val result = MatrixCursor(columns, rows.size)
+            GboardMerge.newestFirst(rows) { (it[stampIndex] as Number).toLong() }.forEach { result.addRow(it) }
             original.close()
             mergeMatched.set(true)
             merged.set(extras.size)
@@ -488,7 +491,10 @@ internal class GboardHooks(private val module: XposedModule) {
                 val current = policy
                 if (intent.getStringExtra("op") == "exchange") {
                     if (current.enabled && current.mergeHistory) {
-                        val next = GboardMerge.unique(intent.getStringArrayListExtra("items").orEmpty().filter { safeText(it, current.protectSensitive) }, emptySet(), current.protectSensitive)
+                        val next = GboardMerge.uniqueTimed(
+                            GboardMerge.fromWire(intent.getStringArrayListExtra("items").orEmpty(),
+                                intent.getLongArrayExtra("timestamps")).filter { safeText(it.text, current.protectSensitive) },
+                            emptySet(), current.protectSensitive)
                         val changed = next != exported || SystemClock.elapsedRealtime() - exportedAt > GboardMerge.TTL_MS
                         exported = next
                         exportedAt = SystemClock.elapsedRealtime()

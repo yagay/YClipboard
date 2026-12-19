@@ -45,7 +45,7 @@ class GboardHistoryTask extends LongRunningTask {
         (!status.mergeHistory && !status.autoImport)
       )
         return;
-      const texts = status.mergeHistory
+      const entries = status.mergeHistory
         ? (await historyStorage.getAllItems())
             .filter(
               (item) =>
@@ -55,11 +55,15 @@ class GboardHistoryTask extends LongRunningTask {
                 item.text.trim() &&
                 item.text.length <= 4000
             )
+            .map((item) => ({
+              text: item.text,
+              timestamp: Math.max(item.timestamp, item.lastAccessed ?? item.timestamp),
+            }))
+            .filter((item) => Number.isFinite(item.timestamp) && item.timestamp > 0)
             .sort((a, b) => b.timestamp - a.timestamp)
             .slice(0, 30)
-            .map((item) => item.text)
         : [];
-      const reply = await exchangeGboardHistory(texts);
+      const reply = await exchangeGboardHistory(entries);
       if (reply?.status !== 'ok' || !status.autoImport || !reply.items?.length) return;
       const latest = await getGboardStatus();
       if (!latest.enabled || !latest.autoImport || !latest.connected || !latest.scoped) return;

@@ -20,6 +20,8 @@ export interface GboardStatus extends GboardOptions {
   running: number;
 }
 
+export type GboardHistoryEntry = { text: string; timestamp: number };
+
 export type GboardPreview = {
   status: string;
   items?: string[];
@@ -76,7 +78,10 @@ interface NativeBridge {
     mergeHistory: boolean,
     autoImport: boolean
   ): Promise<GboardStatus>;
-  exchangeHistory(texts: string[]): Promise<GboardPreview & { published?: number }>;
+  exchangeHistory(
+    texts: string[],
+    timestamps: number[]
+  ): Promise<GboardPreview & { published?: number }>;
   previewHistory(): Promise<GboardPreview>;
   probeHooks(): Promise<GboardDiagnostics>;
   restartGboard(): Promise<{ status: string }>;
@@ -162,8 +167,11 @@ export async function restartGboard(): Promise<{ status: string }> {
   return traceDiagnostic('gboard', 'restart', () => native.restartGboard());
 }
 
-export async function exchangeGboardHistory(texts: string[]) {
-  const result = await bridge()?.exchangeHistory(texts);
+export async function exchangeGboardHistory(entries: GboardHistoryEntry[]) {
+  const result = await bridge()?.exchangeHistory(
+    entries.map((entry) => entry.text),
+    entries.map((entry) => entry.timestamp)
+  );
   recordDiagnostic('gboard', 'export', result?.status === 'ok' ? 'ok' : 'unavailable', {
     count: result?.published,
   });

@@ -26,7 +26,7 @@ import java.util.zip.ZipFile
 internal class GboardNativeList(
     private val module: XposedModule,
     private val policy: () -> GboardPolicy,
-    private val extras: () -> List<String>,
+    private val extras: () -> List<GboardMerge.TimedText>,
     private val safe: (String, Boolean) -> Boolean,
     private val onObserved: (List<String>) -> Unit,
     private val onMerged: (Int) -> Unit,
@@ -86,6 +86,7 @@ internal class GboardNativeList(
                     .singleOrNull()
                 if (target == null) { log("native model discovery or probe unavailable; provider fallback"); return@Thread }
                 discovered.set(true)
+                if (target.timestamp == null) { log("native timestamp discovery unavailable; provider fallback"); return@Thread }
                 synchronized(this) {
                     if (!stopped) install(app, target, scan)
                 }
@@ -455,6 +456,22 @@ internal class GboardNativeList(
         return (recent + 1) to pinned
     }
 
+    private fun epoch(target: Target, item: Any?): Long {
+        val field = target.timestamp ?: error("unverified native timestamp")
+        val value = field.get(item) ?: error("missing native timestamp")
+        return (field.type.getMethod("toEpochMilli").invoke(value) as Number).toLong()
+    }
+
+    private fun sortRecent(target: Target, original: List<*>, range: Pair<Int, Int>, recent: List<*>): List<*> {
+        val sorted = GboardMerge.newestFirst(recent) { epoch(target, it) }
+        // Identity comparison avoids native model equals() masking a real ordering change.
+        if (sorted.size == range.second - range.first &&
+            sorted.indices.all { sorted[it] === original[range.first + it] }) return original
+        return ArrayList<Any?>(original.size + recent.size).apply {
+            addAll(original.subList(0, range.first)); addAll(sorted); addAll(original.subList(range.second, original.size))
+        }
+    }
+
     // 只在原生后台工作线程使用原生查询工具补足近期条目，不在主线程读取私有 DB。
     private fun extend(context: Context, target: Target, original: List<*>): List<*> {
         val p = policy()
@@ -477,10 +494,9 @@ internal class GboardNativeList(
             result.add(item)
             if (result.size >= maxOf(p.limit, oldRecent.size)) break
         }
-        if (result.size <= oldRecent.size) return original
-        return ArrayList<Any?>(original.size + result.size).apply {
-            addAll(original.subList(0, range.first)); addAll(result); addAll(original.subList(range.second, original.size))
-        }
+        if (target.timestamp == null) return original
+        if (result.size <= oldRecent.size) return sortRecent(target, original, range, oldRecent)
+        return sortRecent(target, original, range, result)
     }
 
     private fun merge(context: Context, target: Target, original: List<*>): List<*> {
@@ -503,25 +519,28 @@ internal class GboardNativeList(
                 observed.add(text)
         }
         onObserved(observed)
-        if (!p.mergeHistory || !writeGuardReady) return original
-        val outgoing = GboardMerge.unique(extras().filter { safe(it, p.protectSensitive) }, hashes, p.protectSensitive)
-        val output = ArrayList<Any?>(original.size + outgoing.size)
+        if (target.timestamp == null) { onReject(); return original }
+        val nativeRecent = original.subList(range.first, range.second).filterNot {
+            it != null && GboardMerge.isVirtualId(target.id.getLong(it))
+        }
+        if (!p.mergeHistory || !writeGuardReady)
+            return if (p.extendHistory) sortRecent(target, original, range, nativeRecent) else original
+        val outgoing = GboardMerge.uniqueTimed(extras().filter { safe(it.text, p.protectSensitive) }, hashes, p.protectSensitive)
         val additions = ArrayList<Any>()
         val ids = HashSet<Long>()
-        outgoing.forEachIndexed { index, text ->
-            val id = GboardMerge.virtualId(text)
+        outgoing.forEach { item ->
+            val id = GboardMerge.virtualId(item.text)
             if (!ids.add(id)) return original
-            val entry = modelFrom(context, target.converter, text, id, System.currentTimeMillis() - index) ?: return original
-            if (target.id.getLong(entry) != id || target.text.invoke(entry)?.toString() != text ||
-                target.itemType.invoke(entry) != 0 || (target.sensitive?.invoke(entry) == true)) return original
+            val entry = modelFrom(context, target.converter, item.text, id, item.timestamp) ?: return original
+            if (target.id.getLong(entry) != id || target.text.invoke(entry)?.toString() != item.text ||
+                target.itemType.invoke(entry) != 0 || (target.sensitive?.invoke(entry) == true) ||
+                epoch(target, entry) != item.timestamp) return original
             additions.add(entry)
         }
-        if (!active() || !policy().mergeHistory || outgoing.any { !safe(it, policy().protectSensitive) }) return original
-        output.addAll(original.subList(0, range.first))
-        output.addAll(additions)
-        output.addAll(original.subList(range.first, original.size).filterNot {
-            it != null && !target.headers.any { header -> header === it } && GboardMerge.isVirtualId(target.id.getLong(it))
-        })
+        if (!active() || !policy().mergeHistory || outgoing.any { !safe(it.text, policy().protectSensitive) }) return original
+        // Sort only the recent section using real native/virtual timestamps.
+        // Pinned and promotional sections keep their native order and objects.
+        val output = sortRecent(target, original, range, nativeRecent + additions)
         converted.addAndGet(additions.size)
         injected.set(additions.size)
         onMerged(additions.size)

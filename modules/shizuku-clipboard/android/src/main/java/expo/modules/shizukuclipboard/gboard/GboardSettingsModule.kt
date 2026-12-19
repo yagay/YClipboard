@@ -144,7 +144,7 @@ class GboardSettingsModule : Module() {
                 }.onFailure { finish(mapOf("status" to "unavailable")) }
             }
         }
-        AsyncFunction("exchangeHistory") { texts: List<String>, promise: Promise ->
+        AsyncFunction("exchangeHistory") { texts: List<String>, timestamps: List<Double>, promise: Promise ->
             val context = appContext.reactContext
             val current = runCatching { GboardPolicy.from(preferences()?.all ?: emptyMap<String, Any>()) }
                 .getOrDefault(GboardPolicy())
@@ -156,7 +156,10 @@ class GboardSettingsModule : Module() {
                 val finish: (Map<String, Any>) -> Unit = { value ->
                     if (done.compareAndSet(false, true)) promise.resolve(value)
                 }
-                val outgoing = if (current.mergeHistory) GboardMerge.unique(texts, emptySet(), current.protectSensitive) else emptyList()
+                val times = timestamps.map { if (it.isFinite() && it > 0 && it < Long.MAX_VALUE.toDouble()) it.toLong() else 0L }.toLongArray()
+                val outgoing = if (current.mergeHistory)
+                    GboardMerge.uniqueTimed(GboardMerge.fromWire(texts, times), emptySet(), current.protectSensitive)
+                    else emptyList()
                 val receiver = object : ResultReceiver(main) {
                     override fun onReceiveResult(resultCode: Int, data: Bundle?) {
                         val latest = runCatching { GboardPolicy.from(preferences()?.all ?: emptyMap<String, Any>()) }
@@ -171,7 +174,8 @@ class GboardSettingsModule : Module() {
                 main.postDelayed({ finish(mapOf("status" to "unavailable")) }, 1800)
                 runCatching {
                     context.sendBroadcast(Intent(GboardIpc.REQUEST).setPackage(GboardPolicy.PACKAGE)
-                        .putExtra("op", "exchange").putStringArrayListExtra("items", ArrayList(outgoing))
+                        .putExtra("op", "exchange").putStringArrayListExtra("items", ArrayList(outgoing.map { it.text }))
+                        .putExtra("timestamps", outgoing.map { it.timestamp }.toLongArray())
                         .putExtra(GboardIpc.REPLY, receiver))
                 }.onFailure { finish(mapOf("status" to "unavailable")) }
             }

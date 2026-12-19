@@ -34,6 +34,27 @@ class GboardMergeTest {
         assertFalse(GboardMerge.isVirtualId(123))
     }
 
+    @Test fun sourceTimestampsSurviveWireAndDedupKeepsNewest() {
+        val entries = GboardMerge.fromWire(listOf("old", "same", "same", "new"), longArrayOf(100, 200, 400, 500))
+        val result = GboardMerge.uniqueTimed(entries, emptySet(), true)
+        assertEquals(listOf("new", "same", "old"), result.map { it.text })
+        assertEquals(listOf(500L, 400L, 100L), result.map { it.timestamp })
+        assertTrue(GboardMerge.fromWire(listOf("missing"), null).isEmpty())
+        assertTrue(GboardMerge.fromWire(listOf("bad"), longArrayOf(0)).isEmpty())
+        assertTrue(GboardMerge.fromWire(listOf("mismatch"), longArrayOf(1, 2)).isEmpty())
+        assertEquals(listOf("same", "old"), GboardMerge.uniqueTimed(entries,
+            setOf(GboardMerge.hash("new")), true).map { it.text })
+    }
+
+    @Test fun mixedRecentRowsAreNewestFirstAndStableOnTies() {
+        val rows = listOf(
+            "native newest" to 700L, "native tie" to 500L, "native oldest" to 200L,
+            "YClipboard middle" to 600L, "YClipboard tie" to 500L, "YClipboard oldest" to 100L
+        )
+        assertEquals(listOf("native newest", "YClipboard middle", "native tie", "YClipboard tie",
+            "native oldest", "YClipboard oldest"), GboardMerge.newestFirst(rows) { it.second }.map { it.first })
+    }
+
     @Test fun dedupAndSensitiveFilter() {
         assertEquals(listOf("hello", "你好"), GboardMerge.unique(
             listOf("native", "hello", "hello", "123456", "password: test", "你好"),
