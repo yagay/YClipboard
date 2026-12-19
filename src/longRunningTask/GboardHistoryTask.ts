@@ -84,7 +84,8 @@ class GboardHistoryTask extends LongRunningTask {
       // Never automatically unstar: a missing observation is not proof of an unpin.
       for (const text of reply.pinnedItems ?? []) {
         const hash = await calculateTextHash(text);
-        const item = (await historyStorage.getItemByLocalHash(hash)) ?? (await historyService.getItem(hash));
+        const item =
+          (await historyStorage.getItemByLocalHash(hash)) ?? (await historyService.getItem(hash));
         if (item && !item.isDeleted && !item.starred) {
           await historyStorage.toggleStar(item.profileHash);
         }
