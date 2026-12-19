@@ -25,7 +25,25 @@ jobs:
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew :app:assembleDebug -PreactNativeArchitectures=arm64-v8a --console=plain
+          ./gradlew :app:assembleDebug -PreactNativeArchitectures=arm64-v8a -PyclipboardStandaloneDebug=true --console=plain
+      - name: Verify embedded JS bundle and arm64 APK
+        run: |
+          python - <<'PYTHON'
+          from pathlib import Path
+          from zipfile import ZipFile
+          apks = list(Path("android/app/build/outputs/apk/debug").glob("*arm64*debug.apk"))
+          if len(apks) != 1:
+              raise SystemExit(f"Expected one arm64 Debug APK, found {apks}")
+          with ZipFile(apks[0]) as apk:
+              bundle = apk.getinfo("assets/index.android.bundle")
+              if bundle.file_size == 0:
+                  raise SystemExit("Embedded JS bundle is empty")
+              abis = {name.split("/")[1] for name in apk.namelist()
+                      if name.startswith("lib/") and name.endswith(".so")}
+              if abis != {"arm64-v8a"}:
+                  raise SystemExit(f"Unexpected native ABIs: {abis}")
+              print(f"{apks[0].name}: embedded JS bundle {bundle.file_size:,} bytes; ABI {abis}")
+          PYTHON
       - uses: actions/upload-artifact@v7
         with:
           name: YClipboard-arm64-debug
