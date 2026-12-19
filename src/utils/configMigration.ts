@@ -127,6 +127,7 @@ export function migrateAppConfig(value: unknown, defaults: AppConfig): AppConfig
           enableClipboardOverlay: raw.enableClipboardOverlay === true,
         }),
     enableClipboardFileSync: raw.enableClipboardFileSync === true,
+    enableIndependentBackground: raw.enableIndependentBackground === true,
     clipboardAutoPriority: ['root', 'lsposed', 'root-first', 'lsposed-first'].includes(
       String(raw.clipboardAutoPriority)
     )

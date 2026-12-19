@@ -57,6 +57,14 @@ class ForegroundServiceModule : Module() {
             appContext.reactContext?.let { ServiceRuntimeSession.setTileRecoveryEnabled(it, enabled) }
         }
 
+        Function("setIndependentBackgroundEnabled") { enabled: Boolean ->
+            appContext.reactContext?.let { IndependentBackgroundPolicy.setEnabled(it, enabled) }
+        }
+
+        AsyncFunction("cancelIndependentStartup") { sessionId: String ->
+            ServiceRuntimeSession.cancelIndependentStartup(sessionId)
+        }.runOnQueue(Queues.MAIN)
+
         AsyncFunction("startHeadlessRuntime") {
             val context = appContext.reactContext ?: return@AsyncFunction null
             ServiceRuntimeSession.ensureStarted(context)

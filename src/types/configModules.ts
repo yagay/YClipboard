@@ -24,6 +24,7 @@ export const CONFIG_MODULE_FIELDS = {
     'enableBackgroundUpload',
     'enableOverlayKeepAlive',
     'enableTileRecovery',
+    'enableIndependentBackground',
     'enableShizukuRecovery',
     'enableForegroundNotification',
     'enableForegroundServiceSticky',

@@ -6,6 +6,7 @@ import { AppState, Platform } from 'react-native';
 import { headlessRuntimeInitialization } from './headless/headlessRuntimeInitialization';
 import * as ForegroundService from 'foreground-service';
 import { configService } from './ConfigService';
+import { independentBackgroundAllowed } from './BackgroundRuntimePolicy';
 import { backgroundRuntimeState } from './BackgroundRuntimeState';
 import { longRunningTaskManager } from '../longRunningTask/LongRunningTaskManager';
 import { useSettingsStore } from '../stores/settingsStore';
@@ -38,6 +39,11 @@ export function startServiceRuntime(): Promise<void> {
     await measureStartup('runtime.foundation', prepareAppFoundation);
     const stopReason = await applyStopPolicy(false);
     const config = await configService.getConfig();
+    try {
+      ForegroundService.setIndependentBackgroundEnabled?.(independentBackgroundAllowed(config));
+    } catch (error) {
+      console.error('[ServiceRuntime] Cannot update independent startup permission:', error);
+    }
     useSettingsStore.setState({ config, isLoaded: true });
     logStartupPoint('runtime.configApplied', { stopReason });
     await measureStartup('runtime.startTasks', () => longRunningTaskManager.startAll());

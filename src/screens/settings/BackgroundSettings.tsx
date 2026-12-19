@@ -20,7 +20,7 @@ import {
   type ClipboardAccessMode,
   type ClipboardFallbackMethod,
 } from '@/services/clipboard/ProviderPolicy';
-import { runtimePolicy } from '@/services/BackgroundRuntimePolicy';
+import { independentBackgroundAllowed, runtimePolicy } from '@/services/BackgroundRuntimePolicy';
 import { closePrivilegedRoot } from '@/services/clipboard/PrivilegedClipboard';
 
 /** 后台任务及 Android 保活和剪贴板访问设置。 */
@@ -467,6 +467,33 @@ export const BackgroundSettings = ({ showMessage }: SettingsModuleProps) => {
           onChange={handleToggleBackgroundUpload}
           disabled={!localBackgroundTasksEnabled}
         />
+        {Platform.OS === 'android' && (
+          <SettingSwitch
+            label={t('settings.independentBackground')}
+            description={[
+              t('settings.independentBackgroundDesc'),
+              config?.enableIndependentBackground && !independentBackgroundAllowed(config)
+                ? t('settings.independentBackgroundInactive')
+                : undefined,
+            ]
+              .filter(Boolean)
+              .join('\n')}
+            value={config?.enableIndependentBackground === true}
+            disabled={!config}
+            onChange={async (enabled) => {
+              try {
+                await configService.updateModule('background', {
+                  enableIndependentBackground: enabled,
+                });
+              } catch (error: unknown) {
+                showMessage(
+                  error instanceof Error ? error.message : t('common.setFailed'),
+                  'error'
+                );
+              }
+            }}
+          />
+        )}
       </SettingsSection>
 
       <SettingsSection title={t('settings.clipboardAccessSection')}>

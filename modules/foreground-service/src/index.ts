@@ -5,6 +5,8 @@ const MODULE_NAME = 'ForegroundServiceModule';
 
 interface ForegroundServiceModuleType {
   setTileRecoveryEnabled(enabled: boolean): void;
+  setIndependentBackgroundEnabled?(enabled: boolean): void;
+  cancelIndependentStartup?(sessionId: string): Promise<void>;
   setStickyEnabled(enabled: boolean): void;
   startHeadlessRuntime(): Promise<string | null>;
   finishHeadlessRuntime(sessionId: string): Promise<void>;
@@ -105,6 +107,18 @@ export function addSessionStoppedListener(
 }
 
 /** 保存磁贴恢复许可，供 JS 尚未启动时的原生入口读取。 */
+export function setIndependentBackgroundEnabled(enabled: boolean): void {
+  NativeModule?.setIndependentBackgroundEnabled?.(enabled);
+}
+
+export async function cancelIndependentStartup(sessionId: string): Promise<void> {
+  if (NativeModule?.cancelIndependentStartup) {
+    await NativeModule.cancelIndependentStartup(sessionId);
+  } else {
+    await finishHeadlessRuntime(sessionId);
+  }
+}
+
 export function setTileRecoveryEnabled(enabled: boolean): void {
   NativeModule?.setTileRecoveryEnabled(enabled);
 }

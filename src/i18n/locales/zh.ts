@@ -283,6 +283,10 @@ const zh = {
     enableBackgroundUploadMessage:
       '无需启用此选项，SyncClipboard 也支持从选中文字弹出的菜单直接上传文字。\n\nAndroid 10 及以上的系统，应用在后台无法直接获取本地剪贴板内容，你可能需要启用悬浮窗或使用其他工具绕过此限制。',
     shizukuRecovery: '通过 Shizuku 恢复',
+    independentBackground: '独立后台运行',
+    independentBackgroundDesc:
+      '划掉主界面后继续同步，设备重启并解锁后自动恢复。需开启后台上传或下载及前台服务通知。可通过通知暂停或停止同步。',
+    independentBackgroundInactive: '当前未生效，请开启所需的后台任务和前台服务。',
     tileRecovery: '通过快捷操作磁贴恢复',
     tileRecoveryDesc: '下拉系统通知中心，显示 SyncClipboard 快捷磁贴时即会尝试恢复，无需点击',
     overlayKeepAlive: '悬浮窗保活',

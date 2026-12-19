@@ -11,10 +11,10 @@ internal class ForegroundServiceLaunchState {
 
     /** 返回需要发送的请求代号；重复请求或等待销毁的请求不立即发 Intent。 */
     @Synchronized
-    fun requestStart(): Long? {
+    fun requestStart(allowQueue: Boolean = true): Long? {
         if (isRunning || pending) return null
         if (stopping) {
-            restartRequested = true
+            if (allowQueue) restartRequested = true
             return null
         }
         pending = true

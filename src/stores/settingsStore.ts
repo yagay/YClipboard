@@ -9,6 +9,7 @@ import { AppConfig } from '../types/storage';
 import { ServerConfig } from '../types/api';
 import { ConflictResolution } from '../types/sync';
 import { configService } from '../services/ConfigService';
+import { independentBackgroundAllowed } from '../services/BackgroundRuntimePolicy';
 import {
   backgroundRuntimeState,
   updateBackgroundTaskPause,
@@ -196,7 +197,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   loadConfig: async () => {
     try {
       const config = await configService.getConfig();
-      syncTileRecoveryPreference(config);
+      syncBackgroundEntryPreferences(config);
       set({ config, isLoaded: true, error: null });
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : 'Failed to load config';
@@ -520,7 +521,12 @@ backgroundRuntimeState.subscribe(() => {
 });
 
 /** 原生磁贴冷启动前即可读取许可；只同步已加载/保存的配置，不使用 UI 乐观状态。 */
-function syncTileRecoveryPreference(config: AppConfig): void {
+function syncBackgroundEntryPreferences(config: AppConfig): void {
+  try {
+    ForegroundService.setIndependentBackgroundEnabled?.(independentBackgroundAllowed(config));
+  } catch (error) {
+    console.error('[SettingsStore] Failed to sync independent background preference:', error);
+  }
   try {
     ForegroundService.setTileRecoveryEnabled(
       config.enableBackgroundTasks && config.enableTileRecovery === true
@@ -532,6 +538,6 @@ function syncTileRecoveryPreference(config: AppConfig): void {
 
 // 自动切换等 service 层写入也必须及时驱动设置页和首页刷新。
 configService.subscribe((config) => {
-  syncTileRecoveryPreference(config);
+  syncBackgroundEntryPreferences(config);
   useSettingsStore.setState({ config, isLoaded: true });
 });

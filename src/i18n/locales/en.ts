@@ -300,6 +300,11 @@ const en: DeepString<typeof zh> = {
     enableBackgroundUploadMessage:
       'You can upload text via the text selection popup without enabling this option.\n\nOn Android 10 and above, apps cannot directly access the clipboard in the background. You may need to enable the overlay window or use another tool to bypass this restriction.',
     shizukuRecovery: 'Restore via Shizuku',
+    independentBackground: 'Independent background operation',
+    independentBackgroundDesc:
+      'Continue syncing after dismissing the main screen, and restore after reboot and unlock. Requires background upload or download and a foreground service notification. Pause or stop from the notification.',
+    independentBackgroundInactive:
+      'Not active yet. Enable the required background tasks and foreground service.',
     tileRecovery: 'Restore via Quick Settings tiles',
     tileRecoveryDesc:
       'Recovery is attempted when SyncClipboard Quick Settings tiles become visible as you pull down the system notification shade. No tap needed.',

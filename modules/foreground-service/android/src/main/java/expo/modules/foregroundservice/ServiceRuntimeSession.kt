@@ -48,10 +48,11 @@ object ServiceRuntimeSession {
     }
 
     /** 先占用会话再启动 ReactHost，重复请求复用正在启动或运行的任务。 */
-    fun ensureStarted(context: Context): String? {
+    fun ensureStarted(context: Context, independentEntry: Boolean = false): String? {
         check(Looper.myLooper() == Looper.getMainLooper())
         val application = context.applicationContext
-        if (SyncForegroundService.getStopReason(application) != null) return null
+        if (SyncForegroundService.getStopReason(application) != null ||
+            (independentEntry && !IndependentBackgroundPolicy.isAllowed(application))) return null
         val host = checkNotNull((application as ReactApplication).reactHost) { "ReactHost is unavailable" }
         current?.let { session ->
             if (session.reactContext == null || session.reactContext === host.currentReactContext) {
@@ -61,7 +62,7 @@ object ServiceRuntimeSession {
             stop(session.id)
         }
         startupFailed = false
-        val session = Session(application, host)
+        val session = Session(application, host, independentEntry)
         current = session
         try {
             session.start()
@@ -98,6 +99,25 @@ object ServiceRuntimeSession {
         if (startupFailed) ShizukuRecovery.notifyRuntimeFailed()
     }
 
+    /** Saved JS config rejected a cold start: revoke recovery and finish without retries. */
+    fun cancelIndependentStartup(id: String) {
+        check(Looper.myLooper() == Looper.getMainLooper())
+        val session = current?.takeIf { it.id == id && it.independentEntry } ?: return
+        startupFailed = false
+        runCatching { IndependentBackgroundPolicy.setEnabled(session.context, false) }
+            .onFailure { NativeLogger.e(TAG, "Cannot revoke independent startup preference", it) }
+        try {
+            ShizukuRecovery.disable(session.context)
+        } finally {
+            try {
+                SyncForegroundService.requestStop(session.context)
+            } finally {
+                stop(id)
+            }
+        }
+        NativeLogger.i(TAG, "Independent startup declined: $id")
+    }
+
     fun stop(id: String) {
         check(Looper.myLooper() == Looper.getMainLooper())
         val session = current?.takeIf { it.id == id } ?: return
@@ -106,7 +126,7 @@ object ServiceRuntimeSession {
         ForegroundServiceModule.sendSessionStopped(id)
     }
 
-    private class Session(val context: Context, val host: ReactHost) {
+    private class Session(val context: Context, val host: ReactHost, val independentEntry: Boolean) {
         @Volatile var ready = false
         val id = UUID.randomUUID().toString()
         private val createdAtMs = SystemClock.elapsedRealtime()
@@ -175,7 +195,10 @@ object ServiceRuntimeSession {
                 taskContext.addTaskEventListener(taskListener)
                 taskId = taskContext.startTask(HeadlessJsTaskConfig(
                     "ServiceRuntimeHeadlessTask",
-                    Arguments.createMap().apply { putString("sessionId", id) },
+                    Arguments.createMap().apply {
+                        putString("sessionId", id)
+                        putBoolean("independentEntry", independentEntry)
+                    },
                     0L,
                     true
                 ))

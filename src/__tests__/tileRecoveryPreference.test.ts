@@ -3,7 +3,10 @@ import { configService } from '../services/ConfigService';
 import { useSettingsStore } from '../stores/settingsStore';
 import { DEFAULT_APP_CONFIG, type AppConfig } from '../types/storage';
 
-jest.mock('foreground-service', () => ({ setTileRecoveryEnabled: jest.fn() }));
+jest.mock('foreground-service', () => ({
+  setTileRecoveryEnabled: jest.fn(),
+  setIndependentBackgroundEnabled: jest.fn(),
+}));
 jest.mock('../services/NetworkAutoSwitchService', () => ({ networkAutoSwitchService: {} }));
 jest.mock('../services/ConfigService', () => ({
   configService: {
@@ -77,4 +80,21 @@ it('网络设置保存失败通过 store 记录错误，不产生未处理拒绝
   expect(useSettingsStore.getState().error).toBe('disk full');
   expect(useSettingsStore.getState().isSaving).toBe(false);
   expect(useSettingsStore.getState().config?.networkAutoSwitch.enabled).toBe(false);
+});
+
+it('independent entry mirror follows saved permissions and background work', async () => {
+  const config: AppConfig = {
+    ...DEFAULT_APP_CONFIG,
+    enableIndependentBackground: true,
+    enableBackgroundTasks: true,
+    enableBackgroundUpload: true,
+    backgroundRuntimeMode: 'root',
+  };
+  (configService.getConfig as jest.Mock).mockResolvedValue(config);
+  await useSettingsStore.getState().loadConfig();
+  expect(ForegroundService.setIndependentBackgroundEnabled).toHaveBeenLastCalledWith(true);
+  savedConfigChanged({ ...config, enableBackgroundTasks: false });
+  expect(ForegroundService.setIndependentBackgroundEnabled).toHaveBeenLastCalledWith(false);
+  savedConfigChanged({ ...config, enableIndependentBackground: false });
+  expect(ForegroundService.setIndependentBackgroundEnabled).toHaveBeenLastCalledWith(false);
 });

@@ -107,6 +107,8 @@ export interface AppConfig {
 
   /** 显示快捷设置磁贴时尝试恢复后台任务（仅 Android） */
   enableTileRecovery: boolean;
+  /** Explicit opt-in for boot / task removal without an Activity. */
+  enableIndependentBackground?: boolean;
   /** 通过 Shizuku 独立进程在应用意外退出后恢复后台同步 */
   enableShizukuRecovery: boolean;
 
@@ -358,6 +360,7 @@ export const DEFAULT_APP_CONFIG: AppConfig = {
   enableBackgroundUpload: false, // 默认关闭后台上传本地
   enableOverlayKeepAlive: false, // 默认关闭悬浮窗保活
   enableShizukuRecovery: false, // 默认关闭 Shizuku 恢复
+  enableIndependentBackground: false,
   enableTileRecovery: false, // 默认关闭快捷设置被动恢复
   enableClipboardOverlay: false, // 默认关闭悬浮窗获取剪贴板
   clipboardAccessMode: 'legacy',

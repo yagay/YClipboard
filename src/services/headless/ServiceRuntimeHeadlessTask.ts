@@ -1,3 +1,5 @@
+import { configService } from '../ConfigService';
+import { independentBackgroundAllowed } from '../BackgroundRuntimePolicy';
 import { headlessRuntimeInitialization } from './headlessRuntimeInitialization';
 import { acquireKeepAliveOverlay } from '../overlay/OverlayManager';
 import { Platform } from 'react-native';
@@ -13,8 +15,24 @@ import { runHeadlessServiceRuntimeSession } from './headlessServiceRuntimeSessio
 /** 无 Activity 的服务运行时入口；Promise 直到进程级会话结束才结束。 */
 export default async function ServiceRuntimeHeadlessTask(data: {
   sessionId: string;
+  independentEntry?: boolean;
 }): Promise<void> {
   if (Platform.OS !== 'android' || ForegroundService.getSessionId() !== data.sessionId) return;
+  if (data.independentEntry) {
+    // Native permission is only a boot-time hint. Recheck saved config before any sync tasks.
+    let allowed = false;
+    try {
+      allowed = independentBackgroundAllowed(await configService.getConfig());
+    } catch {
+      console.warn('[ServiceRuntimeHeadlessTask] Cannot validate independent startup');
+    }
+    if (!allowed || ForegroundService.getStopReason()) {
+      console.info('[ServiceRuntimeHeadlessTask] Independent startup declined');
+      await ForegroundService.cancelIndependentStartup(data.sessionId);
+      return;
+    }
+    if (ForegroundService.getSessionId() !== data.sessionId) return;
+  }
   const stopTracking = startHeadlessLifetimeTracking();
   console.info('[ServiceRuntimeHeadlessTask] Starting session', data.sessionId);
   try {
