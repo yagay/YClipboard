@@ -104,6 +104,7 @@ export function HistoryScreen() {
   const [searchText, setSearchText] = useState('');
   const [favoriteEditorOpen, setFavoriteEditorOpen] = useState(false);
   const [favoriteDraft, setFavoriteDraft] = useState('');
+  const [editingFavorite, setEditingFavorite] = useState<HistoryItem | null>(null);
   const [savingFavorite, setSavingFavorite] = useState(false);
   const [tabIndex, setTabIndex] = useState(0);
   const [isMultiSelectMode, setIsMultiSelectMode] = useState(false);
@@ -380,6 +381,10 @@ export function HistoryScreen() {
     try {
       const profileHash = await calculateTextHash(text);
       const existing = await historyStorage.getItem(profileHash);
+      if (editingFavorite && editingFavorite.profileHash !== profileHash && existing && !existing.isDeleted) {
+        showMessage('相同内容已存在', 'info');
+        return;
+      }
       if (existing) {
         if (!existing.starred) await toggleStar(profileHash);
       } else {
@@ -388,6 +393,10 @@ export function HistoryScreen() {
           timestamp: Date.now(), starred: true,
         })]);
       }
+      if (editingFavorite && editingFavorite.profileHash !== profileHash) {
+        await historyStorage.softDeleteItem(editingFavorite.profileHash);
+      }
+      setEditingFavorite(null);
       setFavoriteDraft('');
       setFavoriteEditorOpen(false);
       setTabIndex(4);
@@ -398,7 +407,14 @@ export function HistoryScreen() {
     } finally {
       setSavingFavorite(false);
     }
-  }, [favoriteDraft, savingFavorite, addItems, toggleStar, showMessage]);
+  }, [favoriteDraft, savingFavorite, editingFavorite, addItems, toggleStar, showMessage]);
+
+  const handleEditFavorite = useCallback((item: HistoryItem) => {
+    if (item.type !== 'Text' || !item.starred) return;
+    setEditingFavorite(item);
+    setFavoriteDraft(item.text);
+    setFavoriteEditorOpen(true);
+  }, []);
 
   // 切换收藏状态
   const handleToggleStar = useCallback(
@@ -927,6 +943,7 @@ export function HistoryScreen() {
           onLongPress={handleItemLongPress}
           onPress={handleMultiSelectPress}
           onToggleStar={handleToggleStar}
+          onEditFavorite={handleEditFavorite}
           onDownload={historySyncEnabled ? handleDownload : undefined}
           onUpload={historySyncEnabled ? handleUpload : undefined}
           onWordPick={setWordPickerText}
@@ -950,6 +967,7 @@ export function HistoryScreen() {
       handleItemLongPress,
       handleMultiSelectPress,
       handleToggleStar,
+      handleEditFavorite,
       handleDownload,
       handleUpload,
       showFullImage,
@@ -1091,7 +1109,7 @@ export function HistoryScreen() {
     const items: MenuItemConfig[] = [
       {
         label: '手动添加收藏',
-        onPress: () => setFavoriteEditorOpen(true),
+        onPress: () => { setEditingFavorite(null); setFavoriteDraft(''); setFavoriteEditorOpen(true); },
       },
       {
         label: t('history.addImage'),
@@ -1235,16 +1253,16 @@ export function HistoryScreen() {
           </Text>
         </View>
       )}
-      <Modal visible={favoriteEditorOpen} transparent animationType="fade" onRequestClose={() => setFavoriteEditorOpen(false)}>
+      <Modal visible={favoriteEditorOpen} transparent animationType="fade" onRequestClose={() => { setFavoriteEditorOpen(false); setEditingFavorite(null); }}>
         <View style={{ flex: 1, justifyContent: 'center', padding: 24, backgroundColor: 'rgba(0,0,0,0.55)' }}>
           <View style={{ padding: 20, borderRadius: 16, backgroundColor: theme.colors.surface }}>
-            <Text style={{ color: theme.colors.text, fontSize: 18, marginBottom: 12 }}>手动添加收藏</Text>
+            <Text style={{ color: theme.colors.text, fontSize: 18, marginBottom: 12 }}>{editingFavorite ? '编辑收藏' : '手动添加收藏'}</Text>
             <TextInput multiline value={favoriteDraft} onChangeText={setFavoriteDraft}
               placeholder="输入要永久收藏的文字" placeholderTextColor={theme.colors.textSecondary}
               style={{ minHeight: 110, maxHeight: 240, textAlignVertical: 'top', color: theme.colors.text,
                 borderWidth: 1, borderColor: theme.colors.border, borderRadius: 8, padding: 12 }} />
             <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginTop: 16, gap: 20 }}>
-              <TouchableOpacity onPress={() => setFavoriteEditorOpen(false)}><Text style={{ color: theme.colors.text }}>取消</Text></TouchableOpacity>
+              <TouchableOpacity onPress={() => { setFavoriteEditorOpen(false); setEditingFavorite(null); }}><Text style={{ color: theme.colors.text }}>取消</Text></TouchableOpacity>
               <TouchableOpacity disabled={!favoriteDraft.trim() || savingFavorite} onPress={handleAddFavorite}>
                 <Text style={{ color: theme.colors.primary }}>{savingFavorite ? '保存中…' : '保存收藏'}</Text>
               </TouchableOpacity>
