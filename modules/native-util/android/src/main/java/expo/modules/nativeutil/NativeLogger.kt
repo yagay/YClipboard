@@ -10,6 +10,9 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.TimeZone
+import org.json.JSONObject
 
 /**
  * 文件日志工具，同时输出到 Logcat 和文件。
@@ -19,7 +22,14 @@ object NativeLogger {
     private const val MAX_LOG_DAYS = 3
     private const val LOG_FOLDER = "logs"
 
-    private var logDir: File? = null
+    @Volatile private var logDir: File? = null
+    private val diagnosticSeen = HashMap<String, Pair<String, Long>>()
+    private var diagnosticCleanupDay = ""
+    private val diagnosticExecutor = Executors.newSingleThreadExecutor()
+    private val diagnosticComponents = setOf("provider", "listener", "recovery", "runtime", "gboard", "overlay", "sms")
+    private val diagnosticActions = setOf("connect", "read", "image", "file", "subscribe", "recover", "start", "stop", "settings", "probe", "permission")
+    private val diagnosticOutcomes = setOf("started", "ok", "failed", "unavailable", "blocked", "connected", "disconnected", "stopped", "skipped")
+    private val diagnosticProviders = setOf("root", "lsposed", "shizuku", "overlay", "native")
     private val executor = Executors.newSingleThreadExecutor()
     private val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
     private val timestampFormat = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
@@ -28,7 +38,7 @@ object NativeLogger {
      * 初始化 NativeLogger，需在 Application.onCreate 或模块初始化时调用。
      * 多次调用安全，仅首次生效。
      */
-    fun init(context: Context) {
+    @Synchronized fun init(context: Context) {
         if (logDir != null) return
         logDir = File(context.filesDir, LOG_FOLDER).also { dir ->
             if (!dir.exists()) dir.mkdirs()
@@ -128,6 +138,48 @@ object NativeLogger {
             Log.e(tag, msg)
             writeToFile("ERROR", tag, msg)
         }
+    }
+
+    /** Allowlisted event labels only; no clipboard contents, arbitrary messages or stack traces. */
+    fun diagnostic(component: String, action: String, outcome: String, provider: String? = null) {
+        if (component !in diagnosticComponents || action !in diagnosticActions ||
+            outcome !in diagnosticOutcomes || (provider != null && provider !in diagnosticProviders)) return
+        val dir = logDir ?: return
+        val now = System.currentTimeMillis()
+        val key = "$component:$action:$provider:${outcome == "started"}"
+        synchronized(diagnosticSeen) {
+            val previous = diagnosticSeen[key]
+            if (previous != null && previous.first == outcome && now - previous.second < 10_000L) return
+            if (diagnosticSeen.size >= 256) diagnosticSeen.clear()
+            diagnosticSeen[key] = outcome to now
+        }
+        diagnosticExecutor.execute {
+            try {
+                val formatter = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US)
+                formatter.timeZone = TimeZone.getTimeZone("UTC")
+                val timestamp = formatter.format(Date(now))
+                val day = timestamp.substring(0, 10)
+                if (diagnosticCleanupDay != day) {
+                    diagnosticCleanupDay = day
+                    val cutoff = now - 7L * 24 * 60 * 60 * 1000
+                    dir.listFiles()?.filter {
+                        it.name.matches(Regex("diagnostic_native_[0-9]{4}-[0-9]{2}-[0-9]{2}\\.txt")) &&
+                            it.lastModified() < cutoff
+                    }?.forEach { it.delete() }
+                }
+                val file = File(dir, "diagnostic_native_$day.txt")
+                if (file.length() >= 1024L * 1024L) file.delete()
+                val record = JSONObject().put("timestamp", timestamp).put("source", "native")
+                    .put("component", component).put("action", action).put("outcome", outcome)
+                if (provider != null) record.put("provider", provider)
+                FileWriter(file, true).use { it.write(record.toString() + "\n") }
+            } catch (_: Exception) { /* Diagnostics cannot interrupt native services. */ }
+        }
+    }
+
+    fun flushDiagnostics() {
+        // Called from an Expo AsyncFunction, never by a service on the UI thread.
+        runCatching { diagnosticExecutor.submit(Runnable { }).get(2, TimeUnit.SECONDS) }
     }
 
     private fun writeToFile(level: String, tag: String, msg: String) {

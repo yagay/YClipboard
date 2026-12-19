@@ -404,6 +404,13 @@ const zh = {
     logLevelWarn: '警告',
     logLevelError: '错误',
     exportLogs: '导出日志',
+    viewDiagnostics: '查看综合诊断',
+    exportDiagnostics: '导出综合诊断 ZIP',
+    diagnosticsDescription:
+      '包含当前配置与各功能状态记录；不包含剪贴板原文、验证码、文件名或服务器凭据。',
+    exportRawLogs: '导出原始详细日志',
+    rawLogsWarning:
+      '原始日志可能包含服务器地址、网络错误详情或其他私人信息。请仅在确认需要时导出，分享前检查内容。',
     noLogsToExport: '没有可导出的日志文件',
     logsSaved: '日志已保存',
     exportCanceled: '已取消导出',

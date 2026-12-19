@@ -1,3 +1,4 @@
+import { recordDiagnostic } from '@/utils/DiagnosticEvents';
 import type { AppConfig } from '@/types/storage';
 
 export type ClipboardAccessMode = NonNullable<AppConfig['clipboardAccessMode']>;
@@ -117,6 +118,8 @@ export async function runProviders<T>(
       result = { status: 'unavailable' };
     }
     report(provider, result.status);
+    if (result.status === 'unavailable' && order.indexOf(provider) < order.length - 1)
+      recordDiagnostic('provider', 'read', 'fallback', { provider });
     if (result.status === 'ok') return result.value;
     if (result.status === 'blocked') return empty;
   }

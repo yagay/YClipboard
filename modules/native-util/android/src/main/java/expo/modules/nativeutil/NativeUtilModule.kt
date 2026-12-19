@@ -86,6 +86,8 @@ class NativeUtilModule : Module() {
     override fun definition() = ModuleDefinition {
         Name("NativeUtilModule")
 
+        AsyncFunction("flushDiagnostics") { NativeLogger.flushDiagnostics() }
+
         Events(
             EVENT_HASH_PROGRESS,
             EVENT_UPLOAD_PROGRESS,

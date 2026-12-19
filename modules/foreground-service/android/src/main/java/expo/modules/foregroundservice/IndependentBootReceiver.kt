@@ -12,8 +12,10 @@ class IndependentBootReceiver : BroadcastReceiver() {
             !IndependentBackgroundPolicy.isAllowed(context)) return
         try {
             val accepted = SyncForegroundService.requestIndependentStart(context)
+            NativeLogger.diagnostic("runtime", "start", if (accepted) "started" else "skipped")
             NativeLogger.i("IndependentBoot", "Boot sync requested=$accepted")
         } catch (error: Exception) {
+            NativeLogger.diagnostic("runtime", "start", "failed")
             NativeLogger.e("IndependentBoot", "Cannot start background sync after boot", error)
         }
     }

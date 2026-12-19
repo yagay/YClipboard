@@ -2,6 +2,12 @@ import { logger, consoleTransport } from 'react-native-logs';
 import { Paths, Directory, File } from 'expo-file-system';
 import { writeAsStringAsync } from 'expo-file-system/legacy';
 import { Platform } from 'react-native';
+import { requireOptionalNativeModule } from 'expo-modules-core';
+import {
+  flushDiagnosticEvents,
+  isDiagnosticLogName,
+  resetDiagnosticWrites,
+} from './DiagnosticEvents';
 import { nativeZipFiles } from 'native-util';
 import * as Application from 'expo-application';
 import { saveFile } from './fileActions';
@@ -225,6 +231,7 @@ export function calculateLogSize(): number {
 }
 
 export function clearLogs(): void {
+  resetDiagnosticWrites();
   if (LOG_DIR.exists) {
     const files = LOG_DIR.list();
     for (const entry of files) {
@@ -308,5 +315,67 @@ export async function saveLogsToFile(signal?: AbortSignal): Promise<void> {
     } catch {
       // ignore cleanup errors
     }
+  }
+}
+
+/** Separate safe-by-default export; the original raw log archive remains a deliberate action. */
+export async function saveDiagnosticBundle(snapshot: object, signal?: AbortSignal): Promise<void> {
+  if (Platform.OS !== 'android') throw new Error('Android only');
+  await flushDiagnosticEvents();
+  try {
+    await requireOptionalNativeModule<{ flushDiagnostics(): Promise<void> }>(
+      'NativeUtilModule'
+    )?.flushDiagnostics?.();
+  } catch {
+    /* Older native builds may not support flushing. */
+  }
+  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+  const timestamp = formatLocalDateTime(new Date());
+  const zipFileName = `YClipboard-diagnostic_${timestamp}.zip`;
+  const tempDir = new Directory(Paths.cache, `diagnostics_${Date.now()}`);
+  tempDir.create({ intermediates: true });
+  const summaryFile = new File(tempDir, 'snapshot.json');
+  const zipFile = new File(tempDir, zipFileName);
+  try {
+    summaryFile.write(JSON.stringify(snapshot, null, 2));
+    const files = LOG_DIR.exists
+      ? LOG_DIR.list().filter(
+          (entry): entry is File => entry instanceof File && isDiagnosticLogName(entry.name)
+        )
+      : [];
+    await nativeZipFiles([summaryFile.uri, ...files.map((file) => file.uri)], zipFile.uri, signal);
+    await saveFile(zipFile.uri, zipFileName);
+  } finally {
+    try {
+      tempDir.delete();
+    } catch {
+      /* Ignore cache cleanup failure. */
+    }
+  }
+}
+
+export async function getRecentDiagnosticEvents(): Promise<string> {
+  await flushDiagnosticEvents();
+  try {
+    if (!LOG_DIR.exists) return '';
+    const files = LOG_DIR.list().filter(
+      (entry): entry is File => entry instanceof File && isDiagnosticLogName(entry.name)
+    );
+    const recent = ['js', 'native']
+      .map(
+        (source) =>
+          files
+            .filter((file) => file.name.startsWith(`diagnostic_${source}_`))
+            .sort((a, b) => b.name.localeCompare(a.name))[0]
+      )
+      .filter((file): file is File => !!file);
+    const lines = (
+      await Promise.all(
+        recent.map(async (file) => (await file.text()).split('\n').filter(Boolean).slice(-40))
+      )
+    ).flat();
+    return lines.sort().slice(-60).join('\n');
+  } catch {
+    return '';
   }
 }

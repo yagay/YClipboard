@@ -1,3 +1,4 @@
+import { recordDiagnostic, traceDiagnostic, type DiagnosticAction } from '@/utils/DiagnosticEvents';
 /**
  * Clipboard Proxy
  * 剪贴板代理 - 在 Android 后台时通过 Shizuku 或悬浮窗获取剪贴板，其他情况直接调用 expo-clipboard
@@ -41,7 +42,12 @@ async function currentProviderOrder(): Promise<ClipboardProvider[] | null> {
 }
 
 let lastStatus = '';
-function reportProvider(provider: ClipboardProvider, status: string): void {
+function reportProvider(
+  provider: ClipboardProvider,
+  status: 'ok' | 'blocked' | 'unavailable',
+  action: DiagnosticAction = 'read'
+): void {
+  recordDiagnostic('provider', action, status, { provider });
   const current = provider + ':' + status;
   if (lastStatus !== current) console.info('[YClipboardProvider]', current);
   lastStatus = current;
@@ -135,9 +141,16 @@ export async function getStringAsync(options?: Clipboard.GetStringOptions): Prom
   if (await shouldUseShizuku()) {
     try {
       const result = await shizukuModule!.getStringViaShizuku();
-      if (result && result.length > 0) return result;
+      if (result && result.length > 0) {
+        reportProvider('shizuku', 'ok');
+        return result;
+      }
+      reportProvider('shizuku', 'unavailable');
+      recordDiagnostic('provider', 'read', 'fallback', { provider: 'shizuku' });
       console.warn('[ClipboardProxy] Shizuku getStringAsync returned empty, falling back');
     } catch (e) {
+      reportProvider('shizuku', 'unavailable');
+      recordDiagnostic('provider', 'read', 'fallback', { provider: 'shizuku' });
       console.warn('[ClipboardProxy] Shizuku getStringAsync failed, falling back:', e);
     }
   }
@@ -145,15 +158,22 @@ export async function getStringAsync(options?: Clipboard.GetStringOptions): Prom
   if (releaseOverlay) {
     try {
       const result = await overlayModule!.getStringViaOverlay();
-      if (result && result.length > 0) return result;
+      if (result && result.length > 0) {
+        reportProvider('overlay', 'ok');
+        return result;
+      }
+      recordDiagnostic('provider', 'read', 'fallback', { provider: 'overlay' });
       console.warn('[ClipboardProxy] Overlay getStringAsync returned empty, falling back');
     } catch (e) {
+      recordDiagnostic('provider', 'read', 'fallback', { provider: 'overlay' });
       console.warn('[ClipboardProxy] Overlay getStringAsync failed, falling back:', e);
     } finally {
       await releaseOverlay();
     }
   }
-  return Clipboard.getStringAsync(options);
+  return traceDiagnostic('provider', 'read', () => Clipboard.getStringAsync(options), {
+    provider: 'native',
+  });
 }
 
 /**
@@ -163,7 +183,10 @@ export async function setStringAsync(
   text: string,
   options?: Clipboard.SetStringOptions
 ): Promise<boolean> {
-  return Clipboard.setStringAsync(text, options);
+  return traceDiagnostic('clipboard', 'write', () => Clipboard.setStringAsync(text, options), {
+    type: 'Text',
+    provider: 'native',
+  });
 }
 
 /**
@@ -183,7 +206,9 @@ export async function hasStringAsync(): Promise<boolean> {
 
   if (await shouldUseShizuku()) {
     try {
-      return await shizukuModule!.hasStringViaShizuku();
+      return await traceDiagnostic('provider', 'detect', shizukuModule!.hasStringViaShizuku, {
+        provider: 'shizuku',
+      });
     } catch (e) {
       console.warn('[ClipboardProxy] Shizuku hasStringAsync failed, falling back:', e);
     }
@@ -191,14 +216,16 @@ export async function hasStringAsync(): Promise<boolean> {
   const releaseOverlay = await acquireClipboardOverlay();
   if (releaseOverlay) {
     try {
-      return await overlayModule!.hasStringViaOverlay();
+      return await traceDiagnostic('provider', 'detect', overlayModule!.hasStringViaOverlay, {
+        provider: 'overlay',
+      });
     } catch (e) {
       console.warn('[ClipboardProxy] Overlay hasStringAsync failed, falling back:', e);
     } finally {
       await releaseOverlay();
     }
   }
-  return Clipboard.hasStringAsync();
+  return traceDiagnostic('provider', 'detect', Clipboard.hasStringAsync, { provider: 'native' });
 }
 
 /**
@@ -236,7 +263,9 @@ export async function hasImageAsync(): Promise<boolean> {
 
   if (await shouldUseShizuku()) {
     try {
-      return await shizukuModule!.hasImageViaShizuku();
+      return await traceDiagnostic('provider', 'image', shizukuModule!.hasImageViaShizuku, {
+        provider: 'shizuku',
+      });
     } catch (e) {
       console.warn('[ClipboardProxy] Shizuku hasImageAsync failed, falling back:', e);
     }
@@ -244,14 +273,16 @@ export async function hasImageAsync(): Promise<boolean> {
   const releaseOverlay = await acquireClipboardOverlay();
   if (releaseOverlay) {
     try {
-      return await overlayModule!.hasImageViaOverlay();
+      return await traceDiagnostic('provider', 'image', overlayModule!.hasImageViaOverlay, {
+        provider: 'overlay',
+      });
     } catch (e) {
       console.warn('[ClipboardProxy] Overlay hasImageAsync failed, falling back:', e);
     } finally {
       await releaseOverlay();
     }
   }
-  return Clipboard.hasImageAsync();
+  return traceDiagnostic('provider', 'image', Clipboard.hasImageAsync, { provider: 'native' });
 }
 
 /**
@@ -328,7 +359,7 @@ export async function saveImageToFileAsync(
         const result = await nativeSaveClipboardImageToFile(destDirPath);
         return result ? { status: 'ok', value: result } : { status: 'unavailable' };
       },
-      reportProvider,
+      (provider, status) => reportProvider(provider, status, 'image'),
       null
     );
   }
@@ -336,7 +367,10 @@ export async function saveImageToFileAsync(
   if (releaseOverlay) {
     try {
       const result = await overlayModule!.saveImageToFileViaOverlay(destDirPath);
-      if (result) return { filePath: result.filePath, mimeType: result.mimeType };
+      if (result) {
+        reportProvider('overlay', 'ok', 'image');
+        return { filePath: result.filePath, mimeType: result.mimeType };
+      }
       // fallback if overlay failed
     } catch (e) {
       console.warn('[ClipboardProxy] Overlay saveImageToFileAsync failed, falling back:', e);
@@ -347,6 +381,7 @@ export async function saveImageToFileAsync(
   // 前台模式：使用 native-util 直接读取系统剪贴板并写入文件
   if (Platform.OS === 'android') {
     const result = await nativeSaveClipboardImageToFile(destDirPath);
+    reportProvider('native', result ? 'ok' : 'unavailable', 'image');
     return result ? { filePath: result.filePath, mimeType: result.mimeType } : null;
   }
   return null;
@@ -390,7 +425,7 @@ export async function saveFileToCacheAsync(): Promise<{
         },
       };
     },
-    reportProvider,
+    (provider, status) => reportProvider(provider, status, 'file'),
     null
   );
 }
@@ -399,5 +434,8 @@ export async function saveFileToCacheAsync(): Promise<{
  * 设置剪贴板图片
  */
 export async function setImageAsync(base64Image: string): Promise<void> {
-  return Clipboard.setImageAsync(base64Image);
+  return traceDiagnostic('clipboard', 'write', () => Clipboard.setImageAsync(base64Image), {
+    type: 'Image',
+    provider: 'native',
+  });
 }

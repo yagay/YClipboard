@@ -13,7 +13,14 @@ import { formatLifetimeRecord } from '@/services/statistics/statisticsFormatting
 import { useSettingsStore } from '@/stores';
 import { MAX_STATISTICS_RECORDS, useStatisticsStore } from '@/stores/statisticsStore';
 import { extractVerificationCode } from '@/tasks/SmsUploadTask';
-import { saveLogsToFile, setLogLevel as setLoggerLogLevel, type LogLevel } from '@/utils';
+import {
+  saveLogsToFile,
+  saveDiagnosticBundle,
+  getRecentDiagnosticEvents,
+  setLogLevel as setLoggerLogLevel,
+  type LogLevel,
+} from '@/utils';
+import { getDiagnosticSnapshot } from '@/services/diagnostics/DiagnosticSnapshot';
 import * as Clipboard from 'expo-clipboard';
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -23,6 +30,7 @@ import {
   Modal,
   Platform,
   StyleSheet,
+  ScrollView,
   Text,
   TextInput,
   TouchableOpacity,
@@ -70,6 +78,8 @@ export const LogsAndDebugSettings = ({ showMessage }: SettingsModuleProps) => {
   }, [config?.debugMode]);
 
   const [isExportingLogs, setIsExportingLogs] = useState<boolean>(false);
+  const [diagnosticText, setDiagnosticText] = useState<string | null>(null);
+  const [isLoadingDiagnostics, setIsLoadingDiagnostics] = useState(false);
 
   const exportLogsAbortControllerRef = useRef<AbortController | null>(null);
 
@@ -175,7 +185,7 @@ export const LogsAndDebugSettings = ({ showMessage }: SettingsModuleProps) => {
   };
 
   // 导出日志
-  const handleExportLogs = async () => {
+  const handleExportLogs = async (raw = false) => {
     if (isExportingLogs) {
       exportLogsAbortControllerRef.current?.abort();
       return;
@@ -186,7 +196,8 @@ export const LogsAndDebugSettings = ({ showMessage }: SettingsModuleProps) => {
     setIsExportingLogs(true);
 
     try {
-      await saveLogsToFile(abortController.signal);
+      if (raw) await saveLogsToFile(abortController.signal);
+      else await saveDiagnosticBundle(await getDiagnosticSnapshot(), abortController.signal);
       showMessage(t('settings.logsSaved'), 'success');
     } catch (error) {
       if (error instanceof Error && error.name === 'AbortError') {
@@ -199,6 +210,26 @@ export const LogsAndDebugSettings = ({ showMessage }: SettingsModuleProps) => {
       setIsExportingLogs(false);
       exportLogsAbortControllerRef.current = null;
     }
+  };
+
+  const handleViewDiagnostics = async () => {
+    setIsLoadingDiagnostics(true);
+    try {
+      const snapshot = await getDiagnosticSnapshot();
+      const events = await getRecentDiagnosticEvents();
+      setDiagnosticText(JSON.stringify(snapshot, null, 2) + '\n\n' + events);
+    } catch {
+      showMessage(t('common.operationFailed'), 'error');
+    } finally {
+      setIsLoadingDiagnostics(false);
+    }
+  };
+
+  const confirmRawExport = () => {
+    Alert.alert(t('settings.exportRawLogs'), t('settings.rawLogsWarning'), [
+      { text: t('common.cancel'), style: 'cancel' },
+      { text: t('common.confirm'), onPress: () => void handleExportLogs(true) },
+    ]);
   };
 
   // 设置日志等级
@@ -228,11 +259,62 @@ export const LogsAndDebugSettings = ({ showMessage }: SettingsModuleProps) => {
         />
 
         <SettingAction
-          label={t('settings.exportLogs')}
+          label={t('settings.viewDiagnostics')}
+          buttonText={t('common.view')}
+          loading={isLoadingDiagnostics}
+          disabled={isExportingLogs}
+          onPress={handleViewDiagnostics}
+        />
+        <SettingAction
+          label={t('settings.exportDiagnostics')}
+          description={t('settings.diagnosticsDescription')}
           buttonText={isExportingLogs ? t('common.cancel') : t('common.export')}
-          onPress={handleExportLogs}
+          onPress={() => void handleExportLogs()}
+        />
+        <SettingAction
+          label={t('settings.exportRawLogs')}
+          buttonStyle="secondary"
+          disabled={isExportingLogs}
+          buttonText={t('common.export')}
+          onPress={confirmRawExport}
         />
       </SettingsSection>
+
+      <Modal
+        visible={diagnosticText !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setDiagnosticText(null)}
+      >
+        <View style={[styles.smsTestModalOverlay, { backgroundColor: theme.colors.overlay }]}>
+          <View
+            style={[
+              styles.smsTestModalContent,
+              styles.statisticsModalContent,
+              { backgroundColor: theme.colors.surface },
+            ]}
+          >
+            <Text style={[styles.smsTestModalTitle, { color: theme.colors.text }]}>
+              {t('settings.viewDiagnostics')}
+            </Text>
+            <ScrollView>
+              <Text selectable style={[styles.statsText, { color: theme.colors.text }]}>
+                {diagnosticText}
+              </Text>
+            </ScrollView>
+            <View style={styles.smsTestModalButtons}>
+              <TouchableOpacity
+                style={[styles.smsTestModalButton, { backgroundColor: theme.colors.divider }]}
+                onPress={() => setDiagnosticText(null)}
+              >
+                <Text style={[styles.smsTestModalButtonText, { color: theme.colors.text }]}>
+                  {t('common.close')}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
 
       {/* 调试部分 */}
       <SettingsSection title={t('settings.debugSection')}>

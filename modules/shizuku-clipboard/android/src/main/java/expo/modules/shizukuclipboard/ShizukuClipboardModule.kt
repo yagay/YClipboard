@@ -170,6 +170,7 @@ class ShizukuClipboardModule : Module() {
 
         val publishedService = connectedService
         if (publishedService != null) {
+            NativeLogger.diagnostic("provider", "connect", "ok", "shizuku")
             NativeLogger.i(TAG, "UserService bound successfully")
             restoreRecoveryWatch(publishedService)
             restoreClipboardListenerAfterConnection(publishedService)
@@ -194,6 +195,7 @@ class ShizukuClipboardModule : Module() {
         }
 
     private val binderReceivedListener = Shizuku.OnBinderReceivedListener {
+        NativeLogger.diagnostic("provider", "connect", "connected", "shizuku")
         NativeLogger.i(TAG, "Shizuku binder received")
         // 当 Shizuku 连接时，如果已有权限，绑定或复用 daemon UserService。
         if (hasPermission()) {
@@ -203,6 +205,7 @@ class ShizukuClipboardModule : Module() {
     }
 
     private val binderDeadListener = Shizuku.OnBinderDeadListener {
+        NativeLogger.diagnostic("provider", "connect", "disconnected", "shizuku")
         NativeLogger.w(TAG, "Shizuku binder dead")
         markConnectionFailed()
         userServiceRebind.cancel()
@@ -514,6 +517,7 @@ class ShizukuClipboardModule : Module() {
                 if (ServiceRuntimeSession.isReady()) acknowledgeRecoveryReady()
                 else if (ServiceRuntimeSession.hasFailedStartup()) reportRecoveryStartupFailed()
             } catch (error: Exception) {
+                NativeLogger.diagnostic("recovery", "recover", "failed", "shizuku")
                 NativeLogger.e(TAG, "Cannot register Shizuku recovery", error)
             }
         }

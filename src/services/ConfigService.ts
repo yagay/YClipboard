@@ -1,3 +1,4 @@
+import { traceDiagnostic, recordDiagnostic } from '@/utils/DiagnosticEvents';
 /**
  * ConfigService
  * 配置服务中间层——settingsStore 和 service 层的桥梁。
@@ -29,6 +30,7 @@ class ConfigServiceClass {
   }
 
   private _emit(config: AppConfig): void {
+    recordDiagnostic('settings', 'update', 'changed', { mode: config.clipboardAccessMode });
     this._listeners.forEach((l) => l(config));
   }
 
@@ -51,7 +53,9 @@ class ConfigServiceClass {
     module: K,
     updates: ConfigModuleUpdates<K>
   ): Promise<AppConfig> {
-    await configStorage.updateModule(module, updates);
+    await traceDiagnostic('settings', 'settings', () =>
+      configStorage.updateModule(module, updates)
+    );
     const config = await configStorage.getConfig();
     this._emit(config);
     return config;
@@ -119,12 +123,12 @@ class ConfigServiceClass {
 
   /** 导出配置为 JSON */
   async exportConfig(): Promise<string> {
-    return configStorage.exportConfig();
+    return traceDiagnostic('settings', 'export', () => configStorage.exportConfig());
   }
 
   /** 从 JSON 导入配置 */
   async importConfig(json: string): Promise<AppConfig> {
-    await configStorage.importConfig(json);
+    await traceDiagnostic('settings', 'import', () => configStorage.importConfig(json));
     const config = await configStorage.getConfig();
     this._emit(config);
     return config;

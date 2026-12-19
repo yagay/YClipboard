@@ -434,6 +434,13 @@ const en: DeepString<typeof zh> = {
     logLevelWarn: 'Warning',
     logLevelError: 'Error',
     exportLogs: 'Export logs',
+    viewDiagnostics: 'View combined diagnostics',
+    exportDiagnostics: 'Export combined diagnostics ZIP',
+    diagnosticsDescription:
+      'Configuration and feature status events, without clipboard text, verification codes, filenames or server credentials.',
+    exportRawLogs: 'Export original detailed logs',
+    rawLogsWarning:
+      'Raw logs may contain server addresses, network error details or other private information. Export only when needed and review before sharing.',
     noLogsToExport: 'No log files to export',
     logsSaved: 'Logs saved',
     exportCanceled: 'Export canceled',

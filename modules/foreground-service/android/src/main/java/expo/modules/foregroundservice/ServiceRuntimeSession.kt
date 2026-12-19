@@ -80,6 +80,7 @@ object ServiceRuntimeSession {
                 startupFailed = false
                 it.releaseStartupResources()
                 ShizukuRecovery.notifyRuntimeReady()
+                NativeLogger.diagnostic("runtime", "start", "ok")
                 NativeLogger.i(TAG, "Headless sync ready: $id")
                 it.logStartupTiming("jsReady")
             }
@@ -115,6 +116,7 @@ object ServiceRuntimeSession {
                 stop(id)
             }
         }
+        NativeLogger.diagnostic("runtime", "start", "skipped")
         NativeLogger.i(TAG, "Independent startup declined: $id")
     }
 
@@ -212,6 +214,7 @@ object ServiceRuntimeSession {
 
         fun fail(reason: String) {
             if (current !== this) return
+            NativeLogger.diagnostic("runtime", "start", "failed")
             NativeLogger.w(TAG, "$reason, session=$id")
             startupFailed = shouldRetryHeadlessStartup(ready, SyncForegroundService.getStopReason(context) != null)
             if (!startupFailed) ShizukuRecovery.disable(context)

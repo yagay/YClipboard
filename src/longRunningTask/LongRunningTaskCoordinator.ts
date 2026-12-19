@@ -1,3 +1,4 @@
+import { recordDiagnostic, type DiagnosticAction } from '@/utils/DiagnosticEvents';
 import type { ILongRunningTask } from './LongRunningTask';
 import { measureStartup } from '../services/StartupTiming';
 
@@ -41,7 +42,7 @@ export class LongRunningTaskCoordinator {
     return this.enqueue(async () => {
       this.enabled = false;
       for (const { task } of [...this.tasks.values()].reverse()) {
-        await this.safely(task, () => task.stop());
+        await this.safely(task, () => task.stop(), 'stop');
       }
     });
   }
@@ -51,7 +52,8 @@ export class LongRunningTaskCoordinator {
       if (!this.enabled) return;
       if (configChanged) {
         for (const { task } of this.tasks.values()) {
-          if (task.isRunning()) await this.safely(task, () => task.onConfigChanged());
+          if (task.isRunning())
+            await this.safely(task, () => task.onConfigChanged(), 'reconfigure');
         }
       }
       await this.reconcile();
@@ -78,10 +80,24 @@ export class LongRunningTaskCoordinator {
     return result;
   }
 
-  private async safely(task: ILongRunningTask, operation: () => Promise<void>): Promise<void> {
+  private async safely(
+    task: ILongRunningTask,
+    operation: () => Promise<void>,
+    action: DiagnosticAction = 'refresh'
+  ): Promise<void> {
+    const started = Date.now();
     try {
       await operation();
+      recordDiagnostic('task', action, 'ok', {
+        task: task.name,
+        ready: task.isRunning(),
+        elapsedMs: Date.now() - started,
+      });
     } catch (error) {
+      recordDiagnostic('task', action, 'failed', {
+        task: task.name,
+        elapsedMs: Date.now() - started,
+      });
       this.reportError(task.name, error);
     }
   }
@@ -93,13 +109,15 @@ export class LongRunningTaskCoordinator {
     for (const { task, keepAlive } of this.tasks.values()) {
       if (keepAlive || policy.foreground || policy.backgroundEnabled) {
         if (!task.isRunning()) {
-          await this.safely(task, () =>
-            measureStartup(`task.${task.name}.start`, () => task.start())
+          await this.safely(
+            task,
+            () => measureStartup(`task.${task.name}.start`, () => task.start()),
+            'start'
           );
         }
         active.push(task);
       } else {
-        await this.safely(task, () => task.stop());
+        await this.safely(task, () => task.stop(), 'stop');
       }
     }
     // 无 Activity 的冷启动不会收到一次 background 事件，必须主动应用状态。

@@ -1,0 +1,38 @@
+import { createDiagnosticRecord, isDiagnosticLogName } from '@/utils/DiagnosticEvents';
+
+describe('structured diagnostics privacy', () => {
+  it('drops clipboard text, credentials, paths, unrecognized enums and arbitrary fields', () => {
+    const record = createDiagnosticRecord(
+      'provider',
+      'read',
+      'ok',
+      {
+        provider: 'root',
+        type: 'secret-password',
+        elapsedMs: 12.4,
+        count: Infinity,
+        enabled: true,
+        token: 'secret-token',
+        text: 'private clipboard',
+        filePath: '/private/file',
+      } as Parameters<typeof createDiagnosticRecord>[3],
+      0
+    );
+    expect(record).toEqual({
+      timestamp: '1970-01-01T00:00:00.000Z',
+      source: 'js',
+      component: 'provider',
+      action: 'read',
+      outcome: 'ok',
+      provider: 'root',
+      elapsedMs: 12,
+      enabled: true,
+    });
+  });
+  it('only exports structured diagnostic logs, not raw logs', () => {
+    expect(isDiagnosticLogName('diagnostic_js_2026-12-19.txt')).toBe(true);
+    expect(isDiagnosticLogName('diagnostic_native_2026-12-19.txt')).toBe(true);
+    expect(isDiagnosticLogName('app_2026-12-19.txt')).toBe(false);
+    expect(isDiagnosticLogName('kotlin_2026-12-19.txt')).toBe(false);
+  });
+});

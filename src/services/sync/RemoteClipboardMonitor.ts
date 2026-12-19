@@ -1,3 +1,4 @@
+import { recordDiagnostic, traceDiagnostic } from '@/utils/DiagnosticEvents';
 /**
  * Remote Clipboard Monitor
  * 远程剪贴板变化监听服务 - 管理 SignalR 或定时轮询两种模式，
@@ -170,8 +171,10 @@ class RemoteClipboardMonitor {
 
   private readonly _signalRStateCallback = (state: ConnectionState): void => {
     if (state === 'DISCONNECTED') {
+      recordDiagnostic('remote', 'connect', 'disconnected');
       clipboardSyncState.setSyncError({ title: '服务器连接断开' });
     } else if (state === 'CONNECTED') {
+      recordDiagnostic('remote', 'connect', 'connected');
       clipboardSyncState.clearSyncError();
       this.refresh().catch((e) => {
         console.error('[RemoteClipboardMonitor] Post-reconnect refresh failed:', e);
@@ -180,6 +183,7 @@ class RemoteClipboardMonitor {
   };
 
   private readonly _signalREventCallback = (event: ProfileChangedEvent): void => {
+    recordDiagnostic('remote', 'signal', 'changed');
     logStartupPoint('remote.firstSignalREvent');
     try {
       const profile: ProfileDto = {
@@ -212,8 +216,10 @@ class RemoteClipboardMonitor {
         pollingInterval,
         'remote_sync_poll'
       );
+      recordDiagnostic('remote', 'poll', 'started');
       console.log('[RemoteClipboardMonitor] Polling started, interval:', pollingInterval);
     } catch (e) {
+      recordDiagnostic('remote', 'poll', 'failed');
       console.error('[RemoteClipboardMonitor] Failed to start polling:', e);
     }
   }
@@ -242,24 +248,26 @@ class RemoteClipboardMonitor {
    * @throws 无服务器连接或拉取失败时抛出异常
    */
   async fetchLatest(signal?: AbortSignal): Promise<ClipboardContent> {
-    return this._fetchOp.execute(true, undefined, signal ?? null, async (sig) => {
-      const apiClient = await measureStartup('remote.getClient', () => getAPIClient());
-      if (sig.aborted) throw Object.assign(new Error('Aborted'), { name: 'AbortError' });
-      const profile = await measureStartup('remote.getClipboard', () =>
-        apiClient.getClipboard(sig)
-      );
-      if (sig.aborted) throw Object.assign(new Error('Aborted'), { name: 'AbortError' });
-      if (!profile) throw new Error('No clipboard data returned');
-      const content: ClipboardContent = profileDtoToContent(profile);
-      logStartupPoint('remote.firstContent', { type: content.type, hasData: content.hasData });
-      const hash = content.profileHash || content.text;
-      if (hash !== this._lastContentHash) {
-        this._lastContentHash = hash;
-        this.notifyCallbacks(content);
-      }
-      clipboardSyncState.clearSyncError();
-      return content;
-    });
+    return this._fetchOp.execute(true, undefined, signal ?? null, async (sig) =>
+      traceDiagnostic('remote', 'refresh', async () => {
+        const apiClient = await measureStartup('remote.getClient', () => getAPIClient());
+        if (sig.aborted) throw Object.assign(new Error('Aborted'), { name: 'AbortError' });
+        const profile = await measureStartup('remote.getClipboard', () =>
+          apiClient.getClipboard(sig)
+        );
+        if (sig.aborted) throw Object.assign(new Error('Aborted'), { name: 'AbortError' });
+        if (!profile) throw new Error('No clipboard data returned');
+        const content: ClipboardContent = profileDtoToContent(profile);
+        logStartupPoint('remote.firstContent', { type: content.type, hasData: content.hasData });
+        const hash = content.profileHash || content.text;
+        if (hash !== this._lastContentHash) {
+          this._lastContentHash = hash;
+          this.notifyCallbacks(content);
+        }
+        clipboardSyncState.clearSyncError();
+        return content;
+      })
+    );
   }
 
   private _stopPolling(): void {
@@ -268,6 +276,7 @@ class RemoteClipboardMonitor {
       clearTimer(this.pollingTag);
     } catch {}
     this.pollingTag = null;
+    recordDiagnostic('remote', 'poll', 'stopped');
     console.log('[RemoteClipboardMonitor] Polling stopped');
   }
 
@@ -293,9 +302,11 @@ class RemoteClipboardMonitor {
       });
       if (version !== this.connectionVersion) return;
       this._signalRConnected = true;
+      recordDiagnostic('remote', 'connect', 'connected');
       console.log('[RemoteClipboardMonitor] SignalR connected');
     } catch (e) {
       if (version !== this.connectionVersion) return;
+      recordDiagnostic('remote', 'connect', 'failed');
       console.error('[RemoteClipboardMonitor] Failed to connect SignalR:', e);
       clipboardSyncState.setSyncError({ title: '服务器连接断开' });
     }

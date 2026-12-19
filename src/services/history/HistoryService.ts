@@ -1,3 +1,4 @@
+import { traceDiagnostic, recordDiagnostic } from '@/utils/DiagnosticEvents';
 /**
  * HistoryService
  * 作为 historyStore 与 HistoryStorage 之间的中间层，封装所有历史记录的 CRUD 操作。
@@ -26,6 +27,7 @@ export class HistoryService {
     // 注册为 HistoryStorage 的唯一通知接收方，再由本服务向订阅者分发
     historyStorage.setOnChangeCallback((items, action) => {
       if (this.silentMode) return;
+      recordDiagnostic('history', 'update', 'changed', { count: items.length });
       for (const cb of this.changeCallbacks) {
         try {
           cb(items, action);
@@ -49,7 +51,7 @@ export class HistoryService {
   }
 
   addItem(item: HistoryItem): Promise<HistoryItem> {
-    return historyStorage.addItem(item);
+    return traceDiagnostic('history', 'add', () => historyStorage.addItem(item));
   }
 
   addRemoteContent(content: ClipboardContent): Promise<HistoryItem> {
@@ -57,7 +59,7 @@ export class HistoryService {
       syncStatus: HistorySyncStatus.Synced,
     });
 
-    return historyStorage.addItem(historyItem);
+    return traceDiagnostic('history', 'add', () => historyStorage.addItem(historyItem));
   }
 
   async addLocalContent(content: ClipboardContent): Promise<HistoryItem> {
@@ -98,7 +100,7 @@ export class HistoryService {
       syncStatus: HistorySyncStatus.LocalOnly,
     });
 
-    return historyStorage.addItem(historyItem);
+    return traceDiagnostic('history', 'add', () => historyStorage.addItem(historyItem));
   }
 
   addItems(items: HistoryItem[]): Promise<void> {
@@ -110,19 +112,24 @@ export class HistoryService {
   }
 
   softDeleteItem(profileHash: string): Promise<void> {
-    return historyStorage.softDeleteItem(profileHash);
+    return traceDiagnostic('history', 'delete', () => historyStorage.softDeleteItem(profileHash));
   }
 
   softDeleteItems(profileHashes: string[]): Promise<void> {
-    return historyStorage.softDeleteItems(profileHashes);
+    return traceDiagnostic(
+      'history',
+      'delete',
+      () => historyStorage.softDeleteItems(profileHashes),
+      { count: profileHashes.length }
+    );
   }
 
   toggleStar(profileHash: string): Promise<boolean> {
-    return historyStorage.toggleStar(profileHash);
+    return traceDiagnostic('history', 'update', () => historyStorage.toggleStar(profileHash));
   }
 
   togglePin(profileHash: string): Promise<boolean> {
-    return historyStorage.togglePin(profileHash);
+    return traceDiagnostic('history', 'update', () => historyStorage.togglePin(profileHash));
   }
 
   incrementUseCount(profileHash: string): Promise<void> {
@@ -130,7 +137,7 @@ export class HistoryService {
   }
 
   clear(): Promise<void> {
-    return historyStorage.clear().then(() => {
+    return traceDiagnostic('history', 'clear', () => historyStorage.clear()).then(() => {
       // 向订阅者发送 clear 事件
       if (!this.silentMode) {
         for (const cb of this.changeCallbacks) {

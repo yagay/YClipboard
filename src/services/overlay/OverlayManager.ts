@@ -1,3 +1,4 @@
+import { recordDiagnostic } from '@/utils/DiagnosticEvents';
 import { AppState, Platform } from 'react-native';
 import * as overlayModule from 'clipboard-overlay';
 import { setTimer, clearTimer } from 'native-timer';
@@ -80,8 +81,11 @@ export async function acquireClipboardOverlay(): Promise<(() => Promise<void>) |
   if (Platform.OS !== 'android') return null;
   try {
     await initialize();
-    return await lifecycle.acquireClipboard();
+    const result = await lifecycle.acquireClipboard();
+    recordDiagnostic('overlay', 'read', result ? 'ok' : 'unavailable', { provider: 'overlay' });
+    return result;
   } catch (error) {
+    recordDiagnostic('overlay', 'read', 'failed', { provider: 'overlay' });
     console.warn('[OverlayManager] Failed to acquire clipboard overlay:', error);
     return null;
   }
@@ -91,7 +95,9 @@ export async function acquireClipboardOverlay(): Promise<(() => Promise<void>) |
 export async function acquireStartupOverlay(): Promise<(() => Promise<void>) | null> {
   if (Platform.OS !== 'android') return null;
   await initialize();
-  return lifecycle.acquireStartup();
+  const release = await lifecycle.acquireStartup();
+  recordDiagnostic('overlay', 'start', release ? 'ok' : 'unavailable', { provider: 'overlay' });
+  return release;
 }
 
 /** Runtime 空闲时释放剪贴板占用，保活占用由 Headless 会话独立释放。 */

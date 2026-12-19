@@ -1,3 +1,4 @@
+import { recordDiagnostic } from '@/utils/DiagnosticEvents';
 /**
  * 与 React 组件无关的服务运行时入口。
  * Android Activity 只请求 Headless 会话，由 Headless 统一初始化任务。
@@ -23,6 +24,7 @@ let stopping: Promise<void> | null = null;
 export function startServiceRuntime(): Promise<void> {
   if (initializing) return initializing;
   initializing = (async () => {
+    recordDiagnostic('runtime', 'start', 'started');
     const entryUptimeMs = getStartupElapsedMs();
     try {
       initLogger();
@@ -48,9 +50,15 @@ export function startServiceRuntime(): Promise<void> {
     logStartupPoint('runtime.configApplied', { stopReason });
     await measureStartup('runtime.startTasks', () => longRunningTaskManager.startAll());
     logStartupPoint('runtime.ready');
-  })().finally(() => {
-    initializing = null;
-  });
+    recordDiagnostic('runtime', 'start', 'ok');
+  })()
+    .catch((error) => {
+      recordDiagnostic('runtime', 'start', 'failed');
+      throw error;
+    })
+    .finally(() => {
+      initializing = null;
+    });
   return initializing;
 }
 
@@ -154,6 +162,7 @@ export function stopServiceRuntime(sessionId: string, reason: string): Promise<v
     } finally {
       try {
         await longRunningTaskManager.stopAll();
+        recordDiagnostic('runtime', 'stop', 'ok');
         // 清理期间可能又收到永久停止，不能被先到的临时停止吞掉。
         if (reason !== 'stop' && ForegroundService.getStopReason() === 'stop') {
           await configService.updateModule('background', { enableBackgroundTasks: false });

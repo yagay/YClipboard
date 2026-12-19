@@ -1,3 +1,4 @@
+import { recordDiagnostic, traceDiagnostic } from '@/utils/DiagnosticEvents';
 import { requireOptionalNativeModule } from 'expo-modules-core';
 import { Platform } from 'react-native';
 
@@ -65,26 +66,51 @@ function bridge() {
 }
 
 export async function getGboardStatus(): Promise<GboardStatus> {
-  return (await bridge()?.getStatus()) ?? unavailableGboardStatus;
+  const result = (await bridge()?.getStatus()) ?? unavailableGboardStatus;
+  recordDiagnostic('gboard', 'connect', result.connected ? 'connected' : 'unavailable', {
+    enabled: result.enabled,
+    installed: result.installed,
+    scoped: result.scoped,
+    count: result.running,
+  });
+  return result;
 }
 
 export async function saveGboardSettings(options: GboardOptions): Promise<GboardStatus> {
   const native = bridge();
   if (!native) throw new Error('Gboard module unavailable');
-  return await native.saveSettings(
-    options.enabled,
-    options.extendHistory,
-    options.limit,
-    options.days,
-    options.protectSensitive,
-    options.allowImport
+  return await traceDiagnostic(
+    'gboard',
+    'settings',
+    () =>
+      native.saveSettings(
+        options.enabled,
+        options.extendHistory,
+        options.limit,
+        options.days,
+        options.protectSensitive,
+        options.allowImport
+      ),
+    { enabled: options.enabled }
   );
 }
 
 export async function probeGboardHooks(): Promise<GboardDiagnostics> {
-  return (await bridge()?.probeHooks()) ?? { status: 'unavailable' };
+  const result = (await bridge()?.probeHooks()) ?? { status: 'unavailable' };
+  recordDiagnostic('gboard', 'probe', result.status === 'ok' ? 'ok' : 'unavailable', {
+    enabled: result.enabled,
+    count: result.registered,
+    queryMatched: result.queryMatched,
+    cleanupMatched: result.cleanupMatched,
+    sensitiveMatched: result.sensitiveMatched,
+  });
+  return result;
 }
 
 export async function previewGboardHistory(): Promise<GboardPreview> {
-  return (await bridge()?.previewHistory()) ?? { status: 'unavailable' };
+  const result = (await bridge()?.previewHistory()) ?? { status: 'unavailable' };
+  recordDiagnostic('gboard', 'preview', result.status === 'ok' ? 'ok' : 'unavailable', {
+    count: result.items?.length,
+  });
+  return result;
 }

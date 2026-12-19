@@ -1,3 +1,4 @@
+import { recordDiagnostic } from '@/utils/DiagnosticEvents';
 /** Gboard text history import, explicit user actions only. Uses existing SyncClipboard hash identity. */
 interface ImportDependencies {
   hash: (text: string) => Promise<string>;
@@ -29,5 +30,10 @@ export async function importGboardTexts(
     await deps.add(text, hash);
     counts.added++;
   }
+  recordDiagnostic('gboard', 'import', 'ok', {
+    count: counts.added,
+    duplicate: counts.duplicate,
+    skipped: counts.skipped,
+  });
   return counts;
 }

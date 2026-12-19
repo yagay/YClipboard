@@ -1,3 +1,4 @@
+import { recordDiagnostic } from '@/utils/DiagnosticEvents';
 /**
  * History Sync Service
  * 历史记录同步服务 - 核心同步逻辑
@@ -178,15 +179,20 @@ export class HistorySyncService {
     isFullSync: boolean,
     progressCallback?: SyncProgressCallback
   ): Promise<void> {
+    const diagnosticAction = isFullSync ? 'fullSync' : 'incrementalSync';
     if (this.isSyncing) {
+      recordDiagnostic('history', diagnosticAction, 'skipped');
       console.log('[HistorySyncService] Sync already in progress');
       return;
     }
 
     if (!this.historyAPI) {
+      recordDiagnostic('history', diagnosticAction, 'unavailable');
       throw new HistoryAPINotInitializedError();
     }
 
+    const diagnosticStart = Date.now();
+    recordDiagnostic('history', diagnosticAction, 'started');
     this.isSyncing = true;
     const controller = new AbortController();
     this.syncAbortController = controller;
@@ -196,7 +202,14 @@ export class HistorySyncService {
     }
 
     try {
-      if (!(await this.isHistorySyncEnabled()) || controller.signal.aborted) return;
+      if (!(await this.isHistorySyncEnabled()) || controller.signal.aborted) {
+        recordDiagnostic(
+          'history',
+          diagnosticAction,
+          controller.signal.aborted ? 'cancelled' : 'skipped'
+        );
+        return;
+      }
       // 等待迁移和所有历史写入，再读取对应游标。
       await this.loadLastSyncTime();
       this.throwIfSyncAborted(controller.signal);
@@ -246,11 +259,21 @@ export class HistorySyncService {
 
       this.throwIfSyncAborted(controller.signal);
       await this.notifyProgress({ phase: 'completed', message: '同步完成' });
+      recordDiagnostic('history', diagnosticAction, 'ok', {
+        count: remoteRecords.length,
+        elapsedMs: Date.now() - diagnosticStart,
+      });
     } catch (error) {
       if (controller.signal.aborted || (error instanceof Error && error.name === 'AbortError')) {
+        recordDiagnostic('history', diagnosticAction, 'cancelled', {
+          elapsedMs: Date.now() - diagnosticStart,
+        });
         console.log('[HistorySyncService] Sync cancelled');
         await this.notifyProgress({ phase: 'error', message: '同步已取消' });
       } else {
+        recordDiagnostic('history', diagnosticAction, 'failed', {
+          elapsedMs: Date.now() - diagnosticStart,
+        });
         console.error('[HistorySyncService] Sync failed:', error);
         await this.notifyProgress({
           phase: 'error',

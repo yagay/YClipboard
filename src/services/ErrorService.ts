@@ -1,3 +1,4 @@
+import { recordDiagnostic } from '@/utils/DiagnosticEvents';
 /**
  * Error Service
  * 全局错误发布-订阅服务，供 Service 层发布错误，Store 层订阅更新 UI 状态。
@@ -22,6 +23,7 @@ class ErrorService {
   }
 
   setError(error: ErrorInfo | null): void {
+    if (error) recordDiagnostic('runtime', 'refresh', 'failed');
     this.callbacks.forEach((cb) => cb(error));
   }
 

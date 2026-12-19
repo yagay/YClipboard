@@ -1,3 +1,4 @@
+import { recordDiagnostic } from '@/utils/DiagnosticEvents';
 /**
  * History Transfer Queue
  * 历史记录传输队列 - 管理数据上传/下载任务
@@ -511,6 +512,7 @@ export class HistoryTransferQueue {
       throw new Error('Task was cancelled');
     }
 
+    recordDiagnostic('transfer', task.type, 'started');
     task.status = 'running';
     task.startedTime = Date.now();
     this.notifyStatusChanged(task);
@@ -524,6 +526,9 @@ export class HistoryTransferQueue {
         resultContent = await this.executeUploadTask(task);
       }
 
+      recordDiagnostic('transfer', task.type, 'ok', {
+        elapsedMs: Date.now() - (task.startedTime ?? Date.now()),
+      });
       task.status = 'completed';
       task.completedTime = Date.now();
       task.progress = 100;
@@ -564,6 +569,17 @@ export class HistoryTransferQueue {
       }
       throw error;
     } finally {
+      if (task.status !== 'completed')
+        recordDiagnostic(
+          'transfer',
+          task.type,
+          task.status === 'cancelled'
+            ? 'cancelled'
+            : task.status === 'waitForRetry'
+              ? 'fallback'
+              : 'failed',
+          { count: task.failureCount }
+        );
       this.notifyStatusChanged(task);
       const key = this.getTaskKey(task.profileId, task.type);
       this.activeTasks.delete(key);

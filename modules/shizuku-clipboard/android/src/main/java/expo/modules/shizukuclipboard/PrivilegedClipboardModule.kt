@@ -16,6 +16,7 @@ import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
 import com.topjohnwu.superuser.ipc.RootService
 import expo.modules.kotlin.Promise
+import expo.modules.nativeutil.NativeLogger
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import java.io.File
@@ -61,6 +62,7 @@ class PrivilegedClipboardModule : Module() {
                 val done = AtomicBoolean(false)
                 val finish: (Bundle) -> Unit = { reply ->
                     if (done.compareAndSet(false, true)) {
+                        NativeLogger.diagnostic("provider", "read", reply.getString("status", "unavailable") ?: "unavailable", mode)
                         promise.resolve(mapOf("status" to reply.getString("status", "unavailable"),
                             "text" to reply.getString("text", ""),
                             "hasImage" to reply.getBoolean("hasImage"),
@@ -99,6 +101,7 @@ class PrivilegedClipboardModule : Module() {
                     return@finish
                 }
                 val status = reply.getString("status", "unavailable")
+                NativeLogger.diagnostic("provider", if (image) "image" else "file", status ?: "unavailable", mode)
                 val uri = reply.getString("contentUri")
                 if (status != "ok" || uri == null) {
                     PrivilegedClipboardProtocol.closeDescriptor(reply)
@@ -184,6 +187,7 @@ class PrivilegedClipboardModule : Module() {
         if (id != eventSession || eventMode == null) return
         if (eventReady != ready) {
             eventReady = ready
+            NativeLogger.diagnostic("listener", "subscribe", if (ready) "connected" else "unavailable", eventMode)
             android.util.Log.i("YClipboardProvider", "listener mode=$eventMode ready=$ready")
             sendEvent(if (ready) "onListenerAvailable" else "onListenerUnavailable", emptyMap<String, Any>())
         }
@@ -288,12 +292,13 @@ class PrivilegedClipboardModule : Module() {
             override fun onServiceConnected(name: ComponentName, binder: IBinder) {
                 if (connection !== this) return
                 service = IClipboardUserService.Stub.asInterface(binder)
+                NativeLogger.diagnostic("provider", "connect", "connected", "root")
                 val callback = pending
                 pending = null
                 if (callback != null) service?.let { read(it, callback, payload) }
             }
 
-            override fun onServiceDisconnected(name: ComponentName) { if (connection === this) close() }
+            override fun onServiceDisconnected(name: ComponentName) { if (connection === this) { NativeLogger.diagnostic("provider", "connect", "disconnected", "root"); close() } }
         }
         connection = conn
         try {

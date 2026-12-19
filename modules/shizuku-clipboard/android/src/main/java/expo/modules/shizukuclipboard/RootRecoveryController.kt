@@ -9,6 +9,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.util.Log
+import expo.modules.nativeutil.NativeLogger
 import com.topjohnwu.superuser.ipc.RootService
 import expo.modules.foregroundservice.ServiceRuntimeSession
 import expo.modules.foregroundservice.ShizukuRecovery
@@ -35,6 +36,7 @@ internal class RootRecoveryController {
         main.post {
             this.context = context.applicationContext
             if (!enabled && preserveStartupFailure && ServiceRuntimeSession.hasFailedStartup()) return@post
+            NativeLogger.diagnostic("recovery", if (enabled) "start" else "stop", if (enabled) "started" else "stopped", "root")
             if (enabled) {
                 if (!requested) {
                     retries = 0
@@ -78,6 +80,7 @@ internal class RootRecoveryController {
                     if (ServiceRuntimeSession.isReady()) service.ready(token)
                     else if (ServiceRuntimeSession.hasFailedStartup()) service.failed(token)
                     retries = 0
+                    NativeLogger.diagnostic("recovery", "recover", "connected", "root")
                     Log.i("YClipboardRecovery", "Root daemon registered")
                 } catch (_: Exception) { disconnected(this) }
             }
@@ -97,6 +100,7 @@ internal class RootRecoveryController {
         connection = null
         remote = null
         runCatching { RootService.unbind(current) }
+        NativeLogger.diagnostic("recovery", "recover", "unavailable", "root")
         Log.w("YClipboardRecovery", "Root daemon unavailable; foreground runtime remains active")
         if (requested && connectedOnce && retries++ < 3) {
             main.removeCallbacks(retry)

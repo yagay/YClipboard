@@ -1,3 +1,4 @@
+import { recordDiagnostic, traceDiagnostic } from '@/utils/DiagnosticEvents';
 import type { ClipboardContent } from '@/types/clipboard';
 import type { ProgressInfo } from '@/types/progress';
 import type { ProgressDetail } from '@/types/progress';
@@ -47,21 +48,28 @@ export async function setRemoteClipboard(
     setJustUploadedHash(profileHash);
   }
 
-  return _uploadOp.execute(content, onProgress, signal, async (sig, notify) => {
-    if (sig.aborted) throw new DOMException('Aborted', 'AbortError');
+  return _uploadOp.execute(content, onProgress, signal, async (sig, notify) =>
+    traceDiagnostic(
+      'sync',
+      'upload',
+      async () => {
+        if (sig.aborted) throw new DOMException('Aborted', 'AbortError');
 
-    const server = await configService.getActiveServer();
-    if (!server) throw new Error(i18n.t('common.serverNotConfigured'));
+        const server = await configService.getActiveServer();
+        if (!server) throw new Error(i18n.t('common.serverNotConfigured'));
 
-    await historyService.addLocalContent(content);
+        await historyService.addLocalContent(content);
 
-    await getClientService().setRemoteClipboard(content, notify, sig);
+        await getClientService().setRemoteClipboard(content, notify, sig);
 
-    // 上传完成后，更新 remoteContent
-    clipboardSyncState.setRemoteContent(content);
+        // 上传完成后，更新 remoteContent
+        clipboardSyncState.setRemoteContent(content);
 
-    return true;
-  });
+        return true;
+      },
+      { type: content.type }
+    )
+  );
 }
 
 /**
@@ -71,7 +79,10 @@ export async function setRemoteClipboard(
  */
 export async function uploadLocalClipboard(content?: ClipboardContent | null): Promise<boolean> {
   const actualContent = content ?? clipboardMonitor.getLastContent();
-  if (!actualContent) return false;
+  if (!actualContent) {
+    recordDiagnostic('sync', 'upload', 'skipped');
+    return false;
+  }
   const controller = new AbortController();
   clipboardSyncState.setUploadingClipboard(true);
   clipboardSyncState.setUploadProgress(null);
@@ -87,6 +98,7 @@ export async function uploadLocalClipboard(content?: ClipboardContent | null): P
 
 /** 取消当前正在进行的本地上传（如有） */
 export function cancelUploadLocalClipboard(): void {
+  recordDiagnostic('sync', 'upload', 'cancelled');
   _uploadOp.abort();
 }
 
@@ -104,7 +116,10 @@ export async function downloadRemoteClipboard(
   signal?: AbortSignal
 ): Promise<ClipboardContent | null> {
   const actualContent = content ?? clipboardSyncState.getState().remoteContent;
-  if (!actualContent) return null;
+  if (!actualContent) {
+    recordDiagnostic('sync', 'download', 'skipped');
+    return null;
+  }
 
   // 检查历史记录中是否已有该文件
   if (actualContent.profileHash) {
@@ -112,37 +127,46 @@ export async function downloadRemoteClipboard(
     if (cachedItem?.fileUri) {
       const cachedFile = new File(cachedItem.fileUri);
       if (cachedFile.exists) {
+        recordDiagnostic('sync', 'download', 'skipped', { type: actualContent.type });
         const result = { ...actualContent, fileUri: cachedItem.fileUri };
         return result;
       }
     }
   }
 
-  return _downloadOp.execute(actualContent, onProgress, signal ?? null, async (sig, notify) => {
-    clipboardSyncState.setDownloadingRemote(true);
-    clipboardSyncState.setDownloadProgress(null);
-    try {
-      const result = await getClientService().downloadData(
-        actualContent,
-        (info: ProgressDetail) => {
-          clipboardSyncState.setDownloadProgress(info);
-          notify(info);
-        },
-        sig
-      );
-      clipboardSyncState.setState({ remoteContent: result });
+  return _downloadOp.execute(actualContent, onProgress, signal ?? null, async (sig, notify) =>
+    traceDiagnostic(
+      'sync',
+      'download',
+      async () => {
+        clipboardSyncState.setDownloadingRemote(true);
+        clipboardSyncState.setDownloadProgress(null);
+        try {
+          const result = await getClientService().downloadData(
+            actualContent,
+            (info: ProgressDetail) => {
+              clipboardSyncState.setDownloadProgress(info);
+              notify(info);
+            },
+            sig
+          );
+          clipboardSyncState.setState({ remoteContent: result });
 
-      return result;
-    } finally {
-      clipboardSyncState.clearDownloadState();
-    }
-  });
+          return result;
+        } finally {
+          clipboardSyncState.clearDownloadState();
+        }
+      },
+      { type: actualContent.type }
+    )
+  );
 }
 
 /**
  * 取消正在进行的远程剪贴板文件下载。
  */
 export function cancelRemoteClipboardDownload(): void {
+  recordDiagnostic('sync', 'download', 'cancelled');
   _downloadOp.abort();
 }
 

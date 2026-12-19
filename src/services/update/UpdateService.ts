@@ -1,3 +1,4 @@
+import { recordDiagnostic, diagnosticErrorOutcome } from '@/utils/DiagnosticEvents';
 /**
  * 应用更新服务。
  * 统一管理检查、APK 下载与安装，并通过发布订阅向 UI 暴露进度状态。
@@ -114,6 +115,7 @@ export class UpdateService {
     const abortController = new AbortController();
     this.checkAbortController = abortController;
     this.setState({ isChecking: true });
+    recordDiagnostic('update', 'refresh', 'started');
 
     try {
       const config = await this.dependencies.getConfig();
@@ -133,7 +135,11 @@ export class UpdateService {
         releaseNotes: result.hasUpdate ? result.releaseNotes : undefined,
       });
       this.dependencies.cleanCache(APP_VERSION);
+      recordDiagnostic('update', 'refresh', 'ok', { ready: result.hasUpdate });
       return result;
+    } catch (error) {
+      recordDiagnostic('update', 'refresh', diagnosticErrorOutcome(error));
+      throw error;
     } finally {
       if (this.checkAbortController === abortController) {
         this.checkAbortController = null;
@@ -180,6 +186,7 @@ export class UpdateService {
     const abortController = new AbortController();
     this.downloadAbortController = abortController;
     this.setState({ isDownloading: true, downloadProgress: 0 });
+    recordDiagnostic('update', 'install', 'started');
 
     try {
       const cached = await this.dependencies.checkCache(version, asset);
@@ -201,6 +208,10 @@ export class UpdateService {
 
       await this.dependencies.install(fileUri);
       this.clearAvailableUpdate();
+      recordDiagnostic('update', 'install', 'ok');
+    } catch (error) {
+      recordDiagnostic('update', 'install', diagnosticErrorOutcome(error));
+      throw error;
     } finally {
       if (this.downloadAbortController === abortController) {
         this.downloadAbortController = null;

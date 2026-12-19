@@ -1,3 +1,4 @@
+import { recordDiagnostic } from '@/utils/DiagnosticEvents';
 import { requireOptionalNativeModule } from 'expo-modules-core';
 import { Platform } from 'react-native';
 
@@ -34,10 +35,12 @@ export async function readPrivilegedText(mode: PrivilegedMode): Promise<Privileg
   if (!bridge) return { status: 'unavailable' };
   try {
     const result = await bridge.readText(mode);
+    recordDiagnostic('provider', 'read', result.status, { provider: mode });
     if (result.status === 'ok' || result.status === 'blocked') return result;
   } catch {
     // Missing native provider or authorization is a normal unavailable state.
   }
+  recordDiagnostic('provider', 'read', 'unavailable', { provider: mode });
   retryAfter.set(mode, Date.now() + 15_000);
   return { status: 'unavailable' };
 }
@@ -90,6 +93,7 @@ export async function savePrivilegedImage(mode: PrivilegedMode) {
 
 export function setRootRecoveryEnabled(enabled: boolean, preserveStartupFailure = false): void {
   if (Platform.OS !== 'android') return;
+  recordDiagnostic('recovery', 'reconfigure', 'started', { provider: 'root', enabled });
   requireOptionalNativeModule<NativeBridge>('YClipboardPrivileged')?.setRootRecoveryEnabled?.(
     enabled,
     preserveStartupFailure

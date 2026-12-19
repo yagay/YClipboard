@@ -1,3 +1,4 @@
+import { recordDiagnostic } from '@/utils/DiagnosticEvents';
 import { Platform, ToastAndroid } from 'react-native';
 import { showNotification } from 'native-util';
 import { clearTimer, setTimer } from 'native-timer';
@@ -339,6 +340,7 @@ export class NetworkAutoSwitchService {
     let resultingConfig = config;
     if (targetChanged) {
       resultingConfig = await this.deps.switchServer(evaluation.targetServerId ?? null);
+      recordDiagnostic('network', 'route', 'changed');
       if (config.networkAutoSwitch.notificationMode !== 'none') {
         this.deps.notify(
           this.notificationMessage(evaluation, resultingConfig),
@@ -472,6 +474,7 @@ export class NetworkAutoSwitchService {
 
       if (config.networkAutoSwitch.enabled && targetChanged) {
         resultingConfig = await this.deps.switchServer(evaluation.targetServerId ?? null);
+        recordDiagnostic('network', 'route', 'changed');
         if (!this.running || generation !== this.generation) return 'superseded';
         if (config.networkAutoSwitch.notificationMode !== 'none') {
           this.deps.notify(
@@ -503,6 +506,7 @@ export class NetworkAutoSwitchService {
       if (!this.running || generation !== this.generation) return 'superseded';
       this.networkDirty = true;
       const message = error instanceof Error ? error.message : String(error);
+      recordDiagnostic('network', 'route', 'failed');
       console.error(`[NetworkAutoSwitch] trigger=${trigger} failed:`, error);
       this.updateState({ phase: 'error', error: message, lastEvaluatedAt: Date.now() });
       return 'completed';

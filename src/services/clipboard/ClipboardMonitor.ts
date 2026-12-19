@@ -1,3 +1,4 @@
+import { recordDiagnostic } from '@/utils/DiagnosticEvents';
 /**
  * Clipboard Monitor
  * 剪贴板监听器 - 监听剪贴板内容变化
@@ -84,6 +85,7 @@ export class ClipboardMonitor {
     this.isMonitoring = true;
     await this.startMonitoring();
 
+    recordDiagnostic('clipboard', 'start', 'ok');
     console.log('[ClipboardMonitor] Started monitoring');
   }
 
@@ -116,6 +118,7 @@ export class ClipboardMonitor {
     // 停止轮询
     await this.stopMonitoring();
 
+    recordDiagnostic('clipboard', 'stop', 'ok');
     console.log('[ClipboardMonitor] Stopped monitoring');
   }
 
@@ -162,6 +165,7 @@ export class ClipboardMonitor {
    */
   private startPolling(): void {
     this.stopPolling(); // 先停止现有轮询
+    recordDiagnostic('listener', 'poll', 'started');
     console.log('[ClipboardMonitor] Using polling mode');
 
     this.pollingTimerTag = setTimer(
@@ -214,18 +218,23 @@ export class ClipboardMonitor {
       const cleanup = await subscribe(
         () => {
           if (!isCurrent()) return;
+          recordDiagnostic('listener', 'signal', 'changed', { provider });
           console.log('[ClipboardMonitor] Native primary-clip event:', provider);
           if (this.isChecking) this.recheckAfterReconnect = true;
           // 系统回调只表示“可能变更”；读取并使用既有哈希逻辑去重。
           void this.checkClipboard();
         },
         () => {
-          if (isCurrent()) this.fallbackToPollingAfterNativeListenerLoss();
+          if (isCurrent()) {
+            recordDiagnostic('listener', 'subscribe', 'unavailable', { provider });
+            this.fallbackToPollingAfterNativeListenerLoss();
+          }
         },
         () => {
           if (!isCurrent()) return;
           this.nativeClipboardListenerReady = true;
           this.stopPolling();
+          recordDiagnostic('listener', 'subscribe', 'connected', { provider });
           console.log('[ClipboardMonitor] Native primary-clip event listener restored:', provider);
           // 重新注册不会补发断线期间的事件；已有读取在途时，结束后补读。
           this.recheckAfterReconnect = true;
@@ -243,6 +252,7 @@ export class ClipboardMonitor {
       this.nativeClipboardListenerCleanup = cleanup;
       return this.nativeClipboardListenerReady;
     } catch (e) {
+      recordDiagnostic('listener', 'subscribe', 'failed');
       console.warn('[ClipboardMonitor] Failed to start native event listener:', e);
       return false;
     }
@@ -268,6 +278,7 @@ export class ClipboardMonitor {
     // 保留订阅和原生连接需求；只有停止监控或关闭获取开关才注销。
     this.nativeClipboardListenerReady = false;
     if (this.isMonitoring && !this.pollingTimerTag) {
+      recordDiagnostic('listener', 'poll', 'fallback');
       console.warn('[ClipboardMonitor] Native listener unavailable; falling back to polling');
       this.startPolling();
     }
@@ -319,10 +330,12 @@ export class ClipboardMonitor {
       // 检查内容是否发生变化
       if (this.hasContentChanged(content)) {
         logStartupPoint('local.firstContent', { type: content.type, hasData: content.hasData });
+        recordDiagnostic('clipboard', 'detect', 'changed', { type: content.type });
         this.lastContent = content;
         this.notifyCallbacks(content);
       }
     } catch (error) {
+      recordDiagnostic('clipboard', 'read', 'failed');
       console.error('[ClipboardMonitor] Failed to check clipboard:', error);
     } finally {
       this.isChecking = false;

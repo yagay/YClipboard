@@ -15,8 +15,10 @@ class ShizukuRecoveryReceiver : BroadcastReceiver() {
         if (IndependentBackgroundPolicy.isAllowed(context)) {
             try {
                 val accepted = SyncForegroundService.requestIndependentStart(context)
+                NativeLogger.diagnostic("recovery", "recover", if (accepted) "started" else "skipped")
                 NativeLogger.i("ShizukuRecovery", "Independent recovery requested=$accepted")
             } catch (error: Exception) {
+                NativeLogger.diagnostic("recovery", "recover", "failed")
                 NativeLogger.e("ShizukuRecovery", "Cannot start independent foreground sync", error)
                 ShizukuRecovery.notifyRuntimeFailed()
             }

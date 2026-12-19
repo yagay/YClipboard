@@ -1,3 +1,4 @@
+import { recordDiagnostic, diagnosticErrorOutcome } from '@/utils/DiagnosticEvents';
 /**
  * Clipboard Manager
  * 剪贴板管理器 - 处理剪贴板读写操作
@@ -414,6 +415,7 @@ export class LocalClipboard {
    */
   async setClipboardContent(content: ClipboardContent, isFromRemote = false): Promise<void> {
     await this.copyLifecycleCallbacks?.onBeforeCopy();
+    recordDiagnostic('clipboard', 'write', 'started', { type: content.type, provider: 'native' });
     try {
       switch (content.type) {
         case 'Text':
@@ -455,6 +457,13 @@ export class LocalClipboard {
       if (isFromRemote) {
         this.remoteCopiedCallback?.(content);
       }
+      recordDiagnostic('clipboard', 'write', 'ok', { type: content.type, provider: 'native' });
+    } catch (error) {
+      recordDiagnostic('clipboard', 'write', diagnosticErrorOutcome(error), {
+        type: content.type,
+        provider: 'native',
+      });
+      throw error;
     } finally {
       await this.copyLifecycleCallbacks?.onAfterCopy();
     }

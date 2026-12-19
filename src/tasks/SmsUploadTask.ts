@@ -1,3 +1,4 @@
+import { recordDiagnostic } from '@/utils/DiagnosticEvents';
 /**
  * SMS Upload Headless Task
  * 无头 JS 任务 — 在后台（无 UI）提取短信验证码并上传到服务器。
@@ -86,5 +87,12 @@ export default async function SmsUploadTask(taskData?: SmsCodeUploadRequest): Pr
     console.error('[SmsUploadTask] stage=logging logger initialization failed', error);
   }
   await prepareAppFoundation();
-  await smsCodeUploader.upload(taskData);
+  recordDiagnostic('sms', 'upload', 'started');
+  const result = await smsCodeUploader.upload(taskData);
+  recordDiagnostic(
+    'sms',
+    'upload',
+    result.status === 'uploaded' ? 'ok' : result.status === 'skipped' ? 'skipped' : 'failed',
+    result.status === 'uploaded' ? { count: result.attempts } : {}
+  );
 }
