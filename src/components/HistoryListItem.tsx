@@ -29,6 +29,7 @@ interface HistoryListItemProps {
   onLongPress: (item: HistoryItem) => void;
   onPress?: (item: HistoryItem) => void;
   onToggleStar?: (item: HistoryItem) => void;
+  onEditFavorite?: (item: HistoryItem) => void;
   onDownload?: (item: HistoryItem) => void;
   onUpload?: (item: HistoryItem) => void;
   onWordPick?: (text: string) => void;
@@ -57,6 +58,7 @@ export const HistoryListItem = forwardRef<object, HistoryListItemProps>(
       onLongPress,
       onPress,
       onToggleStar,
+      onEditFavorite,
       onDownload,
       onUpload,
       onWordPick,
@@ -425,6 +427,12 @@ export const HistoryListItem = forwardRef<object, HistoryListItemProps>(
                 )}
               </View>
               <View style={styles.actionsRow}>
+                {item.starred && item.type === 'Text' && onEditFavorite && (
+                  <TouchableOpacity style={styles.actionButton} onPress={() => onEditFavorite(item)}
+                    accessibilityLabel="编辑收藏">
+                    <Text style={{ color: theme.colors.primary, fontSize: 13 }}>编辑</Text>
+                  </TouchableOpacity>
+                )}
                 {/* 收藏按钮 */}
                 {onToggleStar && (
                   <TouchableOpacity
