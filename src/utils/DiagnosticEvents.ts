@@ -44,6 +44,7 @@ const actions = [
   'recover',
   'permission',
   'refresh',
+  'restart',
   'initialize',
   'delete',
   'clear',
