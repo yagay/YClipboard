@@ -514,7 +514,7 @@ internal class GboardNativeList(
             if (text.isBlank() || text.length > GboardMerge.MAX_TEXT) continue
             hashes.add(GboardMerge.hash(text))
             val marked = target.sensitive?.invoke(item) as? Boolean
-            if ((target.itemType.invoke(item) as? Int) in 0..1 && (!p.protectSensitive || marked == false) &&
+            if (((target.itemType.invoke(item) as? Int)?.let { it == 0 || it == 1 } == true) && (!p.protectSensitive || marked == false) &&
                 (p.allowImport || p.autoImport) && safe(text, p.protectSensitive) && observed.size < GboardMerge.MAX_ROWS)
                 observed.add(text to (target.itemType.invoke(item) == 1))
         }
