@@ -6,6 +6,7 @@ import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.ContentResolver
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -89,7 +90,7 @@ internal class GboardHooks(private val module: XposedModule) {
             observedAt = SystemClock.elapsedRealtime()
         }
     }, { count ->
-        mergeMatched.set(true)
+        if (count > 0) mergeMatched.set(true)
         merged.set(count)
         log("native list returned virtual entries count=$count")
     }, { schemaRejected.incrementAndGet(); log("native list validation rejected") }, ::log)
@@ -239,17 +240,19 @@ internal class GboardHooks(private val module: XposedModule) {
                 if (current.extendHistory) {
                     if (bundle != null) updated[2] = Bundle(bundle).apply {
                         putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, match.args)
-                        remove(ContentResolver.QUERY_ARG_SORT_COLUMNS)
-                        remove(ContentResolver.QUERY_ARG_SORT_DIRECTION)
-                        remove(ContentResolver.QUERY_ARG_LIMIT)
-                        remove(ContentResolver.QUERY_ARG_SQL_LIMIT)
-                        putString(ContentResolver.QUERY_ARG_SQL_SORT_ORDER, match.order)
+                        if (match.recentOnly) {
+                            remove(ContentResolver.QUERY_ARG_SORT_COLUMNS)
+                            remove(ContentResolver.QUERY_ARG_SORT_DIRECTION)
+                            remove(ContentResolver.QUERY_ARG_LIMIT)
+                            remove(ContentResolver.QUERY_ARG_SQL_LIMIT)
+                            putString(ContentResolver.QUERY_ARG_SQL_SORT_ORDER, match.order)
+                        }
                     } else { updated[3] = match.args; updated[4] = match.order }
                 }
                 inside.set(true)
                 try {
                     val result = if (current.extendHistory) chain.proceed(updated) else chain.proceed()
-                    if (result is Cursor && !nativeList.inLoader() && (current.mergeHistory || current.autoImport))
+                    if (result is Cursor && match.recentOnly && !nativeList.inLoader() && (current.mergeHistory || current.autoImport))
                         mergeCursor(result, uri!!, current)
                     else result
                 } finally { inside.remove() }
@@ -259,6 +262,28 @@ internal class GboardHooks(private val module: XposedModule) {
     }
 
     private fun installMutationHooks(type: Class<*>, provider: Boolean) {
+        // 原生固定操作可能以 insert/bulkInsert 实现；在 Provider 末端再防护一次。
+        // 动态模型集合入口会保留真实条目，避免正常 applyBatch 被虚拟项影响。
+        for (method in type.declaredMethods.filter {
+            it.name in setOf("insert", "bulkInsert") && it.parameterTypes.firstOrNull() == Uri::class.java &&
+                (it.parameterTypes.getOrNull(1) == ContentValues::class.java ||
+                    it.parameterTypes.getOrNull(1) == Array<ContentValues>::class.java)
+        }) runCatching {
+            module.hook(method).intercept { chain ->
+                val uri = chain.args.getOrNull(0) as? Uri
+                if (!owns(uri) || (provider && Binder.getCallingUid() != Process.myUid()))
+                    return@intercept chain.proceed()
+                val arg = chain.args.getOrNull(1)
+                if (arg is ContentValues && reservedValues(arg)) return@intercept null
+                @Suppress("UNCHECKED_CAST")
+                val values = arg as? Array<ContentValues> ?: return@intercept chain.proceed()
+                val safe = values.filterNot(::reservedValues)
+                if (safe.size == values.size) chain.proceed()
+                else if (safe.isEmpty()) 0
+                else chain.proceed(chain.args.toTypedArray().apply { this[1] = safe.toTypedArray() })
+            }
+            registeredCount++
+        }
         for (method in type.declaredMethods.filter {
             it.name in setOf("delete", "update") && it.returnType == Int::class.javaPrimitiveType &&
                 it.parameterTypes.firstOrNull() == Uri::class.java
@@ -278,7 +303,8 @@ internal class GboardHooks(private val module: XposedModule) {
                     ((selection?.contains("_id", true) == true || selection?.contains("group_id", true) == true) &&
                         (values.orEmpty().any { it.toLongOrNull()?.let { n -> n <= GboardMerge.VIRTUAL_ID_BASE } == true } ||
                             Regex("-[0-9]+").findAll(selection.orEmpty()).any { it.value.toLongOrNull()?.let { n -> n <= GboardMerge.VIRTUAL_ID_BASE } == true }))
-                if (virtual) return@intercept 0
+                if (virtual || (method.name == "update" &&
+                        (args.getOrNull(1) as? ContentValues)?.let(::reservedValues) == true)) return@intercept 0
                 if (method.name != "delete") return@intercept chain.proceed()
                 val rewrite = GboardHistoryRules.cleanup(selection, values, policy, System.currentTimeMillis())
                     ?: return@intercept chain.proceed()
@@ -291,6 +317,18 @@ internal class GboardHooks(private val module: XposedModule) {
             }
             registeredCount++
         }
+    }
+
+    private fun reservedValues(values: ContentValues): Boolean =
+        listOf("_id", "group_id").any { key ->
+            runCatching { values.getAsLong(key)?.let(GboardMerge::isVirtualId) == true }.getOrDefault(false)
+        }
+
+    // 如果开启敏感保护，未知或缺失原生标志不能被当作非敏感。
+    private fun cursorTextAllowed(cursor: Cursor, protect: Boolean): Boolean {
+        if (!protect) return true
+        val index = cursor.getColumnIndex("sensitive")
+        return index >= 0 && !cursor.isNull(index) && cursor.getInt(index) == 0
     }
 
     private fun safeText(text: String, protect: Boolean): Boolean =
@@ -308,20 +346,22 @@ internal class GboardHooks(private val module: XposedModule) {
             val nativeHashes = HashSet<String>()
             // Read only text rows, keep native rows and metadata unchanged.
             val typeIndex = original.getColumnIndex("item_type")
-            if (typeIndex < 0) { schemaRejected.incrementAndGet(); return original }
+            val idIndex = original.getColumnIndex("_id")
+            if (typeIndex < 0 || idIndex < 0) { schemaRejected.incrementAndGet(); return original }
             original.moveToPosition(-1)
             while (original.moveToNext()) {
-                if (original.getType(textIndex) == Cursor.FIELD_TYPE_STRING && original.getLong(typeIndex) == 0L) {
+                if (original.getType(textIndex) == Cursor.FIELD_TYPE_STRING && original.getLong(typeIndex) == 0L &&
+                    !GboardMerge.isVirtualId(original.getLong(idIndex))) {
                     val text = original.getString(textIndex) ?: continue
                     nativeHashes.add(GboardMerge.hash(text))
-                    if (safeText(text, current.protectSensitive)) nativeTexts.add(text)
+                    if (cursorTextAllowed(original, current.protectSensitive) && safeText(text, current.protectSensitive)) nativeTexts.add(text)
                 }
             }
             if (current.autoImport && policy.autoImport) {
                 observedTexts = GboardMerge.unique(nativeTexts, emptySet(), current.protectSensitive)
                 observedAt = SystemClock.elapsedRealtime()
             }
-            if (nativeList.inLoader() || !current.mergeHistory || !policy.mergeHistory ||
+            if (nativeList.inLoader() || nativeList.handlesPanel() || !current.mergeHistory || !policy.mergeHistory ||
                 SystemClock.elapsedRealtime() - exportedAt > GboardMerge.TTL_MS || exported.isEmpty()) return original
             // Read native pinned texts for dedup; failure means no virtual injection.
             val resolver = application?.contentResolver ?: return original
@@ -422,7 +462,7 @@ internal class GboardHooks(private val module: XposedModule) {
                         reply.send(0, Bundle().apply {
                             putString("status", "ok")
                             putBoolean("enabled", policy.enabled)
-                            putInt("registered", registeredCount + (if (nativeList.registered.get()) 2 else 0))
+                            putInt("registered", registeredCount + nativeList.hookCount.get())
                             putBoolean("queryMatched", queryMatched.get())
                             putBoolean("cleanupMatched", cleanupMatched.get())
                             putBoolean("sensitiveMatched", sensitiveMatched.get())
@@ -436,6 +476,10 @@ internal class GboardHooks(private val module: XposedModule) {
                             putInt("nativeLoads", nativeList.calls.get())
                             putInt("nativeConverted", nativeList.converted.get())
                             putInt("nativeInjected", nativeList.injected.get())
+                            putInt("nativePanelCalls", nativeList.panelCalls.get())
+                            putInt("nativeTrimCalls", nativeList.trimCalls.get())
+                            putInt("nativeRetentionCalls", nativeList.retentionCalls.get())
+                            putInt("nativeGuardedWrites", nativeList.guardedWrites.get())
                             putInt("accepted", if (SystemClock.elapsedRealtime() - exportedAt <= GboardMerge.TTL_MS) exported.size else 0)
                         })
                     }
@@ -529,7 +573,9 @@ internal class GboardHooks(private val module: XposedModule) {
         // Only the verified collection URI and recognizable schema. No URI/file/image export.
         val selection = "(item_type & 1) = 0 AND (item_type & 2) = 0 AND timestamp >= ?"
         val result = LinkedHashSet<String>()
-        context.contentResolver.query(uri, arrayOf("text", "timestamp", "item_type"), selection,
+        val columns = if (policy.protectSensitive) arrayOf("_id", "text", "timestamp", "item_type", "sensitive")
+            else arrayOf("_id", "text", "timestamp", "item_type")
+        context.contentResolver.query(uri, columns, selection,
             arrayOf(policy.cutoff(System.currentTimeMillis()).toString()), "timestamp DESC LIMIT ${GboardIpc.MAX_ROWS}", cancel)
             ?.use { cursor ->
                 val index = cursor.getColumnIndex("text")
@@ -537,7 +583,9 @@ internal class GboardHooks(private val module: XposedModule) {
                 var scanned = 0
                 while (scanned++ < GboardIpc.MAX_ROWS && cursor.moveToNext()) {
                     cancel.throwIfCanceled()
-                    if (cursor.getType(index) != Cursor.FIELD_TYPE_STRING) continue
+                    if (cursor.getType(index) != Cursor.FIELD_TYPE_STRING || !cursorTextAllowed(cursor, policy.protectSensitive)) continue
+                    val id = cursor.getColumnIndex("_id")
+                    if (id < 0 || GboardMerge.isVirtualId(cursor.getLong(id))) continue
                     val text = cursor.getString(index)
                     if (text != null && safeText(text, policy.protectSensitive)) result.add(text)
                 }
@@ -570,3 +618,4 @@ internal class GboardHooks(private val module: XposedModule) {
         return true
     }
 }
+

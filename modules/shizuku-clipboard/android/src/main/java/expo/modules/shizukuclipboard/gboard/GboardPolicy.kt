@@ -66,17 +66,31 @@ internal object GboardHistoryRules {
         return slot.takeIf { it in args.indices && args[it].toLongOrNull()?.let { n -> n >= 0 } == true }
     }
 
-    data class Query(val args: Array<String>, val order: String)
+    data class Query(val args: Array<String>, val order: String, val recentOnly: Boolean = true)
+
+    // Gboard 18.8.4 的两种已验证 SQL 形态。只允许完整形态 + 绑定参数，
+    // 不把任意 OR/表达式当作可修改的剪贴板查询。
+    private fun normalized(value: String): String = value.lowercase(java.util.Locale.ROOT).replace(Regex("""\s+"""), "")
+    private const val LEGACY_RECENT = "((item_type|?)-(item_type&?))&?=0andtimestamp>=?"
+    private const val COMBINED = "((item_type&1)=0and(item_type&2)=0andtimestamp>=?or(item_type&1)!=0or(item_type&1)=0and(item_type&2)!=0)"
 
     fun query(selection: String?, args: Array<String>?, order: String?, policy: GboardPolicy, now: Long): Query? {
         if (!policy.enabled || !policy.extendHistory || selection == null || args == null ||
-            order == null || !isRecent(selection) || !exactFilter(selection, queryTime) || !orderPattern.matches(order)) return null
-        val match = queryTime.find(selection) ?: return null
-        val slot = timeSlot(selection, match, args) ?: return null
+            order == null || !orderPattern.matches(order)) return null
+        val shape = normalized(selection)
+        val combined = shape == COMBINED
+        val slot = when {
+            combined && args.size == 1 -> 0
+            shape == LEGACY_RECENT && args.size == 4 && args.take(3) == listOf("0", "0", "3") -> 3
+            isRecent(selection) && exactFilter(selection, queryTime) ->
+                timeSlot(selection, queryTime.find(selection) ?: return null, args) ?: return null
+            else -> return null
+        }
+        val original = args[slot].toLongOrNull()?.takeIf { it >= 0 } ?: return null
         val updated = args.copyOf()
-        updated[slot] = policy.cutoff(now).toString()
-        // The limit applies to native provider rows. Internal Gboard UI limits may still apply.
-        return Query(updated, "timestamp DESC LIMIT ${policy.limit}")
+        updated[slot] = minOf(original, policy.cutoff(now)).toString()
+        // 混合分区查询绝不能加 LIMIT，否则可能丢掉原生固定与推荐内容。
+        return Query(updated, if (combined) order else "timestamp DESC LIMIT ${policy.limit}", !combined)
     }
 
     fun cleanup(selection: String?, args: Array<String>?, policy: GboardPolicy, now: Long): Array<String>? {
@@ -92,3 +106,4 @@ internal object GboardHistoryRules {
     fun isGboardProcess(name: String): Boolean = name == GboardPolicy.PACKAGE ||
         name.startsWith(GboardPolicy.PACKAGE + ":")
 }
+

@@ -276,6 +276,10 @@ export const GboardSettings = ({ showMessage }: SettingsModuleProps) => {
                   loads: diagnostics.nativeLoads ?? 0,
                   converted: diagnostics.nativeConverted ?? 0,
                   injected: diagnostics.nativeInjected ?? 0,
+                  panel: diagnostics.nativePanelCalls ?? 0,
+                  trim: diagnostics.nativeTrimCalls ?? 0,
+                  retention: diagnostics.nativeRetentionCalls ?? 0,
+                  guarded: diagnostics.nativeGuardedWrites ?? 0,
                   accepted: diagnostics.accepted ?? 0,
                   queries: diagnostics.providerQueries ?? 0,
                 })
@@ -419,3 +423,4 @@ export const GboardSettings = ({ showMessage }: SettingsModuleProps) => {
     </>
   );
 };
+

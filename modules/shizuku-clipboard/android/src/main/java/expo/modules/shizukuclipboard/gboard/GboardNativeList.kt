@@ -5,6 +5,7 @@ import android.content.Context
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.os.Build
+import android.os.Looper
 import android.os.Process
 import io.github.libxposed.api.XposedModule
 import org.luckypray.dexkit.DexKitBridge
@@ -12,15 +13,15 @@ import java.io.File
 import java.lang.reflect.Field
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
-import java.util.IdentityHashMap
+import java.util.concurrent.Callable
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.ZipFile
 
 /**
- * 原生列表适配：参考 KeyFlux 的 retention marker / 列表结构，以及
- * GboardTweaks 的版本结构校验。只处理 Gboard 原生加载器返回的列表，
- * 不替换界面、不修改数据库，也不读取其他应用的剪贴板。
+ * 优先使用面板最终数据回调，兼容 Callable 和统一加载器。
+ * 参考 KeyFlux 的语义 DexKit 特征和 Adapter trim，以及 GboardTweaks
+ * 的原生条目构造；不依赖混淆类名、不直接修改私有库。
  */
 internal class GboardNativeList(
     private val module: XposedModule,
@@ -38,57 +39,64 @@ internal class GboardNativeList(
     val calls = AtomicInteger()
     val converted = AtomicInteger()
     val injected = AtomicInteger()
-    private val session = ThreadLocal<Session>()
+    val panelCalls = AtomicInteger()
+    val trimCalls = AtomicInteger()
+    val retentionCalls = AtomicInteger()
+    val guardedWrites = AtomicInteger()
+    val hookCount = AtomicInteger()
+    private val session = ThreadLocal<Boolean>()
     @Volatile private var stopped = false
-
-    // 每次加载独立收集真实 Cursor 的列和条目，不在日志中输出内容。
-    private class Session {
-        val hashes = HashSet<String>()
-        val models = IdentityHashMap<Any, Boolean>()
-        val recent = ArrayList<String>()
-        var schema: Array<String>? = null
-        var verifiedNulls = emptySet<String>()
-        var sample: Pair<Any, Long>? = null
-        var overflow = false
-    }
+    @Volatile private var writeGuardReady = false
 
     private data class Target(
-        val loader: Method, val converter: Method, val factory: Method,
-        val recentHeader: Any, val headers: List<Any>, val typeMethod: Method
+        val loader: Method, val converter: Method, val query: Method, val factory: Method?,
+        val retention: Method?, val recentHeader: Any, val pinnedHeader: Any, val promoHeader: Any,
+        val id: Field, val text: Method, val itemType: Method, val sensitive: Method?,
+        val model: Class<*>, val pin: Method?, val mutationMethods: List<Method>, val timestamp: Field?
+    ) {
+        val headers get() = listOf(recentHeader, pinnedHeader, promoHeader)
+    }
+
+    private data class Scan(
+        val converters: MutableSet<Method> = linkedSetOf(),
+        val retention: MutableSet<Method> = linkedSetOf(),
+        val callbacks: MutableSet<Class<*>> = linkedSetOf(),
+        val callables: MutableSet<Method> = linkedSetOf(),
+        val adapters: MutableSet<Class<*>> = linkedSetOf(),
+        val trims: MutableSet<Method> = linkedSetOf()
     )
 
-    fun inLoader(): Boolean = session.get() != null
+    private data class Panel(val method: Method, val source: Field, val listener: Field)
+    private data class Trim(val method: Method, val list: Field, val recount: Method, val notify: Method)
 
-    @Synchronized
-    fun stop(): Boolean {
+    fun inLoader(): Boolean = session.get() == true
+    fun handlesPanel(): Boolean = registered.get() && (panelCalls.get() > 0 || calls.get() > 0)
+    @Synchronized fun stop(): Boolean {
         if (loading.get()) return false
         stopped = true
         return true
     }
 
-    @Synchronized
-    fun start(app: Application) {
+    @Synchronized fun start(app: Application) {
         if (stopped || registered.get() || !loading.compareAndSet(false, true)) return
         Thread({
             try {
-                val target = discover(app)
-                if (target == null) { log("native list discovery unavailable"); return@Thread }
+                val scan = discover(app)
+                val target = scan.converters.mapNotNull { runCatching { resolve(app, it, scan.retention) }.getOrNull() }
+                    .singleOrNull()
+                if (target == null) { log("native model discovery or probe unavailable; provider fallback"); return@Thread }
                 discovered.set(true)
                 synchronized(this) {
-                    if (!stopped) install(target)
+                    if (!stopped) install(app, target, scan)
                 }
             } catch (_: Throwable) {
-                log("native list installation unavailable")
-            } finally {
-                loading.set(false)
-            }
+                log("native discovery or registration unavailable")
+            } finally { loading.set(false) }
         }, "YClipboard-GboardDiscovery").start()
     }
 
     private fun loadDexKit(app: Application): Boolean {
         if (runCatching { System.loadLibrary("dexkit") }.isSuccess) return true
-        // API 102 热重载时 native library 可能已由上一代 ClassLoader 加载。
-        // 从模块自己的 APK 提取对应 ABI，不从网络下载代码。
         val abi = (if (Process.is64Bit()) Build.SUPPORTED_64_BIT_ABIS else Build.SUPPORTED_32_BIT_ABIS)
             .firstOrNull() ?: return false
         var output: File? = null
@@ -106,207 +114,417 @@ internal class GboardNativeList(
         finally { output?.delete() }
     }
 
-    private fun discover(app: Application): Target? {
+    private fun discover(app: Application): Scan {
+        val scan = Scan()
+        if (!loadDexKit(app)) return scan
         val loader = app.classLoader
-        // 优先用稳定的功能字符串，而不是把混淆类名当作唯一入口。
-        if (loadDexKit(app)) {
-            val hits = runCatching {
-                val paths = listOf(app.applicationInfo.sourceDir) + app.applicationInfo.splitSourceDirs.orEmpty()
-                paths.filter { path ->
-                    runCatching { ZipFile(path).use { it.getEntry("classes.dex") != null } }.getOrDefault(false)
-                }.flatMap { path ->
-                    runCatching {
-                        DexKitBridge.create(path).use { bridge ->
-                            bridge.findMethod {
-                                matcher {
-                                    usingStrings("getUnpinnedItemTimeLimitInMilliSeconds")
-                                    returnType("long")
-                                }
-                            }.mapNotNull { hit ->
-                                runCatching { hit.toDexMethod().getMethodInstance(loader).declaringClass }.getOrNull()
-                            }
-                        }
-                    }.getOrDefault(emptyList())
-                }.distinct().mapNotNull { runCatching { resolve(it) }.getOrNull() }
-            }.getOrDefault(emptyList())
-            if (hits.size == 1) {
-                log("native list discovered by dex marker")
-                return hits.single()
-            }
+        val paths = listOf(app.applicationInfo.sourceDir) + app.applicationInfo.splitSourceDirs.orEmpty()
+        paths.distinct().filter { path ->
+            runCatching { ZipFile(path).use { it.getEntry("classes.dex") != null } }.getOrDefault(false)
+        }.forEach { path ->
+            runCatching {
+                DexKitBridge.create(path).use { bridge ->
+                    // 数据转换器的字段常量比 retention 的日志文字更稳定。
+                    bridge.findMethod { matcher { usingStrings("_id", "text", "item_type", "timestamp") } }
+                        .forEach { hit -> runCatching { hit.toDexMethod().getMethodInstance(loader) }.getOrNull()
+                            ?.takeIf { it.parameterTypes.contentEquals(arrayOf(Context::class.java, Cursor::class.java)) &&
+                                Modifier.isStatic(it.modifiers) }?.let { scan.converters.add(it) } }
+                    bridge.findMethod { matcher {
+                        usingStrings("getUnpinnedItemTimeLimitInMilliSeconds")
+                        returnType("long")
+                    } }.forEach { hit -> runCatching { hit.toDexMethod().getMethodInstance(loader) }.getOrNull()
+                        ?.let { scan.retention.add(it) } }
+                    bridge.findMethod { matcher { usingStrings("Failed to load data from data source.") } }
+                        .forEach { hit -> runCatching { hit.toDexMethod().getMethodInstance(loader).declaringClass }
+                            .getOrNull()?.let { scan.callbacks.add(it) } }
+                    bridge.findMethod { matcher { usingStrings("ClipItemDataSource\$1") } }
+                        .forEach { hit -> runCatching { hit.toDexMethod().getMethodInstance(loader).declaringClass }
+                            .getOrNull()?.let { scan.callbacks.add(it) } }
+                    bridge.findMethod { matcher {
+                        usingStrings("timestamp DESC limit %d")
+                        returnType("java.lang.Object")
+                        paramCount(0)
+                    } }.forEach { hit -> runCatching { hit.toDexMethod().getMethodInstance(loader) }.getOrNull()
+                        ?.takeIf { Callable::class.java.isAssignableFrom(it.declaringClass) }?.let { scan.callables.add(it) } }
+                    // Adapter 的结构特征来自开源分析，不依赖 class name 或固定方法名。
+                    bridge.findMethod { matcher {
+                        returnType("void")
+                        paramCount(0)
+                        addInvoke { declaredClass("java.util.HashSet"); name("<init>") }
+                        addInvoke { declaredClass("java.util.List"); name("remove"); paramTypes("int") }
+                    } }.forEach { hit -> runCatching { hit.toDexMethod().getMethodInstance(loader) }.getOrNull()
+                        ?.let { scan.trims.add(it); scan.adapters.add(it.declaringClass) } }
+                }
+            }.onFailure { log("dex scan incomplete for one APK split") }
         }
-        // 已公开分析过的两种布局，仅在完整结构吻合时使用。
-        val targets = listOf("fof", "fsi").mapNotNull { name ->
-            runCatching { resolve(loader.loadClass(name)) }.getOrNull()
+        // 第二条动态定位途径：retention 语义标记所在类的结构。
+        scan.retention.map { it.declaringClass }.distinct().forEach { owner ->
+            owner.declaredMethods.filter {
+                Modifier.isStatic(it.modifiers) && it.parameterTypes.contentEquals(arrayOf(Context::class.java, Cursor::class.java))
+            }.forEach { scan.converters.add(it) }
         }
-        if (targets.size == 1) {
-            log("native list discovered by structural fallback")
-            return targets.single()
-        }
-        return null
+        return scan
     }
 
-    private fun resolve(owner: Class<*>): Target? {
+    private fun resolve(context: Context, converter: Method, retention: Set<Method>): Target? {
+        val owner = converter.declaringClass
         val methods = owner.declaredMethods.filter { Modifier.isStatic(it.modifiers) }
         val load = methods.singleOrNull {
             it.parameterTypes.contentEquals(arrayOf(Context::class.java, Boolean::class.javaPrimitiveType)) &&
                 List::class.java.isAssignableFrom(it.returnType)
         } ?: return null
-        // 额外要求原生查询方法与转换器同属剪贴板工具类，排除误匹配。
-        if (methods.none {
-                it.parameterTypes.contentEquals(arrayOf(Context::class.java, String::class.java,
-                    Array<String>::class.java, String::class.java)) &&
-                    List::class.java.isAssignableFrom(it.returnType)
-            }) return null
-        val converter = methods.singleOrNull {
-            it.parameterTypes.contentEquals(arrayOf(Context::class.java, Cursor::class.java)) &&
-                !it.returnType.isPrimitive && it.returnType != Any::class.java
+        val query = methods.singleOrNull {
+            it.parameterTypes.contentEquals(arrayOf(Context::class.java, String::class.java,
+                Array<String>::class.java, String::class.java)) && List::class.java.isAssignableFrom(it.returnType)
         } ?: return null
         val factory = load.returnType.declaredMethods.singleOrNull {
-            Modifier.isStatic(it.modifiers) &&
-                it.parameterTypes.contentEquals(arrayOf(Collection::class.java)) &&
+            Modifier.isStatic(it.modifiers) && it.parameterTypes.contentEquals(arrayOf(Collection::class.java)) &&
                 load.returnType.isAssignableFrom(it.returnType)
-        } ?: return null
+        }
         val model = converter.returnType
-        val headers = model.declaredFields.filter {
-            Modifier.isStatic(it.modifiers) && it.type == model
-        }.mapNotNull { it.isAccessible = true; it.get(null) }
-        val mappings = model.declaredMethods.filter {
-            !Modifier.isStatic(it.modifiers) && it.parameterCount == 0 &&
-                it.returnType == Int::class.javaPrimitiveType
-        }.mapNotNull { method ->
-            method.isAccessible = true
-            val map = headers.mapNotNull { header ->
-                val type = runCatching { method.invoke(header) as? Int }.getOrNull()
-                if (type != null && type in 1..3) type to header else null
-            }
-            if (map.size == 3 && map.map { it.first }.toSet() == setOf(1, 2, 3))
-                method to map.toMap() else null
+        if (model.isPrimitive || model == Any::class.java) return null
+        val headerObjects = model.declaredFields.filter { Modifier.isStatic(it.modifiers) && it.type == model }
+            .mapNotNull { it.isAccessible = true; it.get(null) }
+        if (headerObjects.size < 3) return null
+        val getters = model.declaredMethods.filter { !Modifier.isStatic(it.modifiers) && it.parameterCount == 0 }
+            .onEach { it.isAccessible = true }
+        val headerMaps = getters.filter { it.returnType == Int::class.javaPrimitiveType }.mapNotNull { getter ->
+            val map = headerObjects.mapNotNull { header ->
+                val n = runCatching { getter.invoke(header) as? Int }.getOrNull()
+                if (n != null && n in 1..3) n to header else null
+            }.toMap()
+            map.takeIf { it.keys == setOf(1, 2, 3) }
         }
-        val (type, headerMap) = mappings.firstOrNull() ?: return null
-        if (mappings.any { (_, map) -> (1..3).any { map[it] !== headerMap[it] } }) return null
-        listOf(load, converter, factory).forEach { it.isAccessible = true }
-        return Target(load, converter, factory, headerMap.getValue(1), headerMap.values.toList(), type)
+        val headers = headerMaps.firstOrNull() ?: return null
+        if (headerMaps.any { map -> (1..3).any { map[it] !== headers[it] } }) return null
+        listOfNotNull(load, query, converter, factory).forEach { it.isAccessible = true }
+
+        // 只使用自造文本和内存 Cursor 验证真实转换器；不读取数据库或要求有历史样本。
+        val a = modelFrom(context, converter, "YClipboard_probe_a", -1_111_111_111L, 101L) ?: return null
+        val b = modelFrom(context, converter, "YClipboard_probe_b", -1_111_111_112L, 102L, sensitive = true) ?: return null
+        val pinned = modelFrom(context, converter, "YClipboard_probe_p", -1_111_111_113L, 103L, itemType = 1) ?: return null
+        val promo = modelFrom(context, converter, "YClipboard_probe_q", -1_111_111_114L, 104L, itemType = 2) ?: return null
+        val id = model.declaredFields.filter { !Modifier.isStatic(it.modifiers) && it.type == Long::class.javaPrimitiveType }
+            .singleOrNull { f -> f.isAccessible = true; f.getLong(a) == -1_111_111_111L && f.getLong(b) == -1_111_111_112L } ?: return null
+        val text = getters.filter { it.returnType == String::class.java || it.returnType == CharSequence::class.java }
+            .singleOrNull { runCatching { it.invoke(a) == "YClipboard_probe_a" && it.invoke(b) == "YClipboard_probe_b" }.getOrDefault(false) }
+            ?: return null
+        val type = getters.filter { it.returnType == Int::class.javaPrimitiveType }.singleOrNull {
+            runCatching { it.invoke(a) == 0 && it.invoke(b) == 0 && it.invoke(pinned) == 1 && it.invoke(promo) == 2 }
+                .getOrDefault(false)
+        } ?: return null
+        val sensitivity = getters.filter { it.returnType == Boolean::class.javaPrimitiveType }.singleOrNull {
+            runCatching { it.invoke(a) == false && it.invoke(b) == true && it.invoke(pinned) == false }.getOrDefault(false)
+        }
+        // 只在探针能确认语义时阻止虚拟条目固定；真实条目照常执行。
+        val pin = model.declaredMethods.filter {
+            !Modifier.isStatic(it.modifiers) && it.returnType == Void.TYPE &&
+                it.parameterTypes.contentEquals(arrayOf(Boolean::class.javaPrimitiveType))
+        }.singleOrNull { it.isAccessible = true; runCatching {
+            val probe = modelFrom(context, converter, "YClipboard_probe_pin", -1_111_111_115L, 105L) ?: return@runCatching false
+            it.invoke(probe, true)
+            val set = type.invoke(probe) == 1
+            it.invoke(probe, false)
+            set && type.invoke(probe) == 0
+        }.getOrDefault(false) }
+        val keep = retention.singleOrNull { it.declaringClass == owner &&
+            it.parameterTypes.contentEquals(arrayOf(Context::class.java)) && Modifier.isStatic(it.modifiers) }
+        val timestamp = model.declaredFields.filter { !Modifier.isStatic(it.modifiers) && it.type.simpleName == "Instant" }
+            .singleOrNull { field -> runCatching {
+                field.isAccessible = true
+                val epoch = field.type.getMethod("toEpochMilli")
+                epoch.invoke(field.get(a)) == 101L && epoch.invoke(field.get(b)) == 102L
+            }.getOrDefault(false) }
+        val mutations = methods.filter { it.returnType == Void.TYPE &&
+            it.parameterTypes.contentEquals(arrayOf(Context::class.java, Collection::class.java)) }
+        log("native converter verified: full text schema; sensitive=${sensitivity != null}")
+        return Target(load, converter, query, factory, keep, headers.getValue(1), headers.getValue(2), headers.getValue(3),
+            id, text, type, sensitivity, model, pin, mutations, timestamp)
     }
 
-    private fun install(target: Target) {
-        module.hook(target.converter).intercept { chain ->
-            val result = chain.proceed()
-            val active = session.get()
-            val cursor = chain.args.getOrNull(1) as? Cursor
-            if (active != null && cursor != null && result != null) {
-                runCatching { observe(active, cursor, result) }.onFailure { active.overflow = true }
-            }
-            result
+    private fun modelFrom(context: Context, converter: Method, text: String, id: Long, time: Long,
+        sensitive: Boolean = false, itemType: Int = 0): Any? {
+        val columns = GboardMerge.nativeColumns
+        return MatrixCursor(columns, 1).use { cursor ->
+            cursor.addRow(GboardMerge.virtualRow(columns, text, id, time, sensitive = sensitive, itemType = itemType))
+            cursor.moveToFirst()
+            converter.invoke(null, context, cursor)
         }
-        module.hook(target.loader).intercept { chain ->
-            val current = policy()
-            if (stopped || !current.enabled || (!current.mergeHistory && !current.autoImport && !current.allowImport) ||
-                session.get() != null) return@intercept chain.proceed()
-            val active = Session()
-            calls.incrementAndGet()
-            injected.set(0)
-            session.set(active)
-            val original = try { chain.proceed() } finally { session.remove() }
-            val context = chain.args.getOrNull(0) as? Context
-            val withHeaders = chain.args.getOrNull(1) as? Boolean
-            if (context == null || withHeaders == null || original !is List<*> || !policy().enabled)
-                return@intercept original
+    }
+
+    private fun panel(scan: Scan): Panel? {
+        return scan.callbacks.mapNotNull { clazz ->
+            val method = clazz.declaredMethods.singleOrNull { !Modifier.isStatic(it.modifiers) &&
+                it.returnType == Void.TYPE && it.parameterTypes.contentEquals(arrayOf(Any::class.java)) }
+                ?: return@mapNotNull null
+            val source = clazz.declaredFields.singleOrNull { !Modifier.isStatic(it.modifiers) &&
+                it.type.declaredFields.any { field -> Context::class.java.isAssignableFrom(field.type) } }
+                ?: return@mapNotNull null
+            val fields = source.type.declaredFields.filter { !Modifier.isStatic(it.modifiers) }
+            val listener = fields.singleOrNull { field -> scan.adapters.any { field.type.isAssignableFrom(it) } }
+                ?: fields.singleOrNull { it.type.isInterface && it.type.declaredMethods.isEmpty() }
+                ?: return@mapNotNull null
+            source.isAccessible = true; listener.isAccessible = true
+            Panel(method, source, listener)
+        }.singleOrNull()
+    }
+
+    private fun callable(scan: Scan, panel: Panel?): Method? = scan.callables.singleOrNull { method ->
+        method.declaringClass.declaredFields.any { field ->
+            !Modifier.isStatic(field.modifiers) &&
+                (panel?.source?.type == field.type || field.type.declaredFields.any { Context::class.java.isAssignableFrom(it.type) })
+        }
+    }
+
+    private fun trim(scan: Scan, panel: Panel?): Trim? {
+        // 只有已经证实属于原生 Clipboard 数据源的 Adapter 才允许修改。
+        if (panel == null) return null
+        return scan.trims.mapNotNull { method ->
+            val owner = method.declaringClass
+            if (!panel.listener.type.isAssignableFrom(owner)) return@mapNotNull null
+            val list = owner.declaredFields.singleOrNull { !Modifier.isStatic(it.modifiers) && it.type == List::class.java }
+                ?: return@mapNotNull null
+            val recount = owner.declaredMethods.singleOrNull { Modifier.isPrivate(it.modifiers) &&
+                !Modifier.isStatic(it.modifiers) && it.returnType == Void.TYPE && it.parameterCount == 0 }
+                ?: return@mapNotNull null
+            val notify = runCatching { owner.getMethod("notifyDataSetChanged") }.getOrNull()
+                ?: owner.superclass?.declaredMethods?.singleOrNull { Modifier.isPublic(it.modifiers) &&
+                    !Modifier.isStatic(it.modifiers) && it.returnType == Void.TYPE && it.parameterCount == 0 }
+                ?: return@mapNotNull null
+            list.isAccessible = true; recount.isAccessible = true; notify.isAccessible = true
+            Trim(method, list, recount, notify)
+        }.singleOrNull()
+    }
+
+    private fun active(): Boolean = !stopped && policy().enabled
+
+    private fun install(app: Application, target: Target, scan: Scan) {
+        // 所有持久化入口先装好防护。混合操作只过滤虚拟项，原生项原样交回。
+        var guards = 0
+        target.mutationMethods.forEach { method ->
             runCatching {
-                if (active.overflow) { onReject(); return@runCatching original }
-                onObserved(active.recent)
-                merge(target, context, withHeaders, original, active)
-            }.getOrElse { onReject(); original }
-        }
-        registered.set(true)
-        log("native list loader and converter registered")
-    }
-
-    private fun observe(active: Session, cursor: Cursor, model: Any) {
-        if (active.models.size >= 1500) { active.overflow = true; return }
-        active.models[model] = true
-        val textColumn = cursor.getColumnIndex("text")
-        val typeColumn = cursor.getColumnIndex("item_type")
-        val idColumn = cursor.getColumnIndex("_id")
-        if (textColumn < 0 || typeColumn < 0 || idColumn < 0) { active.overflow = true; return }
-        if (cursor.isNull(typeColumn) || cursor.isNull(idColumn)) { active.overflow = true; return }
-        val id = cursor.getLong(idColumn)
-        if (id <= GboardMerge.VIRTUAL_ID_BASE) return
-        if (cursor.getType(textColumn) != Cursor.FIELD_TYPE_STRING) return
-        val text = cursor.getString(textColumn) ?: return
-        if (text.length > GboardMerge.MAX_TEXT) return
-        active.hashes.add(GboardMerge.hash(text))
-        val type = cursor.getLong(typeColumn)
-        if (type != 0L) return
-        if (active.recent.size < GboardMerge.MAX_ROWS && safe(text, policy().protectSensitive))
-            active.recent.add(text)
-        val columns = cursor.columnNames
-        val verifiedNulls = columns.filterIndexed { index, _ -> cursor.isNull(index) }.toSet()
-        if (GboardMerge.supportsSchema(columns, verifiedNulls)) {
-            active.schema = columns.copyOf()
-            active.verifiedNulls = verifiedNulls
-            active.sample = model to id
-        }
-    }
-
-    private fun merge(target: Target, context: Context, withHeaders: Boolean, original: List<*>, active: Session): Any {
-        val current = policy()
-        if (!current.enabled || !current.mergeHistory) return original
-        val outgoing = GboardMerge.unique(extras().filter { safe(it, current.protectSensitive) },
-            active.hashes, current.protectSensitive)
-        if (outgoing.isEmpty()) { injected.set(0); return original }
-        val columns = active.schema ?: run { onReject(); return original }
-        val (sample, sampleId) = active.sample ?: run { onReject(); return original }
-        // 真实条目用来校验 ID 字段；未验证的新布局不凭空构造条目。
-        val idField: Field = sample.javaClass.declaredFields.filter {
-            !Modifier.isStatic(it.modifiers) && it.type == Long::class.javaPrimitiveType
-        }.singleOrNull {
-            it.isAccessible = true
-            runCatching { it.getLong(sample) == sampleId }.getOrDefault(false)
-        } ?: run { onReject(); return original }
-        val sampleType = target.typeMethod.invoke(sample)
-        if (original.any { item ->
-                item == null || !target.converter.returnType.isInstance(item) ||
-                    (target.headers.none { it === item } && !active.models.containsKey(item))
-            }) {
-            onReject(); return original
-        }
-        val additions = ArrayList<Any>()
-        val now = System.currentTimeMillis()
-        val ids = HashSet<Long>()
-        for ((index, text) in outgoing.withIndex()) {
-            val id = GboardMerge.virtualId(text)
-            if (!ids.add(id)) { onReject(); return original }
-            val entry = MatrixCursor(columns, 1).use { cursor ->
-                cursor.addRow(GboardMerge.virtualRow(columns, text, id, now - index, active.verifiedNulls))
-                cursor.moveToFirst()
-                target.converter.invoke(null, context, cursor)
-            } ?: continue
-            if (idField.getLong(entry) != id || target.typeMethod.invoke(entry) != sampleType) {
-                onReject(); return original
+                module.hook(method).intercept { chain ->
+                    val collection = chain.args.getOrNull(1) as? Collection<*> ?: return@intercept chain.proceed()
+                    val filtered = collection.filterNot { item -> item != null && target.model.isInstance(item) &&
+                        runCatching { GboardMerge.isVirtualId(target.id.getLong(item)) }.getOrDefault(false) }
+                    if (filtered.size == collection.size) chain.proceed()
+                    else {
+                        guardedWrites.addAndGet(collection.size - filtered.size)
+                        if (filtered.isEmpty()) null else chain.proceed(arrayOf<Any?>(chain.args[0], filtered))
+                    }
+                }
+                guards++; hookCount.incrementAndGet()
             }
+        }
+        writeGuardReady = guards > 0 && guards == target.mutationMethods.size
+        target.pin?.let { method -> runCatching {
+            module.hook(method).intercept { chain ->
+                val item = chain.thisObject
+                if (item != null && runCatching { GboardMerge.isVirtualId(target.id.getLong(item)) }.getOrDefault(false)) { guardedWrites.incrementAndGet(); null }
+                else chain.proceed()
+            }
+            hookCount.incrementAndGet()
+        } }
+        target.retention?.let { method -> runCatching {
+            module.hook(method).intercept { chain ->
+                val original = chain.proceed()
+                val p = policy()
+                if (active() && p.extendHistory && original is Long) {
+                    retentionCalls.incrementAndGet()
+                    maxOf(original, p.days * 86_400_000L)
+                } else original
+            }
+            hookCount.incrementAndGet()
+        } }
+        val panel = panel(scan)
+        var panelInstalled = false
+        if (panel != null) runCatching {
+            module.hook(panel.method).intercept { chain ->
+                val input = chain.args.getOrNull(0) as? List<*> ?: return@intercept chain.proceed()
+                val callback = chain.thisObject ?: return@intercept chain.proceed()
+                val adapter = runCatching { panel.listener.get(panel.source.get(callback)) }.getOrNull()
+                if (!active() || adapter == null) return@intercept chain.proceed()
+                val structurallyValid = runCatching {
+                    val fields = adapter.javaClass.declaredFields
+                    fields.count { !Modifier.isStatic(it.modifiers) && it.type == List::class.java } == 1 &&
+                        fields.any { !Modifier.isStatic(it.modifiers) && it.type == panel.source.type }
+                }.getOrDefault(false)
+                if (!scan.adapters.any { it.isInstance(adapter) } && !structurallyValid)
+                    return@intercept chain.proceed()
+                panelCalls.incrementAndGet()
+                calls.incrementAndGet()
+                val output = runCatching { merge(app, target, input) }.getOrElse { onReject(); input }
+                if (output === input) chain.proceed() else chain.proceed(arrayOf<Any?>(output))
+            }
+            panelInstalled = true; hookCount.incrementAndGet()
+            log("native panel callback registered")
+        }
+        val worker = callable(scan, panel)
+        var workerInstalled = false
+        if (worker != null) runCatching {
+            module.hook(worker).intercept { chain ->
+                if (!active() || inLoader()) return@intercept chain.proceed()
+                session.set(true)
+                try {
+                    val original = chain.proceed()
+                    if (original !is List<*>) original
+                    else runCatching {
+                        val expanded = extend(app, target, original)
+                        if (panelInstalled) expanded else { calls.incrementAndGet(); merge(app, target, expanded) }
+                    }.getOrElse { onReject(); original }
+                } finally { session.remove() }
+            }
+            workerInstalled = true; hookCount.incrementAndGet()
+            log("legacy and unified panel worker registered")
+        }
+        // 新版统一加载器的安全后备：只处理明确包含面板标题的调用。
+        if (!workerInstalled) runCatching {
+            module.hook(target.loader).intercept { chain ->
+                if (!active() || inLoader() || chain.args.getOrNull(1) != true) return@intercept chain.proceed()
+                session.set(true)
+                try {
+                    val original = chain.proceed()
+                    if (original !is List<*>) original
+                    else runCatching {
+                        val expanded = extend(app, target, original)
+                        val output = if (panelInstalled) expanded else { calls.incrementAndGet(); merge(app, target, expanded) }
+                        if (output === original) original
+                        else target.factory?.invoke(null, output) ?: if (target.loader.returnType.isInstance(output)) output else original
+                    }.getOrElse { onReject(); original }
+                } finally { session.remove() }
+            }
+            workerInstalled = true; hookCount.incrementAndGet()
+        }
+        trim(scan, panel)?.let { tr -> runCatching {
+            module.hook(tr.method).intercept { chain ->
+                val adapter = chain.thisObject ?: return@intercept chain.proceed()
+                val p = policy()
+                if (!active() || (!p.extendHistory && !p.mergeHistory)) return@intercept chain.proceed()
+                val raw = runCatching { tr.list.get(adapter) as? MutableList<*> }.getOrNull()
+                    ?: return@intercept chain.proceed()
+                val range = recentRange(target, raw) ?: return@intercept chain.proceed()
+                val recent = raw.subList(range.first, range.second).toList()
+                val removal = runCatching {
+                    val groups = HashSet<Any>()
+                    var native = 0
+                    val pinnedCount = raw.indexOfFirst { it === target.promoHeader } - range.second - 1
+                    val nativeCap = maxOf(1, 100 - pinnedCount)
+                    recent.indices.filter { i ->
+                        val item = recent[i] ?: return@filter false
+                        val virtual = GboardMerge.isVirtualId(target.id.getLong(item))
+                        if (virtual) !p.mergeHistory
+                        else if (p.extendHistory) ++native > p.limit
+                        else {
+                            // 原生通常按五个不同时间分组裁剪，而不是五条文本。
+                            val timestamp = target.timestamp?.get(item) ?: error("unknown native timestamp")
+                            groups.add(timestamp)
+                            ++native > nativeCap || groups.size > 5
+                        }
+                    }
+                }.getOrElse { return@intercept chain.proceed() }
+                trimCalls.incrementAndGet()
+                // 不再让原生五组上限裁掉虚拟文本。仅修改已校验的 recent 分区。
+                if (removal.isEmpty()) return@intercept null
+                @Suppress("UNCHECKED_CAST")
+                val list = raw as MutableList<Any?>
+                val before = list.toList()
+                try {
+                    removal.asReversed().forEach { list.removeAt(range.first + it) }
+                    tr.recount.invoke(adapter)
+                    tr.notify.invoke(adapter)
+                    null
+                } catch (_: Throwable) {
+                    runCatching { list.clear(); list.addAll(before); tr.recount.invoke(adapter); tr.notify.invoke(adapter) }
+                    onReject()
+                    chain.proceed()
+                }
+            }
+            hookCount.incrementAndGet()
+            log("native adapter trim registered")
+        } }
+        registered.set(panelInstalled || workerInstalled)
+        log("native integration registered panel=$panelInstalled worker=$workerInstalled writeGuard=$writeGuardReady hooks=${hookCount.get()}")
+    }
+
+    private fun recentRange(target: Target, list: List<*>): Pair<Int, Int>? {
+        if (list.any { it == null || !target.model.isInstance(it) }) return null
+        val recent = list.indexOfFirst { it === target.recentHeader }
+        val pinned = list.indexOfFirst { it === target.pinnedHeader }
+        val promo = list.indexOfFirst { it === target.promoHeader }
+        if (recent < 0 || pinned <= recent || promo <= pinned) return null
+        return (recent + 1) to pinned
+    }
+
+    // 只在原生后台工作线程使用原生查询工具补足近期条目，不在主线程读取私有 DB。
+    private fun extend(context: Context, target: Target, original: List<*>): List<*> {
+        val p = policy()
+        if (!active() || !p.extendHistory || Looper.myLooper() == Looper.getMainLooper()) return original
+        val range = recentRange(target, original) ?: return original
+        val rows = target.query.invoke(null, context,
+            "(item_type & 1) = 0 AND (item_type & 2) = 0 AND timestamp >= ?",
+            arrayOf(p.cutoff(System.currentTimeMillis()).toString()), "timestamp DESC LIMIT ${p.limit}") as? List<*>
+            ?: return original
+        val result = ArrayList<Any?>()
+        val seen = HashSet<Long>()
+        val oldRecent = original.subList(range.first, range.second)
+        if (rows.any { it == null || !target.model.isInstance(it) || target.headers.any { header -> header === it } })
+            return original
+        // 保留原生特殊条目（如当前剪贴板）；补足近期列表时不删除原先显示的条目。
+        for (item in oldRecent + rows) {
+            if (item == null || !target.model.isInstance(item)) continue
+            val id = target.id.getLong(item)
+            if (GboardMerge.isVirtualId(id) || !seen.add(id)) continue
+            result.add(item)
+            if (result.size >= maxOf(p.limit, oldRecent.size)) break
+        }
+        if (result.size <= oldRecent.size) return original
+        return ArrayList<Any?>(original.size + result.size).apply {
+            addAll(original.subList(0, range.first)); addAll(result); addAll(original.subList(range.second, original.size))
+        }
+    }
+
+    private fun merge(context: Context, target: Target, original: List<*>): List<*> {
+        val p = policy()
+        if (!active()) return original
+        val range = recentRange(target, original) ?: return original
+        val hashes = HashSet<String>()
+        val observed = ArrayList<String>()
+        // 始终保留真实条目及原生分组；不把模块自己的虚拟项再次导入。
+        for (item in original) {
+            if (item == null || target.headers.any { it === item }) continue
+            val id = target.id.getLong(item)
+            if (GboardMerge.isVirtualId(id)) continue
+            val text = target.text.invoke(item)?.toString() ?: continue
+            if (text.isBlank() || text.length > GboardMerge.MAX_TEXT) continue
+            hashes.add(GboardMerge.hash(text))
+            val marked = target.sensitive?.invoke(item) as? Boolean
+            if (target.itemType.invoke(item) == 0 && (!p.protectSensitive || marked == false) &&
+                (p.allowImport || p.autoImport) && safe(text, p.protectSensitive) && observed.size < GboardMerge.MAX_ROWS)
+                observed.add(text)
+        }
+        onObserved(observed)
+        if (!p.mergeHistory || !writeGuardReady) return original
+        val outgoing = GboardMerge.unique(extras().filter { safe(it, p.protectSensitive) }, hashes, p.protectSensitive)
+        val output = ArrayList<Any?>(original.size + outgoing.size)
+        val additions = ArrayList<Any>()
+        val ids = HashSet<Long>()
+        outgoing.forEachIndexed { index, text ->
+            val id = GboardMerge.virtualId(text)
+            if (!ids.add(id)) return original
+            val entry = modelFrom(context, target.converter, text, id, System.currentTimeMillis() - index) ?: return original
+            if (target.id.getLong(entry) != id || target.text.invoke(entry)?.toString() != text ||
+                target.itemType.invoke(entry) != 0 || (target.sensitive?.invoke(entry) == true)) return original
             additions.add(entry)
         }
-        if (additions.size != outgoing.size) { onReject(); return original }
+        if (!active() || !policy().mergeHistory || outgoing.any { !safe(it, policy().protectSensitive) }) return original
+        output.addAll(original.subList(0, range.first))
+        output.addAll(additions)
+        output.addAll(original.subList(range.first, original.size).filterNot {
+            it != null && !target.headers.any { header -> header === it } && GboardMerge.isVirtualId(target.id.getLong(it))
+        })
         converted.addAndGet(additions.size)
-        val output = original.toMutableList()
-        // 原生分区、置顶和推广条目一律不改，只在 recent header 后插入。
-        if (withHeaders) {
-            val header = output.indexOfFirst { it === target.recentHeader }
-            if (header >= 0) output.addAll(header + 1, additions)
-            else if (output.isEmpty() || target.headers.any { it === output.first() }) {
-                output.add(0, target.recentHeader)
-                output.addAll(1, additions)
-            } else { onReject(); return original }
-        } else {
-            if (output.any { item -> target.headers.any { it === item } }) { onReject(); return original }
-            output.addAll(0, additions)
-        }
-        val result = target.factory.invoke(null, output) as? List<*> ?: return original
-        val latest = policy()
-        if (result.size != output.size || stopped || !latest.enabled || !latest.mergeHistory ||
-            outgoing.any { !safe(it, latest.protectSensitive) }) return original
         injected.set(additions.size)
         onMerged(additions.size)
-        return result
+        return output
     }
 }

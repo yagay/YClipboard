@@ -378,7 +378,7 @@ const en: DeepString<typeof zh> = {
     gboardImportResult: 'Added {{added}}, duplicates {{duplicate}}, skipped {{skipped}}',
     gboardNativeStatus: 'Gboard native list',
     gboardNativeResult:
-      'Discovered: {{discovered}} · Registered: {{registered}} · Loads: {{loads}} · Converted: {{converted}} · Returned: {{injected}} · Accepted: {{accepted}} · Provider queries: {{queries}}',
+      'Discovered: {{discovered}} · Registered: {{registered}} · Loads: {{loads}} · Converted: {{converted}} · Returned: {{injected}} · Accepted: {{accepted}} · Provider queries: {{queries}} · Panel {{panel}} · Trim {{trim}} · Retention {{retention}} · Guarded writes {{guarded}}',
     gboardMergeStatus: 'Merged history hook (device validation pending)',
     gboardMergeResult:
       '{{matched}} · {{observed}} queries · {{rejected}} incompatible · {{count}} merged',
@@ -820,3 +820,4 @@ const en: DeepString<typeof zh> = {
 };
 
 export default en;
+

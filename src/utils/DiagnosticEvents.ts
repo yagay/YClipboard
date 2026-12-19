@@ -124,6 +124,10 @@ export type DiagnosticDetails = {
   nativeLoads?: number;
   nativeConverted?: number;
   nativeInjected?: number;
+  nativePanelCalls?: number;
+  nativeTrimCalls?: number;
+  nativeRetentionCalls?: number;
+  nativeGuardedWrites?: number;
   providerQueries?: number;
   accepted?: number;
 };
@@ -166,6 +170,10 @@ export function createDiagnosticRecord(
     'nativeLoads',
     'nativeConverted',
     'nativeInjected',
+    'nativePanelCalls',
+    'nativeTrimCalls',
+    'nativeRetentionCalls',
+    'nativeGuardedWrites',
     'providerQueries',
     'accepted',
   ] as const) {
@@ -314,3 +322,4 @@ export async function traceDiagnostic<T>(
     throw error;
   }
 }
+

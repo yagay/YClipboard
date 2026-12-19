@@ -19,6 +19,21 @@ class GboardMergeTest {
         assertNull(GboardMerge.virtualRow(columns + "optional", "hello", id, 123L, setOf("optional")).last())
     }
 
+
+    @Test fun completeNativeTextSchemaCanBeGeneratedWithoutExistingHistory() {
+        val cols = GboardMerge.nativeColumns
+        val id = GboardMerge.virtualId("abc")
+        assertTrue(GboardMerge.supportsSchema(cols))
+        assertArrayEquals(arrayOf<Any?>(id, "abc", "", 0, 0, 123L, 0, null, id),
+            GboardMerge.virtualRow(cols, "abc", id, 123L))
+        val probe = GboardMerge.virtualRow(cols, "abc", id, 123L, sensitive = true, itemType = 1)
+        assertEquals(1, probe[cols.indexOf("sensitive")])
+        assertEquals(1, probe[cols.indexOf("item_type")])
+        assertTrue(GboardMerge.isVirtualId(id))
+        assertFalse(GboardMerge.isVirtualId(-1))
+        assertFalse(GboardMerge.isVirtualId(123))
+    }
+
     @Test fun dedupAndSensitiveFilter() {
         assertEquals(listOf("hello", "你好"), GboardMerge.unique(
             listOf("native", "hello", "hello", "123456", "password: test", "你好"),
@@ -29,3 +44,4 @@ class GboardMergeTest {
         assertFalse(GboardPolicy().autoImport)
     }
 }
+

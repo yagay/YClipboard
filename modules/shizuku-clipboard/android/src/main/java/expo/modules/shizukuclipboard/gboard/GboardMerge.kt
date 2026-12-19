@@ -9,7 +9,12 @@ internal object GboardMerge {
     const val TTL_MS = 90_000L
     const val VIRTUAL_ID_BASE = -1_000_000_000L
     private val required = setOf("_id", "text", "timestamp", "item_type")
-    private val supported = required + setOf("group_id", "mime_type")
+    private val supported = required + setOf("group_id", "mime_type", "html_text", "entity_type", "sensitive", "uri")
+    // 完整纯文本 schema 已由 Gboard 18.8.4 APK 转换器验证；其他版本可忽略额外列。
+    val nativeColumns: Array<String> get() = arrayOf("_id", "text", "html_text", "item_type",
+        "entity_type", "timestamp", "sensitive", "uri", "group_id")
+
+    fun isVirtualId(id: Long): Boolean = id <= VIRTUAL_ID_BASE
 
     fun supportsSchema(columns: Array<String>, verifiedNulls: Set<String> = emptySet()): Boolean =
         columns.size == columns.toSet().size && columns.toSet().containsAll(required) &&
@@ -19,13 +24,17 @@ internal object GboardMerge {
         VIRTUAL_ID_BASE - (hash(text).take(12).toLong(16) % 1_000_000_000L)
 
     fun virtualRow(columns: Array<String>, text: String, id: Long, timestamp: Long,
-        verifiedNulls: Set<String> = emptySet()): Array<Any?> {
+        verifiedNulls: Set<String> = emptySet(), sensitive: Boolean = false, itemType: Int = 0): Array<Any?> {
         require(supportsSchema(columns, verifiedNulls))
         return columns.map { column -> when (column) {
             "_id", "group_id" -> id
             "text" -> text
             "timestamp" -> timestamp
-            "item_type" -> 0
+            "item_type" -> itemType
+            "entity_type" -> 0
+            "html_text" -> ""
+            "sensitive" -> if (sensitive) 1 else 0
+            "uri" -> null
             "mime_type" -> "text/plain"
             else -> null // 仅允许真实纯文本行中已验证为 null 的扩展列。
         } }.toTypedArray()
@@ -47,3 +56,4 @@ internal object GboardMerge {
             .take(MAX_ROWS).toList()
     }
 }
+

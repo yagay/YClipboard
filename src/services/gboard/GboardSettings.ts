@@ -41,6 +41,10 @@ export type GboardDiagnostics = {
   nativeLoads?: number;
   nativeConverted?: number;
   nativeInjected?: number;
+  nativePanelCalls?: number;
+  nativeTrimCalls?: number;
+  nativeRetentionCalls?: number;
+  nativeGuardedWrites?: number;
   providerQueries?: number;
   accepted?: number;
 };
@@ -133,6 +137,10 @@ export async function probeGboardHooks(): Promise<GboardDiagnostics> {
     nativeLoads: result.nativeLoads,
     nativeConverted: result.nativeConverted,
     nativeInjected: result.nativeInjected,
+    nativePanelCalls: result.nativePanelCalls,
+    nativeTrimCalls: result.nativeTrimCalls,
+    nativeRetentionCalls: result.nativeRetentionCalls,
+    nativeGuardedWrites: result.nativeGuardedWrites,
     providerQueries: result.providerQueries,
     accepted: result.accepted,
   });
@@ -161,3 +169,4 @@ export async function exchangeGboardHistory(texts: string[]) {
   });
   return result;
 }
+

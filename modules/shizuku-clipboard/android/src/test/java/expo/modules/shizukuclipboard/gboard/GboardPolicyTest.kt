@@ -40,6 +40,25 @@ class GboardPolicyTest {
         assertNull(GboardHistoryRules.cleanup(cleanup + " AND _id = ?", arrayOf("1", "2"), policy, now))
     }
 
+
+    @Test fun verifiedLegacyAndCombinedQueriesKeepTheirSemantics() {
+        val stamp = (now - 3600000L).toString()
+        val legacy = "((item_type | ?) - (item_type & ?)) & ? = 0 and timestamp >= ?"
+        val args = arrayOf("0", "0", "3", stamp)
+        val matched = GboardHistoryRules.query(legacy, args, "timestamp DESC limit 100", policy, now)!!
+        assertTrue(matched.recentOnly)
+        assertArrayEquals(arrayOf("0", "0", "3", policy.cutoff(now).toString()), matched.args)
+        assertEquals("timestamp DESC LIMIT 50", matched.order)
+        assertNull(GboardHistoryRules.query(legacy, arrayOf("1", "1", "3", stamp), "timestamp DESC", policy, now))
+        val combined = "((item_type & 1) = 0 AND (item_type & 2) = 0 AND timestamp >= ? OR " +
+            "(item_type & 1) != 0 OR (item_type & 1) = 0 AND (item_type & 2) != 0)"
+        val mixed = GboardHistoryRules.query(combined, arrayOf(stamp), "timestamp DESC", policy, now)!!
+        assertFalse(mixed.recentOnly)
+        assertEquals("timestamp DESC", mixed.order)
+        assertEquals(policy.cutoff(now).toString(), mixed.args.single())
+        assertNull(GboardHistoryRules.query(combined + " OR _id = 1", arrayOf(stamp), "timestamp DESC", policy, now))
+    }
+
     @Test fun exactProcessScope() {
         assertTrue(GboardHistoryRules.isGboardProcess(GboardPolicy.PACKAGE))
         assertTrue(GboardHistoryRules.isGboardProcess(GboardPolicy.PACKAGE + ":provider"))
@@ -47,3 +66,4 @@ class GboardPolicyTest {
         assertFalse(GboardHistoryRules.isGboardProcess("com.android.systemui"))
     }
 }
+

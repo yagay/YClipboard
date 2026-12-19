@@ -129,6 +129,10 @@ class GboardSettingsModule : Module() {
                             "nativeLoads" to data.getInt("nativeLoads"),
                             "nativeConverted" to data.getInt("nativeConverted"),
                             "nativeInjected" to data.getInt("nativeInjected"),
+                            "nativePanelCalls" to data.getInt("nativePanelCalls"),
+                            "nativeTrimCalls" to data.getInt("nativeTrimCalls"),
+                            "nativeRetentionCalls" to data.getInt("nativeRetentionCalls"),
+                            "nativeGuardedWrites" to data.getInt("nativeGuardedWrites"),
                             "providerQueries" to data.getInt("providerQueries"),
                             "accepted" to data.getInt("accepted")))
                     }
@@ -207,3 +211,4 @@ class GboardSettingsModule : Module() {
         }
     }
 }
+
