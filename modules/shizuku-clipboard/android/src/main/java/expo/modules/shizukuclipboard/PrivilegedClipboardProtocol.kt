@@ -11,12 +11,21 @@ object PrivilegedClipboardProtocol {
     const val PERMISSION = "com.yagay.yclipboard.permission.CLIPBOARD_REQUEST"
     const val SYSTEM_PERMISSION = "android.permission.STATUS_BAR_SERVICE"
     const val REPLY = "reply"
+    const val OP = "operation"
+    const val SESSION = "session"
+    const val SUBSCRIBE = "subscribe"
+    const val UNSUBSCRIBE = "unsubscribe"
+    const val EVENT = 1
+    const val LEASE_MS = 45_000L
 
     fun unavailable() = Bundle().apply { putString("status", "unavailable") }
 
     fun snapshot(clip: ClipData?): Bundle {
         if (clip?.description?.extras?.getBoolean("android.content.extra.IS_SENSITIVE", false) == true) {
             return Bundle().apply { putString("status", "blocked") }
+        }
+        if (clip != null && clip.itemCount > 0 && !clip.description.hasMimeType("text/*")) {
+            return unavailable()
         }
         val text = if (clip != null && clip.itemCount > 0 && clip.description.hasMimeType("text/*"))
             clip.getItemAt(0).text?.toString().orEmpty() else ""

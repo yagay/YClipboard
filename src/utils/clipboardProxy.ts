@@ -28,7 +28,7 @@ import { closePrivilegedRoot, readPrivilegedText } from '@/services/clipboard/Pr
 
 async function currentProviderOrder(): Promise<ClipboardProvider[] | null> {
   const config = await configService.getConfig();
-  if (config?.clipboardAccessMode && config.clipboardAccessMode !== 'root') closePrivilegedRoot();
+  if (!providerOrder(config).includes('root')) closePrivilegedRoot();
   return config?.clipboardAccessMode && config.clipboardAccessMode !== 'legacy'
     ? providerOrder(config)
     : null;
@@ -95,6 +95,14 @@ async function shouldUseShizuku(): Promise<boolean> {
   if (!shizukuModule.isShizukuAvailable()) return false;
   if (!shizukuModule.hasShizukuPermission()) return false;
   return true;
+}
+
+export async function requestedEventProvider(): Promise<'root' | 'lsposed' | 'shizuku' | null> {
+  if (Platform.OS !== 'android') return null;
+  const config = await configService.getConfig();
+  const first = providerOrder(config)[0];
+  if (first === 'root' || first === 'lsposed' || first === 'shizuku') return first;
+  return null;
 }
 
 /** 监听需求只由获取开关决定；Shizuku 暂时不可用时保留订阅等待重连。 */

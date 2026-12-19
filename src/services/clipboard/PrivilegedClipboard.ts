@@ -1,7 +1,7 @@
 import { requireOptionalNativeModule } from 'expo-modules-core';
 import { Platform } from 'react-native';
 
-type PrivilegedMode = 'root' | 'lsposed';
+export type PrivilegedMode = 'root' | 'lsposed';
 export type PrivilegedSnapshot = {
   status: 'ok' | 'blocked' | 'unavailable';
   text?: string;
@@ -10,6 +10,9 @@ export type PrivilegedSnapshot = {
 type NativeBridge = {
   readText(mode: PrivilegedMode): Promise<PrivilegedSnapshot>;
   closeRoot(): void;
+  startEvents(mode: PrivilegedMode): void;
+  stopEvents(): void;
+  addListener(event: string, listener: () => void): { remove(): void };
 };
 
 const retryAfter = new Map<PrivilegedMode, number>();
@@ -32,4 +35,33 @@ export function closePrivilegedRoot(): void {
   if (Platform.OS !== 'android') return;
   retryAfter.delete('root');
   requireOptionalNativeModule<NativeBridge>('YClipboardPrivileged')?.closeRoot();
+}
+
+/** Native transport keeps a short lease and reports loss/recovery; no clipboard in event payloads. */
+export async function subscribePrivilegedEvents(
+  mode: PrivilegedMode,
+  onChange: () => void,
+  onUnavailable: () => void,
+  onAvailable: () => void
+): Promise<(() => Promise<void>) | null> {
+  if (Platform.OS !== 'android') return null;
+  const bridge = requireOptionalNativeModule<NativeBridge>('YClipboardPrivileged');
+  if (!bridge?.startEvents) return null;
+  const subscriptions = [
+    bridge.addListener('onClipChanged', onChange),
+    bridge.addListener('onListenerUnavailable', onUnavailable),
+    bridge.addListener('onListenerAvailable', onAvailable),
+  ];
+  try {
+    onUnavailable();
+    bridge.startEvents(mode);
+  } catch {
+    subscriptions.forEach((subscription) => subscription.remove());
+    return null;
+  }
+  return async () => {
+    subscriptions.forEach((subscription) => subscription.remove());
+    bridge.stopEvents();
+    if (mode === 'root') closePrivilegedRoot();
+  };
 }

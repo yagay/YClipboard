@@ -7,6 +7,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.ResultReceiver
 import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface
@@ -15,6 +18,39 @@ import io.github.libxposed.api.XposedModuleInterface
 class YClipboardXposedEntry : XposedModule() {
     private var receiver: BroadcastReceiver? = null
     private var context: Context? = null
+    private val main = Handler(Looper.getMainLooper())
+    private var listener: ClipboardManager.OnPrimaryClipChangedListener? = null
+    private var session: String? = null
+    private var eventReply: ResultReceiver? = null
+    private val expire = Runnable { stopEvents() }
+
+    private fun stopEvents() {
+        main.removeCallbacks(expire)
+        listener?.let { current ->
+            runCatching { context?.getSystemService(ClipboardManager::class.java)?.removePrimaryClipChangedListener(current) }
+        }
+        listener = null
+        session = null
+        eventReply = null
+    }
+
+    private fun subscribe(id: String, reply: ResultReceiver): Boolean {
+        val manager = context?.getSystemService(ClipboardManager::class.java) ?: return false
+        if (session != id || listener == null) {
+            stopEvents()
+            val callback = ClipboardManager.OnPrimaryClipChangedListener {
+                // Notification only. Clipboard contents are read separately by the app.
+                runCatching { eventReply?.send(PrivilegedClipboardProtocol.EVENT, Bundle()) }
+            }
+            manager.addPrimaryClipChangedListener(callback)
+            listener = callback
+        }
+        session = id
+        eventReply = reply
+        main.removeCallbacks(expire)
+        main.postDelayed(expire, PrivilegedClipboardProtocol.LEASE_MS)
+        return true
+    }
 
     override fun onPackageLoaded(param: XposedModuleInterface.PackageLoadedParam) {
         if (param.packageName != PrivilegedClipboardProtocol.SYSTEM_UI) return
@@ -44,6 +80,17 @@ class YClipboardXposedEntry : XposedModule() {
                 }
                 @Suppress("DEPRECATION")
                 val reply = intent.getParcelableExtra<ResultReceiver>(PrivilegedClipboardProtocol.REPLY) ?: return
+                val op = intent.getStringExtra(PrivilegedClipboardProtocol.OP)
+                val id = intent.getStringExtra(PrivilegedClipboardProtocol.SESSION)
+                if (op == PrivilegedClipboardProtocol.SUBSCRIBE && id != null) {
+                    val ok = runCatching { subscribe(id, reply) }.getOrDefault(false)
+                    reply.send(0, Bundle().apply { putString("status", if (ok) "ok" else "unavailable") })
+                    return
+                }
+                if (op == PrivilegedClipboardProtocol.UNSUBSCRIBE) {
+                    if (id == session) stopEvents()
+                    return
+                }
                 val value = runCatching {
                     val manager = context.getSystemService(ClipboardManager::class.java)
                     PrivilegedClipboardProtocol.snapshot(manager?.primaryClip)
@@ -64,6 +111,7 @@ class YClipboardXposedEntry : XposedModule() {
     }
 
     override fun onHotReloading(param: XposedModuleInterface.HotReloadingParam): Boolean {
+        stopEvents()
         val rx = receiver
         if (rx != null) {
             if (runCatching { context?.unregisterReceiver(rx) }.isFailure) return false

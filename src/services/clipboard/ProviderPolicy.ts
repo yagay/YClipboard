@@ -4,7 +4,11 @@ export type ClipboardAccessMode = NonNullable<AppConfig['clipboardAccessMode']>;
 export type ClipboardProvider = 'root' | 'lsposed' | 'shizuku' | 'overlay' | 'native';
 type Settings = Pick<
   AppConfig,
-  'clipboardAccessMode' | 'clipboardFallback' | 'enableShizukuClipboard' | 'enableClipboardOverlay'
+  | 'clipboardAccessMode'
+  | 'clipboardAutoPriority'
+  | 'clipboardFallback'
+  | 'enableShizukuClipboard'
+  | 'enableClipboardOverlay'
 >;
 
 /** Privileged providers are opt-in. Automatic mode uses only existing authorized settings. */
@@ -15,7 +19,20 @@ export function providerOrder(config: Partial<Settings> | null): ClipboardProvid
     ...(config?.enableClipboardOverlay ? ['overlay' as const] : []),
     'native',
   ];
-  if (mode === 'legacy' || mode === 'auto') return legacy;
+  if (mode === 'legacy') return legacy;
+  if (mode === 'auto') {
+    const privileged: ClipboardProvider[] =
+      config?.clipboardAutoPriority === 'root-first'
+        ? ['root', 'lsposed']
+        : config?.clipboardAutoPriority === 'lsposed-first'
+          ? ['lsposed', 'root']
+          : config?.clipboardAutoPriority === 'root'
+            ? ['root']
+            : config?.clipboardAutoPriority === 'lsposed'
+              ? ['lsposed']
+              : [];
+    return [...privileged, ...legacy];
+  }
   if (!['root', 'lsposed', 'shizuku', 'overlay', 'native'].includes(mode)) return ['native'];
   return config?.clipboardFallback
     ? [mode, ...legacy.filter((provider) => provider !== mode)]

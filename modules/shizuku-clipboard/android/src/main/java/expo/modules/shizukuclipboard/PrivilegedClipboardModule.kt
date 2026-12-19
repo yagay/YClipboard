@@ -4,6 +4,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
+import android.os.Binder
 import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
@@ -13,6 +14,7 @@ import com.topjohnwu.superuser.ipc.RootService
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -24,8 +26,26 @@ class PrivilegedClipboardModule : Module() {
     private var service: IClipboardUserService? = null
     private var pending: ((Bundle) -> Unit)? = null
 
+    private var eventMode: String? = null
+    private var eventSession = ""
+    private var eventReady = false
+    private val callerToken = Binder()
+    private val heartbeat = Runnable { renewEvents() }
+    private var rootEventRemote: IClipboardUserService? = null
+
     override fun definition() = ModuleDefinition {
         Name("YClipboardPrivileged")
+        Events("onClipChanged", "onListenerAvailable", "onListenerUnavailable")
+        Function("startEvents") { mode: String ->
+            main.post {
+                stopEvents()
+                eventMode = mode
+                eventSession = UUID.randomUUID().toString()
+                renewEvents()
+            }
+            Unit
+        }
+        Function("stopEvents") { main.post { stopEvents() }; Unit }
         AsyncFunction("readText") { mode: String, promise: Promise ->
             val context = appContext.reactContext
             if (context == null) {
@@ -50,7 +70,92 @@ class PrivilegedClipboardModule : Module() {
             }
         }
         Function("closeRoot") { main.post { close() }; Unit }
-        OnDestroy { main.post { close() }; worker.shutdownNow() }
+        OnDestroy { main.post { stopEvents(); close(); worker.shutdown() } }
+    }
+
+    private fun updateReady(id: String, ready: Boolean) {
+        if (id != eventSession || eventMode == null) return
+        if (eventReady != ready) {
+            eventReady = ready
+            android.util.Log.i("YClipboardProvider", "listener mode=$eventMode ready=$ready")
+            sendEvent(if (ready) "onListenerAvailable" else "onListenerUnavailable", emptyMap<String, Any>())
+        }
+    }
+
+    private fun renewEvents() {
+        val mode = eventMode ?: return
+        val id = eventSession
+        val context = appContext.reactContext ?: return
+        val acknowledged = AtomicBoolean(false)
+        val finish: (Boolean) -> Unit = { ok ->
+            if (acknowledged.compareAndSet(false, true)) updateReady(id, ok)
+        }
+        main.postDelayed({
+            if (!acknowledged.get() && id == eventSession && mode == "root" && service == null) close()
+            finish(false)
+        }, 4000)
+        if (mode == "lsposed") {
+            val reply = object : ResultReceiver(main) {
+                override fun onReceiveResult(code: Int, data: Bundle?) {
+                    if (id != eventSession || eventMode == null) return
+                    if (code == PrivilegedClipboardProtocol.EVENT) {
+                        if (eventReady) sendEvent("onClipChanged", emptyMap<String, Any>())
+                    } else finish(data?.getString("status") == "ok")
+                }
+            }
+            runCatching {
+                context.sendBroadcast(Intent(PrivilegedClipboardProtocol.REQUEST)
+                    .setPackage(PrivilegedClipboardProtocol.SYSTEM_UI)
+                    .putExtra(PrivilegedClipboardProtocol.OP, PrivilegedClipboardProtocol.SUBSCRIBE)
+                    .putExtra(PrivilegedClipboardProtocol.SESSION, id)
+                    .putExtra(PrivilegedClipboardProtocol.REPLY, reply),
+                    PrivilegedClipboardProtocol.SYSTEM_PERMISSION)
+            }.onFailure { finish(false) }
+        } else if (mode == "root") {
+            val register: () -> Unit = register@{
+                if (id != eventSession || eventMode != "root") return@register
+                val remote = service ?: run { finish(false); return@register }
+                val callback = object : IClipboardChangedCallback.Stub() {
+                    override fun onPrimaryClipChanged() {
+                        main.post {
+                            if (id == eventSession && eventReady) sendEvent("onClipChanged", emptyMap<String, Any>())
+                        }
+                    }
+                }
+                rootEventRemote = remote
+                runCatching {
+                    worker.execute {
+                        val ok = runCatching { remote.setClipboardChangedCallback(callerToken, callback) }.getOrDefault(false)
+                        main.post { finish(ok) }
+                    }
+                }.onFailure { finish(false) }
+            }
+            if (service != null) register() else readRoot(context) { register() }
+        } else finish(false)
+        main.removeCallbacks(heartbeat)
+        main.postDelayed(heartbeat, 15_000L)
+    }
+
+    private fun stopEvents() {
+        val oldMode = eventMode
+        val oldId = eventSession
+        eventMode = null
+        eventSession = ""
+        eventReady = false
+        main.removeCallbacks(heartbeat)
+        rootEventRemote?.let { remote ->
+            runCatching { worker.execute { runCatching { remote.clearClipboardChangedCallback(callerToken) } } }
+        }
+        rootEventRemote = null
+        if (oldMode == "lsposed") runCatching {
+            val context = appContext.reactContext ?: return@runCatching
+            context.sendBroadcast(Intent(PrivilegedClipboardProtocol.REQUEST)
+                .setPackage(PrivilegedClipboardProtocol.SYSTEM_UI)
+                .putExtra(PrivilegedClipboardProtocol.OP, PrivilegedClipboardProtocol.UNSUBSCRIBE)
+                .putExtra(PrivilegedClipboardProtocol.SESSION, oldId)
+                .putExtra(PrivilegedClipboardProtocol.REPLY, ResultReceiver(main)),
+                PrivilegedClipboardProtocol.SYSTEM_PERMISSION)
+        }
     }
 
     private fun readLsposed(context: Context, finish: (Bundle) -> Unit) {
@@ -100,6 +205,7 @@ class PrivilegedClipboardModule : Module() {
     }
 
     private fun close() {
+        if (eventMode == "root") updateReady(eventSession, false)
         val conn = connection
         connection = null
         service = null

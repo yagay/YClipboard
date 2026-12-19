@@ -223,9 +223,15 @@ const en: DeepString<typeof zh> = {
     clipboardAccessMode: 'Clipboard access method',
     clipboardAccessModeDesc:
       'Root and LSPosed are experimental text providers; images use the existing methods.',
+    autoPriority: 'Automatic mode priority',
+    priority_legacy: 'Existing methods only',
+    priority_root: 'Root → existing methods',
+    priority_lsposed: 'LSPosed → existing methods',
+    'priority_root-first': 'Root → LSPosed → existing methods',
+    'priority_lsposed-first': 'LSPosed → Root → existing methods',
     clipboardFallback: 'Allow fallback',
     clipboardFallbackDesc:
-      'Fall back only to already authorized existing methods; never request root automatically.',
+      'Manual mode falls back to existing methods; Auto uses your confirmed priority.',
     privilegedConsentTitle: 'Enable privileged clipboard access?',
     privilegedConsentMessage:
       'Clipboard access uses this mode only after you select it. Sensitive clips are excluded. Root and LSPosed require separate authorization and device testing.',

@@ -117,6 +117,11 @@ export function migrateAppConfig(value: unknown, defaults: AppConfig): AppConfig
       ? raw.clipboardAccessMode
       : 'legacy',
     clipboardFallback: raw.clipboardFallback === true,
+    clipboardAutoPriority: ['root', 'lsposed', 'root-first', 'lsposed-first'].includes(
+      String(raw.clipboardAutoPriority)
+    )
+      ? raw.clipboardAutoPriority
+      : 'legacy',
     backgroundRuntimeMode:
       raw.backgroundRuntimeMode === 'foreground' || raw.backgroundRuntimeMode === 'shizuku'
         ? raw.backgroundRuntimeMode

@@ -31,3 +31,16 @@ test('only unavailable providers fall through and results are reported', async (
     ['native', 'ok'],
   ]);
 });
+
+test('automatic privileged priority is explicit and ordered', () => {
+  expect(
+    providerOrder({
+      clipboardAccessMode: 'auto',
+      clipboardAutoPriority: 'lsposed-first',
+      enableShizukuClipboard: true,
+    })
+  ).toEqual(['lsposed', 'root', 'shizuku', 'native']);
+  expect(
+    providerOrder({ clipboardAccessMode: 'native', clipboardAutoPriority: 'root-first' })
+  ).toEqual(['native']);
+});

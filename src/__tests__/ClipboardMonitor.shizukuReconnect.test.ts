@@ -3,6 +3,11 @@ import type { LocalClipboard } from '../services/clipboard/LocalClipboard';
 import { setTimer, clearTimer } from 'native-timer';
 import { configService } from '../services/ConfigService';
 import { requireNativeModule } from 'expo-modules-core';
+import { subscribePrivilegedEvents } from '../services/clipboard/PrivilegedClipboard';
+jest.mock('../services/clipboard/PrivilegedClipboard', () => ({
+  subscribePrivilegedEvents: jest.fn(),
+  closePrivilegedRoot: jest.fn(),
+}));
 
 jest.mock('react-native', () => ({
   Platform: { OS: 'android' },
@@ -183,4 +188,35 @@ it('恢复时若旧轮询仍在读取，结束后仍须补读最新内容', asyn
   finishRead(null);
   for (let i = 0; i < 10; i++) await Promise.resolve();
   expect(changed).toHaveBeenCalledWith(content);
+});
+
+it('switches from Shizuku to Root, invalidates old listener and resumes on native recovery', async () => {
+  const clean = jest.fn(async () => {});
+  let ready: (() => void) | undefined;
+  jest
+    .mocked(subscribePrivilegedEvents)
+    .mockImplementation(async (_mode, _change, _lost, available) => {
+      ready = available;
+      return clean;
+    });
+  await monitor.start();
+  const stale = events.get('onPrimaryClipChanged')!;
+  jest.mocked(configService.getConfig).mockResolvedValue({
+    clipboardAccessMode: 'root',
+  } as Awaited<ReturnType<typeof configService.getConfig>>);
+  await monitor.refreshListeningMode();
+  expect(native.stopPrimaryClipChangedListener).toHaveBeenCalled();
+  expect(subscribePrivilegedEvents).toHaveBeenCalledWith(
+    'root',
+    expect.any(Function),
+    expect.any(Function),
+    expect.any(Function)
+  );
+  const reads = readClipboard.mock.calls.length;
+  stale();
+  expect(readClipboard).toHaveBeenCalledTimes(reads);
+  ready?.();
+  expect(clearTimer).toHaveBeenCalled();
+  await monitor.stop();
+  expect(clean).toHaveBeenCalledTimes(1);
 });

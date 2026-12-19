@@ -368,7 +368,7 @@ export const BackgroundSettings = ({ showMessage }: SettingsModuleProps) => {
   const changeAccess = (mode: ClipboardAccessMode) => {
     const apply = async () => {
       try {
-        if (mode !== 'root') closePrivilegedRoot();
+        if (mode !== 'root' && mode !== 'auto') closePrivilegedRoot();
         await updateModule('clipboard', {
           clipboardAccessMode: mode,
           ...(mode === 'shizuku' ? { enableShizukuClipboard: true } : {}),
@@ -434,6 +434,40 @@ export const BackgroundSettings = ({ showMessage }: SettingsModuleProps) => {
               value={config.clipboardAccessMode}
               onChange={changeAccess}
             />
+            {config.clipboardAccessMode === 'auto' && (
+              <SettingDropdown
+                label={t('settings.autoPriority')}
+                options={(
+                  ['legacy', 'root', 'lsposed', 'root-first', 'lsposed-first'] as const
+                ).map((value) => ({
+                  value,
+                  label: t(`settings.priority_${value}`),
+                }))}
+                value={config.clipboardAutoPriority ?? 'legacy'}
+                onChange={(value) => {
+                  const apply = async () => {
+                    try {
+                      await updateModule('clipboard', { clipboardAutoPriority: value });
+                    } catch (error: unknown) {
+                      showMessage(
+                        error instanceof Error ? error.message : t('common.setFailed'),
+                        'error'
+                      );
+                    }
+                  };
+                  if (value === 'legacy') void apply();
+                  else
+                    Alert.alert(
+                      t('settings.privilegedConsentTitle'),
+                      t('settings.privilegedConsentMessage'),
+                      [
+                        { text: t('common.cancel'), style: 'cancel' },
+                        { text: t('common.confirmEnable'), onPress: apply },
+                      ]
+                    );
+                }}
+              />
+            )}
             <SettingSwitch
               label={t('settings.clipboardFallback')}
               description={t('settings.clipboardFallbackDesc')}
