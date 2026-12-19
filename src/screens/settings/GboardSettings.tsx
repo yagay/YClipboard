@@ -13,6 +13,7 @@ import {
   getGboardStatus,
   previewGboardHistory,
   probeGboardHooks,
+  restartGboard,
   type GboardDiagnostics,
   saveGboardSettings,
   unavailableGboardStatus,
@@ -100,6 +101,32 @@ export const GboardSettings = ({ showMessage }: SettingsModuleProps) => {
     });
   };
 
+  const restartKeyboard = () => {
+    Alert.alert(
+      t('settings.gboardRestart', { defaultValue: '重启 Gboard' }),
+      t('settings.gboardRestartConfirm', { defaultValue: '键盘会暂时关闭。重新打开键盘后，LSPosed 将重新加载 Hook。不会清除键盘数据。' }),
+      [
+        { text: t('common.cancel'), style: 'cancel' },
+        {
+          text: t('settings.gboardRestart', { defaultValue: '重启 Gboard' }),
+          onPress: () => void perform(async () => {
+            const result = await restartGboard();
+            if (!active.current) return;
+            const ok = result.status === 'ok';
+            showMessageRef.current(
+              ok
+                ? t('settings.gboardRestartSuccess', { defaultValue: 'Gboard 已停止，重新打开键盘以加载 Hook' })
+                : t('settings.gboardRestartFailed', { defaultValue: '重启失败，请检查 Root 权限和 LSPosed 作用域' }) + ' (' + result.status + ')',
+              ok ? 'success' : 'error'
+            );
+            setStatus(await getGboardStatus());
+            setDiagnostics({ status: 'unavailable' });
+          }),
+        },
+      ]
+    );
+  };
+
   const showPreview = () =>
     void perform(async () => {
       setPreview([]);
@@ -170,6 +197,14 @@ export const GboardSettings = ({ showMessage }: SettingsModuleProps) => {
           }
           buttonText={t('settings.gboardRefresh')}
           onPress={() => void refresh()}
+          loading={busy}
+        />
+        <SettingAction
+          label={t('settings.gboardRestart', { defaultValue: '重启 Gboard' })}
+          description={t('settings.gboardRestartDesc', { defaultValue: '重新启动键盘进程以加载最新 Hook，不清除数据' })}
+          buttonText={t('settings.gboardRestart', { defaultValue: '重启 Gboard' })}
+          onPress={restartKeyboard}
+          disabled={busy || !status.installed || !status.scoped}
           loading={busy}
         />
         <SettingItem
