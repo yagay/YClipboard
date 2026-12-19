@@ -531,16 +531,25 @@ internal class GboardNativeList(
         outgoing.forEach { item ->
             val id = GboardMerge.virtualId(item.text)
             if (!ids.add(id)) return original
-            val entry = modelFrom(context, target.converter, item.text, id, item.timestamp) ?: return original
+            val entry = modelFrom(context, target.converter, item.text, id, item.timestamp, itemType = if (item.pinned) 1 else 0) ?: return original
             if (target.id.getLong(entry) != id || target.text.invoke(entry)?.toString() != item.text ||
-                target.itemType.invoke(entry) != 0 || (target.sensitive?.invoke(entry) == true) ||
+                target.itemType.invoke(entry) != (if (item.pinned) 1 else 0) || (target.sensitive?.invoke(entry) == true) ||
                 epoch(target, entry) != item.timestamp) return original
             additions.add(entry)
         }
         if (!active() || !policy().mergeHistory || outgoing.any { !safe(it.text, policy().protectSensitive) }) return original
         // Sort only the recent section using real native/virtual timestamps.
         // Pinned and promotional sections keep their native order and objects.
-        val output = sortRecent(target, original, range, nativeRecent + additions)
+        val pinnedAdditions = additions.filter { target.itemType.invoke(it) == 1 }
+        val recentAdditions = additions.filter { target.itemType.invoke(it) == 0 }
+        val withRecent = sortRecent(target, original, range, nativeRecent + recentAdditions)
+        val pinHeader = withRecent.indexOfFirst { it === target.pinnedHeader }
+        if (pinHeader < 0) return original
+        val output = ArrayList<Any?>(withRecent.size + pinnedAdditions.size).apply {
+            addAll(withRecent.subList(0, pinHeader + 1))
+            addAll(pinnedAdditions)
+            addAll(withRecent.subList(pinHeader + 1, withRecent.size))
+        }
         converted.addAndGet(additions.size)
         injected.set(additions.size)
         onMerged(additions.size)
