@@ -380,6 +380,12 @@ export function HistoryScreen() {
     setSavingFavorite(true);
     try {
       const profileHash = await calculateTextHash(text);
+      if (editingFavorite && editingFavorite.text === text) {
+        setFavoriteEditorOpen(false);
+        setEditingFavorite(null);
+        setFavoriteDraft('');
+        return;
+      }
       const existing = await historyStorage.getItem(profileHash);
       if (editingFavorite && editingFavorite.profileHash !== profileHash && existing && !existing.isDeleted) {
         showMessage('相同内容已存在', 'info');
@@ -395,6 +401,7 @@ export function HistoryScreen() {
       }
       if (editingFavorite && editingFavorite.profileHash !== profileHash) {
         await historyStorage.softDeleteItem(editingFavorite.profileHash);
+        await loadItems();
       }
       setEditingFavorite(null);
       setFavoriteDraft('');
@@ -407,7 +414,7 @@ export function HistoryScreen() {
     } finally {
       setSavingFavorite(false);
     }
-  }, [favoriteDraft, savingFavorite, editingFavorite, addItems, toggleStar, showMessage]);
+  }, [favoriteDraft, savingFavorite, editingFavorite, addItems, toggleStar, showMessage, loadItems]);
 
   const handleEditFavorite = useCallback((item: HistoryItem) => {
     if (item.type !== 'Text' || !item.starred) return;
