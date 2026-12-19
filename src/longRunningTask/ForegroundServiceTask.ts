@@ -19,6 +19,7 @@ import { configService } from '../services/ConfigService';
 import { backgroundRuntimeState } from '../services/BackgroundRuntimeState';
 import { acquireStartupOverlay } from '../services/overlay/OverlayManager';
 import { nativeSleep } from 'native-timer';
+import { runtimePolicy } from '../services/BackgroundRuntimePolicy';
 import type { AppConfig } from '../types/storage';
 
 export interface ForegroundServiceStartupDependencies {
@@ -140,14 +141,14 @@ class ForegroundServiceTask extends LongRunningTask {
       !ForegroundService.getStopReason() &&
       !!config?.enableBackgroundTasks &&
       !!(config?.enableBackgroundDownload || config?.enableBackgroundUpload) &&
-      !!config?.enableForegroundNotification
+      runtimePolicy(config).foregroundNotification
     );
   }
 
   /** 根据当前配置决定启动或停止服务 */
   private async _refresh(): Promise<void> {
     const config = await configService.getConfig();
-    ForegroundService.setStickyEnabled(config.enableForegroundServiceSticky !== false);
+    ForegroundService.setStickyEnabled(runtimePolicy(config).sticky);
     if (this._running && this._configAllowsService(config)) {
       try {
         await this._startService();

@@ -247,3 +247,17 @@ test('changing Sticky on a running service updates the policy without restarting
   expect(ForegroundService.stopService).not.toHaveBeenCalled();
   expect(ForegroundService.startHeadlessRuntime).not.toHaveBeenCalled();
 });
+
+test('explicit runtime enables foreground and sticky without changing saved legacy flags', async () => {
+  jest.mocked(configService.getConfig).mockResolvedValue({
+    backgroundRuntimeMode: 'root',
+    enableBackgroundTasks: true,
+    enableBackgroundUpload: true,
+    enableForegroundNotification: false,
+    enableForegroundServiceSticky: false,
+  } as AppConfig);
+  jest.mocked(ForegroundService.isRunning).mockReturnValue(true);
+  await foregroundServiceTask.start();
+  expect(ForegroundService.setStickyEnabled).toHaveBeenLastCalledWith(true);
+  expect(ForegroundService.stopService).not.toHaveBeenCalled();
+});

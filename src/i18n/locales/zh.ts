@@ -211,9 +211,20 @@ const zh = {
     showImageCopyButtonDesc: '在历史记录的图片项显示复制到剪贴板按钮',
     // 后台任务
     backgroundTasksSection: '后台任务',
-    clipboardAccessMode: '后台读取方式（Root / LSPosed）',
-    clipboardAccessModeDesc:
-      '选择 Root 或 LSPosed 即可独立读取剪贴板，无需同时开启 Shizuku 或悬浮窗。两种模式均待真机验证。',
+    clipboardAccessMode: '后台读取方式',
+    clipboardAccessModeDesc: '选择一种读取方式；Root 和 LSPosed 均待真机验证。',
+    providerOrder: '配置的读取顺序：{{order}}',
+    accessHint_root: 'Root：需在 Root 管理器中授权 YClipboard。',
+    accessHint_lsposed: 'LSPosed：启用模块并勾选系统界面（SystemUI）作用域。',
+    accessHint_shizuku: 'Shizuku：需启动并授权；可在权限页面检查。',
+    accessHint_overlay: '悬浮窗：需授予显示在其他应用上层权限。',
+    accessHint_native: '系统原生：Android 后台读取受到系统限制。',
+    fallbackCandidateDesc: '按配置的顺序参与自动选择或失败回退，不需要另设主模式。',
+    shizukuGrantSelected: '已选择 Shizuku，授权后可自动连接，无需重新选择。',
+    runtimeHint_legacy: '保留原版保活和恢复开关；前台服务启动失败时可借用已授权的悬浮窗重试。',
+    runtimeHint_foreground: '自动使用常驻前台服务和系统 Sticky 恢复，不启用独立守护或悬浮窗保活。',
+    runtimeHint_shizuku: '自动使用前台服务、Sticky 和 Shizuku 恢复；需要 Shizuku 授权。',
+    runtimeHint_root: '自动使用前台服务、Sticky 和 Root 独立守护；需要 Root 授权。',
     autoPriority: '自动模式优先级',
     priority_legacy: '仅原有方式',
     priority_root: 'Root → 原有方式',
@@ -224,8 +235,7 @@ const zh = {
     clipboardFileSyncDesc:
       '允许已选择的 Root 或 LSPosed 读取复制的单个文件，并按同步设置上传或自动复制远程文件。默认关闭。',
     clipboardFallback: '允许失败回退',
-    clipboardFallbackDesc:
-      '手动选择的方式不可用时，允许使用下方已启用的原有方式；自动模式根据你确认的优先级选择。',
+    clipboardFallbackDesc: '主方式不可用时，尝试下方已选的候选方式及系统原生接口。',
     privilegedConsentTitle: '启用特权剪贴板访问？',
     privilegedConsentMessage:
       '仅在你选择此模式后访问剪贴板，系统标记为敏感的内容不读取。Root 和 LSPosed 需要分别授权或启用，尚需真机验证。',
@@ -237,8 +247,7 @@ const zh = {
     provider_overlay: '悬浮窗口',
     provider_native: '系统原生',
     runtimeMode: '后台运行策略',
-    runtimeModeDesc:
-      'Root 独立守护仅负责授权后的 Headless 异常恢复，不在 Root 进程中保存账号或同步内容。',
+    runtimeModeDesc: '与剪贴板读取方式独立。守护仅负责恢复应用后台服务。',
     runtimeRoot: 'Root 独立守护',
     runtimeForeground: '前台服务',
     clipboardAccessSection: '后台剪贴板读取',

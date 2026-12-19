@@ -18,6 +18,7 @@ import {
 } from './JustSetHash';
 import { updateForegroundNotification } from '../notification/ForegroundNotification';
 import { historyService } from '../history/HistoryService';
+import { isClipboardFileSyncEnabled } from '../clipboard/ProviderPolicy';
 import { localClipboard } from '../clipboard/LocalClipboard';
 import { calculateTextHash } from '../../utils/hash';
 import i18n from '@/i18n';
@@ -167,7 +168,7 @@ class ClipboardChangedHandler {
     if (
       content.type !== 'Text' &&
       content.type !== 'Image' &&
-      !(content.type === 'File' && config.enableClipboardFileSync)
+      !(content.type === 'File' && isClipboardFileSyncEnabled(config))
     )
       return;
     if (content.type !== 'Text' && (config.autoCopyTextOnly || !content.fileUri)) return;

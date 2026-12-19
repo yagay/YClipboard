@@ -7,6 +7,7 @@ import {
 import { useStatisticsRecords } from '@/hooks/useStatisticsRecords';
 import { useSyncedState } from '@/hooks/useSyncedState';
 import { useTheme } from '@/hooks/useTheme';
+import { modePermissionRequirements } from '@/services/BackgroundRuntimePolicy';
 import { configService } from '@/services/ConfigService';
 import { formatLifetimeRecord } from '@/services/statistics/statisticsFormatting';
 import { useSettingsStore } from '@/stores';
@@ -241,14 +242,16 @@ export const LogsAndDebugSettings = ({ showMessage }: SettingsModuleProps) => {
           onChange={handleToggleDebugMode}
         />
 
-        {localDebugModeEnabled && Platform.OS === 'android' && (
-          <SettingSwitch
-            label={t('settings.debugOverlay')}
-            description={t('settings.debugOverlayDesc')}
-            value={localDebugOverlayVisible}
-            onChange={handleToggleDebugOverlayVisible}
-          />
-        )}
+        {localDebugModeEnabled &&
+          Platform.OS === 'android' &&
+          modePermissionRequirements(config).debugOverlay && (
+            <SettingSwitch
+              label={t('settings.debugOverlay')}
+              description={t('settings.debugOverlayDesc')}
+              value={localDebugOverlayVisible}
+              onChange={handleToggleDebugOverlayVisible}
+            />
+          )}
 
         {localDebugModeEnabled && (
           <SettingSwitch

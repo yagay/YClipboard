@@ -34,9 +34,34 @@ export function providerOrder(config: Partial<Settings> | null): ClipboardProvid
     return [...privileged, ...legacy];
   }
   if (!['root', 'lsposed', 'shizuku', 'overlay', 'native'].includes(mode)) return ['native'];
-  return config?.clipboardFallback
+  return mode !== 'native' && config?.clipboardFallback
     ? [mode, ...legacy.filter((provider) => provider !== mode)]
     : [mode];
+}
+
+/**
+ * UI and clipboard transport share providerOrder. Legacy toggles are only candidate
+ * switches, never a second enable switch for an explicitly selected provider.
+ */
+export function clipboardModeOptions(config: Partial<Settings> | null) {
+  const mode = config?.clipboardAccessMode ?? 'legacy';
+  const order = providerOrder(config);
+  const canFallback = mode !== 'legacy' && mode !== 'auto' && mode !== 'native';
+  const showCandidates =
+    mode === 'legacy' || mode === 'auto' || (canFallback && config?.clipboardFallback === true);
+  return {
+    mode,
+    order,
+    canFallback,
+    showShizukuCandidate: showCandidates && mode !== 'shizuku',
+    showOverlayCandidate: showCandidates && mode !== 'overlay',
+    supportsFiles: order.some((provider) => provider === 'root' || provider === 'lsposed'),
+  };
+}
+
+/** File synchronization is effective only when an eligible provider is configured. */
+export function isClipboardFileSyncEnabled(config: Partial<AppConfig> | null): boolean {
+  return config?.enableClipboardFileSync === true && clipboardModeOptions(config).supportsFiles;
 }
 
 /** Valid empty/sensitive clipboard results must never trigger another provider. */

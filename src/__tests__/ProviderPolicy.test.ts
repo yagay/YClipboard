@@ -44,3 +44,14 @@ test('automatic privileged priority is explicit and ordered', () => {
     providerOrder({ clipboardAccessMode: 'native', clipboardAutoPriority: 'root-first' })
   ).toEqual(['native']);
 });
+
+test('explicit native never falls back to privileged legacy settings', () => {
+  expect(
+    providerOrder({
+      clipboardAccessMode: 'native',
+      clipboardFallback: true,
+      enableShizukuClipboard: true,
+      enableClipboardOverlay: true,
+    })
+  ).toEqual(['native']);
+});

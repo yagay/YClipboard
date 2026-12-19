@@ -9,6 +9,8 @@ import { Alert, Platform } from 'react-native';
 import { BackgroundSettings } from '../screens/settings/BackgroundSettings';
 import { requestServiceRuntime } from '../services/ServiceRuntime';
 import { useSettingsStore } from '../stores';
+import { configService } from '../services/ConfigService';
+import { DEFAULT_APP_CONFIG, type AppConfig } from '../types/storage';
 
 jest.mock('../components/settings', () => ({
   SettingsSection: 'section',
@@ -18,10 +20,17 @@ jest.mock('../components/settings', () => ({
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 jest.mock('../stores', () => ({ useSettingsStore: jest.fn() }));
 jest.mock('../services/ServiceRuntime', () => ({ requestServiceRuntime: jest.fn() }));
-jest.mock('../services/ConfigService', () => ({ configService: {} }));
+jest.mock('../services/ConfigService', () => ({ configService: { updateModule: jest.fn() } }));
 jest.mock('../utils/notificationPermission', () => ({ requestNotificationPermission: jest.fn() }));
-jest.mock('clipboard-overlay', () => ({}));
-jest.mock('shizuku-clipboard', () => ({}));
+jest.mock('clipboard-overlay', () => ({
+  hasOverlayPermission: jest.fn(() => false),
+  requestOverlayPermission: jest.fn(),
+}));
+jest.mock('shizuku-clipboard', () => ({
+  isShizukuAvailable: jest.fn(() => true),
+  hasShizukuPermission: jest.fn(() => false),
+  requestShizukuPermission: jest.fn(() => true),
+}));
 
 const mockEnable = jest.fn();
 const mockPause = jest.fn();
@@ -32,7 +41,10 @@ let previousAct: boolean | undefined;
 function toggle() {
   return root.root.findAllByType('setting-switch')[0];
 }
-async function render(paused: boolean, config = { enableBackgroundTasks: paused }) {
+async function render(
+  paused: boolean,
+  config: Partial<AppConfig> = { enableBackgroundTasks: paused }
+) {
   (useSettingsStore as unknown as jest.Mock).mockReturnValue({
     config,
     isTempDisabledBackgroundTasks: paused,
@@ -48,6 +60,7 @@ beforeEach(() => {
   previousAct = testGlobal.IS_REACT_ACT_ENVIRONMENT;
   testGlobal.IS_REACT_ACT_ENVIRONMENT = true;
   (requestServiceRuntime as jest.Mock).mockResolvedValue(undefined);
+  jest.mocked(configService.updateModule).mockResolvedValue(DEFAULT_APP_CONFIG);
 });
 afterEach(async () => {
   await act(async () => root?.unmount());
@@ -131,12 +144,127 @@ it.each(['root', 'lsposed'] as const)('严格 %s 模式不显示无关的旧读�
       enableBackgroundTasks: true,
       clipboardAccessMode: mode,
       clipboardFallback: false,
-    } as { enableBackgroundTasks: boolean });
+    });
     const labels = root.root
       .findAllByType('setting-switch')
       .map((item: { props: { label: string } }) => item.props.label);
     expect(labels).not.toContain('settings.clipboardOverlay');
     expect(labels).not.toContain('settings.shizukuClipboard');
+  } finally {
+    Platform.OS = original;
+  }
+});
+
+function settingLabels() {
+  return root.root
+    .findAllByType('setting-switch')
+    .map((item: { props: { label: string } }) => item.props.label);
+}
+
+it.each([
+  ['root', false, true, true, false, false],
+  ['lsposed', true, true, true, true, true],
+  ['shizuku', true, false, true, false, true],
+  ['overlay', true, false, true, true, false],
+  ['native', true, false, false, false, false],
+  ['legacy', true, false, false, true, true],
+  ['auto', false, false, false, true, true],
+] as const)(
+  'mode %s exposes only effective controls',
+  async (mode, fallback, file, canFallback, shizuku, overlay) => {
+    const original = Platform.OS;
+    Platform.OS = 'android';
+    try {
+      await render(false, {
+        enableBackgroundTasks: true,
+        clipboardAccessMode: mode,
+        clipboardFallback: fallback,
+      });
+      const labels = settingLabels();
+      expect(labels.includes('settings.clipboardFileSync')).toBe(file);
+      expect(labels.includes('settings.clipboardFallback')).toBe(canFallback);
+      expect(labels.includes('settings.shizukuClipboard')).toBe(shizuku);
+      expect(labels.includes('settings.clipboardOverlay')).toBe(overlay);
+    } finally {
+      Platform.OS = original;
+    }
+  }
+);
+
+it.each(['root', 'foreground', 'shizuku', 'legacy'] as const)(
+  'runtime %s shows only independently configurable controls',
+  async (mode) => {
+    const original = Platform.OS;
+    Platform.OS = 'android';
+    try {
+      await render(false, { enableBackgroundTasks: true, backgroundRuntimeMode: mode });
+      const labels = settingLabels();
+      expect(labels.includes('settings.foregroundNotification')).toBe(mode === 'legacy');
+      expect(labels.includes('settings.foregroundServiceSticky')).toBe(mode === 'legacy');
+      expect(labels.includes('settings.overlayKeepAlive')).toBe(mode === 'legacy');
+      expect(labels.includes('settings.shizukuRecovery')).toBe(mode === 'legacy');
+      expect(labels).toContain('settings.tileRecovery');
+    } finally {
+      Platform.OS = original;
+    }
+  }
+);
+
+it('explicit overlay selection persists only the mode before requesting permission', async () => {
+  const original = Platform.OS;
+  Platform.OS = 'android';
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  try {
+    await render(false, { enableBackgroundTasks: true, enableClipboardOverlay: false });
+    await act(async () => {
+      root.root.findAllByType('setting-dropdown')[0].props.onChange('overlay');
+    });
+    await act(async () => {
+      await alert.mock.calls[0][2]![1].onPress?.();
+    });
+    expect(configService.updateModule).toHaveBeenCalledWith('clipboard', {
+      clipboardAccessMode: 'overlay',
+    });
+  } finally {
+    Platform.OS = original;
+  }
+});
+
+it('runtime selection keeps original switches saved rather than overwriting them', async () => {
+  const original = Platform.OS;
+  Platform.OS = 'android';
+  try {
+    await render(false, {
+      enableBackgroundTasks: true,
+      enableShizukuRecovery: true,
+      enableOverlayKeepAlive: true,
+      enableForegroundNotification: false,
+    });
+    await act(async () => {
+      await root.root
+        .findAllByType('setting-dropdown')
+        .find((item: { props: { label: string } }) => item.props.label === 'settings.runtimeMode')
+        .props.onChange('root');
+    });
+    expect(configService.updateModule).toHaveBeenCalledWith('background', {
+      backgroundRuntimeMode: 'root',
+    });
+  } finally {
+    Platform.OS = original;
+  }
+});
+
+it('auto with a privileged priority exposes file sync but not a redundant fallback switch', async () => {
+  const original = Platform.OS;
+  Platform.OS = 'android';
+  try {
+    await render(false, {
+      enableBackgroundTasks: true,
+      clipboardAccessMode: 'auto',
+      clipboardAutoPriority: 'lsposed-first',
+    });
+    expect(settingLabels()).toContain('settings.clipboardFileSync');
+    expect(settingLabels()).not.toContain('settings.clipboardFallback');
   } finally {
     Platform.OS = original;
   }

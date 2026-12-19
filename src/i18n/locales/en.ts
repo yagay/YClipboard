@@ -220,9 +220,26 @@ const en: DeepString<typeof zh> = {
     showImageCopyButtonDesc: 'Show a copy-to-clipboard button on image history items',
     // Background tasks
     backgroundTasksSection: 'Background Tasks',
-    clipboardAccessMode: 'Background read method (Root / LSPosed)',
-    clipboardAccessModeDesc:
-      'Root and LSPosed read independently of Shizuku and overlays. Both are experimental and require device testing.',
+    clipboardAccessMode: 'Background read method',
+    clipboardAccessModeDesc: 'Choose a read method. Root and LSPosed still require device testing.',
+    providerOrder: 'Configured read order: {{order}}',
+    accessHint_root: 'Root: authorize YClipboard in your root manager.',
+    accessHint_lsposed: 'LSPosed: enable the module and select SystemUI scope.',
+    accessHint_shizuku: 'Shizuku: start and authorize it; check Permissions.',
+    accessHint_overlay: 'Overlay: grant permission to display over other apps.',
+    accessHint_native: 'Native: Android restricts background clipboard access.',
+    fallbackCandidateDesc:
+      'Participates in automatic selection or fallback in the configured order.',
+    shizukuGrantSelected:
+      'Shizuku selected. Grant permission to reconnect without selecting it again.',
+    runtimeHint_legacy:
+      'Original customizable keep-alive and recovery. Service startup may retry using an authorized overlay.',
+    runtimeHint_foreground:
+      'Uses the foreground service and sticky recovery automatically, without a separate guardian or overlay keep-alive.',
+    runtimeHint_shizuku:
+      'Uses foreground service, sticky recovery and Shizuku recovery automatically. Shizuku authorization required.',
+    runtimeHint_root:
+      'Uses foreground service, sticky recovery and the Root guardian automatically. Root authorization required.',
     autoPriority: 'Automatic mode priority',
     priority_legacy: 'Existing methods only',
     priority_root: 'Root → existing methods',
@@ -234,7 +251,7 @@ const en: DeepString<typeof zh> = {
       'Allow the selected Root or LSPosed provider to read a copied single file and synchronize it according to upload/download settings. Off by default.',
     clipboardFallback: 'Allow fallback',
     clipboardFallbackDesc:
-      'If the selected method is unavailable, allow enabled existing methods below. Auto uses your confirmed priority.',
+      'If the main provider is unavailable, try the enabled candidates below and the native API.',
     privilegedConsentTitle: 'Enable privileged clipboard access?',
     privilegedConsentMessage:
       'Clipboard access uses this mode only after you select it. Sensitive clips are excluded. Root and LSPosed require separate authorization and device testing.',
@@ -247,7 +264,7 @@ const en: DeepString<typeof zh> = {
     provider_native: 'Native',
     runtimeMode: 'Background runtime policy',
     runtimeModeDesc:
-      'Existing task runtime, foreground service, Shizuku recovery or Root daemon recovery. The sync engine remains under the app UID.',
+      'Independent of clipboard access. Guardians restore the app’s background service.',
     runtimeRoot: 'Root daemon',
     runtimeForeground: 'Foreground service',
     clipboardAccessSection: 'Background Clipboard Access',

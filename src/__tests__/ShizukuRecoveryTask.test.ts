@@ -213,3 +213,15 @@ it('Root daemon revokes capability on temporary stop', async () => {
   stateChanged();
   expect(setRootRecoveryEnabled).toHaveBeenLastCalledWith(false);
 });
+
+it('explicit Shizuku runtime does not depend on saved legacy recovery toggle', async () => {
+  (configService.getConfig as jest.Mock).mockResolvedValue({
+    ...enabledConfig,
+    backgroundRuntimeMode: 'shizuku',
+    enableShizukuRecovery: false,
+  });
+  await task.start();
+  expect(setRecoveryEnabled).toHaveBeenLastCalledWith(true);
+  changed({ ...enabledConfig, backgroundRuntimeMode: 'foreground' });
+  expect(setRecoveryEnabled).toHaveBeenLastCalledWith(false);
+});

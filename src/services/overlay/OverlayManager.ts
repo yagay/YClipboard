@@ -2,6 +2,9 @@ import { AppState, Platform } from 'react-native';
 import * as overlayModule from 'clipboard-overlay';
 import { setTimer, clearTimer } from 'native-timer';
 import { configService } from '../ConfigService';
+import { providerOrder } from '../clipboard/ProviderPolicy';
+import { runtimePolicy } from '../BackgroundRuntimePolicy';
+import type { AppConfig } from '@/types/storage';
 import { OverlayLifecycle } from './overlayLifecycle';
 
 const IDLE_TIMER_TAG = 'clipboard_overlay_idle';
@@ -20,6 +23,16 @@ const lifecycle = new OverlayLifecycle({
   onError: (error) => console.warn('[OverlayManager] Failed to update overlay:', error),
 });
 
+function effectiveOverlayConfig(config: AppConfig) {
+  const runtime = runtimePolicy(config);
+  return {
+    ...config,
+    enableClipboardOverlay: providerOrder(config).includes('overlay'),
+    enableOverlayKeepAlive: runtime.overlayKeepAlive,
+    enableStartupOverlay: runtime.startupOverlay,
+  };
+}
+
 let configRevision = 0;
 let initialized: Promise<void> | null = null;
 
@@ -27,7 +40,7 @@ if (Platform.OS === 'android') {
   void lifecycle.setForeground(AppState.currentState === 'active');
   configService.subscribe((config) => {
     configRevision += 1;
-    void lifecycle.updateConfig(config);
+    void lifecycle.updateConfig(effectiveOverlayConfig(config));
   });
   AppState.addEventListener('change', (state) => {
     void lifecycle.setForeground(state === 'active');
@@ -41,7 +54,8 @@ async function initialize(): Promise<void> {
       .getConfig()
       .then(async (config) => {
         // 不让较早的异步读取覆盖配置订阅已收到的新值。
-        if (revision === configRevision) await lifecycle.updateConfig(config);
+        if (revision === configRevision)
+          await lifecycle.updateConfig(effectiveOverlayConfig(config));
       })
       .catch((error) => {
         initialized = null;

@@ -307,6 +307,25 @@ describe('远程图片自动复制', () => {
     expect(localClipboard.setClipboardContent).not.toHaveBeenCalled();
   });
 
+  it.each(['native', 'shizuku', 'overlay', 'legacy', 'root', 'lsposed'] as const)(
+    'file autocopy follows effective mode %s, even with a saved file preference',
+    async (mode) => {
+      (configService.getConfig as jest.Mock).mockResolvedValue({
+        ...DEFAULT_APP_CONFIG,
+        autoSync: true,
+        clipboardAccessMode: mode,
+        enableClipboardFileSync: true,
+      });
+      (historyService.addRemoteContent as jest.Mock).mockResolvedValue({
+        fileUri: downloadedImage.fileUri,
+      });
+      await handler.processRemoteClipboardContent({ ...image, type: 'File' });
+      expect(localClipboard.setClipboardContent).toHaveBeenCalledTimes(
+        mode === 'root' || mode === 'lsposed' ? 1 : 0
+      );
+    }
+  );
+
   it.each(['File', 'Group'] as const)('不自动复制 %s 类型', async (type) => {
     (historyService.addRemoteContent as jest.Mock).mockResolvedValue({
       fileUri: downloadedImage.fileUri,

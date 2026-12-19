@@ -21,6 +21,7 @@ import {
 import { nativeSaveClipboardImageToFile } from 'native-util';
 import {
   providerOrder,
+  isClipboardFileSyncEnabled,
   runProviders,
   type ClipboardProvider,
 } from '@/services/clipboard/ProviderPolicy';
@@ -95,8 +96,7 @@ export async function dismissOverlay(): Promise<void> {
 async function shouldUseShizuku(): Promise<boolean> {
   if (Platform.OS !== 'android' || !shizukuModule) return false;
   const config = await configService.getConfig();
-  if (!providerOrder(config).includes('shizuku') && config?.enableShizukuClipboard !== true)
-    return false;
+  if (!providerOrder(config).includes('shizuku')) return false;
   if (!shizukuModule.isShizukuAvailable()) return false;
   if (!shizukuModule.hasShizukuPermission()) return false;
   return true;
@@ -114,13 +114,7 @@ export async function requestedEventProvider(): Promise<'root' | 'lsposed' | 'sh
 export async function isShizukuClipboardRequested(): Promise<boolean> {
   if (Platform.OS !== 'android') return false;
   const config = await configService.getConfig();
-  return (
-    (config?.clipboardAccessMode === 'shizuku' ||
-      config?.clipboardAccessMode === 'auto' ||
-      !config?.clipboardAccessMode ||
-      config.clipboardAccessMode === 'legacy') &&
-    config?.enableShizukuClipboard === true
-  );
+  return providerOrder(config).includes('shizuku');
 }
 
 /**
@@ -366,7 +360,7 @@ export async function saveFileToCacheAsync(): Promise<{
   fileSize: number;
 } | null> {
   const config = await configService.getConfig();
-  if (config?.enableClipboardFileSync !== true) return null;
+  if (!isClipboardFileSyncEnabled(config)) return null;
   const order = await currentProviderOrder();
   if (!order?.some((provider) => provider === 'root' || provider === 'lsposed')) return null;
   return runProviders<{

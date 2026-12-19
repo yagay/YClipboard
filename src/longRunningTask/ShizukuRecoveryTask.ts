@@ -5,6 +5,7 @@ import { getStopReason } from 'foreground-service';
 import { LongRunningTask } from './LongRunningTask';
 import { configService } from '../services/ConfigService';
 import { backgroundRuntimeState } from '../services/BackgroundRuntimeState';
+import { runtimePolicy } from '../services/BackgroundRuntimePolicy';
 import type { AppConfig } from '../types/storage';
 
 /** 守护只恢复用户允许的后台任务；原生注册与上传下载、剪贴板读取方式无关。 */
@@ -74,11 +75,7 @@ export class ShizukuRecoveryTask extends LongRunningTask {
   }
 
   private isConfigEnabled(config: AppConfig): boolean {
-    return (
-      config.enableBackgroundTasks &&
-      (config.backgroundRuntimeMode === 'root' ||
-        (config.backgroundRuntimeMode !== 'foreground' && config.enableShizukuRecovery === true))
-    );
+    return config.enableBackgroundTasks && runtimePolicy(config).recovery !== null;
   }
 
   private apply(): void {
@@ -89,7 +86,7 @@ export class ShizukuRecoveryTask extends LongRunningTask {
       this.isConfigEnabled(config) &&
       !backgroundRuntimeState.isTempDisabled() &&
       !getStopReason();
-    if (enabled && config?.backgroundRuntimeMode === 'root') {
+    if (enabled && runtimePolicy(config).recovery === 'root') {
       setRecoveryEnabled(false);
       setRootRecoveryEnabled(true);
     } else {

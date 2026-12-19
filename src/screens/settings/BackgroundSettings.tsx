@@ -1,6 +1,6 @@
 import { SettingsSection, SettingSwitch, SettingDropdown } from '@/components/settings';
-import { useSyncedState } from '@/hooks/useSyncedState';
 import { configService } from '@/services/ConfigService';
+import { useSyncedState } from '@/hooks/useSyncedState';
 import { requestServiceRuntime } from '@/services/ServiceRuntime';
 import { useSettingsStore } from '@/stores';
 import { requestNotificationPermission } from '@/utils/notificationPermission';
@@ -14,7 +14,12 @@ import {
   requestShizukuPermission,
 } from 'shizuku-clipboard';
 import type { SettingsModuleProps } from './types';
-import type { ClipboardAccessMode } from '@/services/clipboard/ProviderPolicy';
+import {
+  clipboardModeOptions,
+  providerOrder,
+  type ClipboardAccessMode,
+} from '@/services/clipboard/ProviderPolicy';
+import { runtimePolicy } from '@/services/BackgroundRuntimePolicy';
 import { closePrivilegedRoot } from '@/services/clipboard/PrivilegedClipboard';
 
 /** 后台任务及 Android 保活和剪贴板访问设置。 */
@@ -23,22 +28,32 @@ export const BackgroundSettings = ({ showMessage }: SettingsModuleProps) => {
 
   const {
     config,
-    updateModule,
     setEnableBackgroundDownload,
     setEnableBackgroundUpload,
-    setEnableClipboardOverlay,
     setEnableBackgroundTasks,
-    setEnableShizukuClipboard,
     isTempDisabledBackgroundTasks,
     setTempDisabledBackgroundTasks,
   } = useSettingsStore();
 
-  // Older or not-yet-loaded configs must never hide the provider selector.
-  const clipboardAccessMode: ClipboardAccessMode = config?.clipboardAccessMode ?? 'legacy';
-  const showLegacyAccessOptions =
-    clipboardAccessMode === 'legacy' ||
-    clipboardAccessMode === 'auto' ||
-    config?.clipboardFallback === true;
+  const access = clipboardModeOptions(config);
+  const clipboardAccessMode = access.mode;
+  const runtime = runtimePolicy(config);
+  const accessDescription = [
+    t('settings.clipboardAccessModeDesc'),
+    t('settings.providerOrder', {
+      order: access.order.map((provider) => t(`settings.provider_${provider}`)).join(' → '),
+    }),
+    ...access.order
+      .filter(
+        (provider) =>
+          provider === 'root' ||
+          provider === 'lsposed' ||
+          provider === 'shizuku' ||
+          provider === 'overlay'
+      )
+      .map((provider) => t(`settings.accessHint_${provider}`)),
+    ...(clipboardAccessMode === 'native' ? [t('settings.accessHint_native')] : []),
+  ].join('\n');
 
   const [localBackgroundDownloadEnabled, setLocalBackgroundDownloadEnabled] = useState(
     config?.enableBackgroundDownload ?? false
@@ -215,8 +230,8 @@ export const BackgroundSettings = ({ showMessage }: SettingsModuleProps) => {
     }
   };
 
-  /** 两个 Shizuku 开关共用运行检查、授权和引导；授权后需再次开启。 */
-  const ensureShizukuReady = (): boolean => {
+  /** 模式选择和原版开关共用授权检查；已保存的模式授权后无需再次选择。 */
+  const ensureShizukuReady = (selected = false): boolean => {
     if (Platform.OS !== 'android') return false;
     if (!isShizukuAvailable()) {
       Alert.alert(t('settings.shizukuNotRunningTitle'), t('settings.shizukuNotRunningMessage'), [
@@ -236,7 +251,10 @@ export const BackgroundSettings = ({ showMessage }: SettingsModuleProps) => {
         );
         return false;
       }
-      showMessage(t('settings.shizukuGrantThenEnable'), 'info');
+      showMessage(
+        t(selected ? 'settings.shizukuGrantSelected' : 'settings.shizukuGrantThenEnable'),
+        'info'
+      );
       return false;
     }
     return true;
@@ -291,13 +309,14 @@ export const BackgroundSettings = ({ showMessage }: SettingsModuleProps) => {
           {
             text: t('settings.confirmOk'),
             onPress: async () => {
-              if (!hasOverlayPermission()) {
+              if (clipboardAccessMode === 'legacy' && !hasOverlayPermission()) {
                 requestOverlayPermission();
                 return;
               }
               setLocalClipboardOverlayEnabled(true);
               try {
-                await setEnableClipboardOverlay(true);
+                await configService.updateModule('clipboard', { enableClipboardOverlay: true });
+                if (!hasOverlayPermission()) requestOverlayPermission();
               } catch (error: unknown) {
                 setLocalClipboardOverlayEnabled(false);
                 showMessage(
@@ -315,7 +334,7 @@ export const BackgroundSettings = ({ showMessage }: SettingsModuleProps) => {
     setLocalClipboardOverlayEnabled(enabled);
 
     try {
-      await setEnableClipboardOverlay(enabled);
+      await configService.updateModule('clipboard', { enableClipboardOverlay: enabled });
     } catch (error: unknown) {
       setLocalClipboardOverlayEnabled(!enabled);
       showMessage(error instanceof Error ? error.message : t('common.setFailed'), 'error');
@@ -324,11 +343,12 @@ export const BackgroundSettings = ({ showMessage }: SettingsModuleProps) => {
 
   // 处理切换 Shizuku 获取剪贴板
   const handleToggleShizukuClipboard = async (enabled: boolean) => {
-    if (enabled && !ensureShizukuReady()) return;
+    if (enabled && clipboardAccessMode === 'legacy' && !ensureShizukuReady()) return;
 
     setLocalShizukuClipboardEnabled(enabled);
     try {
-      await setEnableShizukuClipboard(enabled);
+      await configService.updateModule('clipboard', { enableShizukuClipboard: enabled });
+      if (enabled && clipboardAccessMode !== 'legacy') ensureShizukuReady(true);
     } catch (error: unknown) {
       setLocalShizukuClipboardEnabled(!enabled);
       showMessage(error instanceof Error ? error.message : t('common.setFailed'), 'error');
@@ -348,7 +368,9 @@ export const BackgroundSettings = ({ showMessage }: SettingsModuleProps) => {
             onPress: async () => {
               setLocalForegroundNotification(false);
               try {
-                await updateModule('background', { enableForegroundNotification: false });
+                await configService.updateModule('background', {
+                  enableForegroundNotification: false,
+                });
               } catch (error: unknown) {
                 setLocalForegroundNotification(true);
                 showMessage(
@@ -365,7 +387,7 @@ export const BackgroundSettings = ({ showMessage }: SettingsModuleProps) => {
 
     setLocalForegroundNotification(true);
     try {
-      await updateModule('background', { enableForegroundNotification: true });
+      await configService.updateModule('background', { enableForegroundNotification: true });
       await requestNotificationPermission();
     } catch (error: unknown) {
       setLocalForegroundNotification(false);
@@ -375,26 +397,27 @@ export const BackgroundSettings = ({ showMessage }: SettingsModuleProps) => {
   const changeAccess = (mode: ClipboardAccessMode) => {
     const apply = async () => {
       try {
-        if (mode !== 'root' && mode !== 'auto') closePrivilegedRoot();
-        await updateModule('clipboard', {
-          clipboardAccessMode: mode,
-          ...(mode === 'shizuku' ? { enableShizukuClipboard: true } : {}),
-          ...(mode === 'overlay' ? { enableClipboardOverlay: true } : {}),
-        });
+        // Selecting a provider is sufficient; do not overwrite the legacy candidates.
+        const saved = await configService.updateModule('clipboard', { clipboardAccessMode: mode });
+        if (!providerOrder(saved).includes('root')) {
+          closePrivilegedRoot();
+        }
+        if (mode === 'shizuku') ensureShizukuReady(true);
+        if (mode === 'overlay' && !hasOverlayPermission()) requestOverlayPermission();
       } catch (error: unknown) {
         showMessage(error instanceof Error ? error.message : t('common.setFailed'), 'error');
       }
     };
-    if (mode === 'shizuku' && !ensureShizukuReady()) return;
-    if (mode === 'overlay' && !hasOverlayPermission()) {
-      requestOverlayPermission();
-      return;
-    }
-    if (mode === 'root' || mode === 'lsposed') {
-      Alert.alert(t('settings.privilegedConsentTitle'), t('settings.privilegedConsentMessage'), [
-        { text: t('common.cancel'), style: 'cancel' },
-        { text: t('common.confirmEnable'), onPress: apply },
-      ]);
+    if (mode === 'root' || mode === 'lsposed' || mode === 'overlay') {
+      const overlay = mode === 'overlay';
+      Alert.alert(
+        t(overlay ? 'settings.enableClipboardOverlayTitle' : 'settings.privilegedConsentTitle'),
+        t(overlay ? 'settings.enableClipboardOverlayMessage' : 'settings.privilegedConsentMessage'),
+        [
+          { text: t('common.cancel'), style: 'cancel' },
+          { text: t('common.confirmEnable'), onPress: apply },
+        ]
+      );
       return;
     }
     void apply();
@@ -431,7 +454,7 @@ export const BackgroundSettings = ({ showMessage }: SettingsModuleProps) => {
           <>
             <SettingDropdown<ClipboardAccessMode>
               label={t('settings.clipboardAccessMode')}
-              description={t('settings.clipboardAccessModeDesc')}
+              description={accessDescription}
               options={(
                 ['legacy', 'auto', 'root', 'lsposed', 'shizuku', 'overlay', 'native'] as const
               ).map((value) => ({
@@ -452,10 +475,13 @@ export const BackgroundSettings = ({ showMessage }: SettingsModuleProps) => {
                   label: t(`settings.priority_${value}`),
                 }))}
                 value={config?.clipboardAutoPriority ?? 'legacy'}
+                disabled={!config}
                 onChange={(value) => {
                   const apply = async () => {
                     try {
-                      await updateModule('clipboard', { clipboardAutoPriority: value });
+                      await configService.updateModule('clipboard', {
+                        clipboardAutoPriority: value,
+                      });
                     } catch (error: unknown) {
                       showMessage(
                         error instanceof Error ? error.message : t('common.setFailed'),
@@ -476,60 +502,71 @@ export const BackgroundSettings = ({ showMessage }: SettingsModuleProps) => {
                 }}
               />
             )}
-            <SettingSwitch
-              label={t('settings.clipboardFileSync')}
-              description={t('settings.clipboardFileSyncDesc')}
-              value={config?.enableClipboardFileSync === true}
-              disabled={!config}
-              onChange={async (enabled) => {
-                try {
-                  await updateModule('clipboard', { enableClipboardFileSync: enabled });
-                } catch (error: unknown) {
-                  showMessage(
-                    error instanceof Error ? error.message : t('common.setFailed'),
-                    'error'
-                  );
-                }
-              }}
-            />
-            <SettingSwitch
-              label={t('settings.clipboardFallback')}
-              description={t('settings.clipboardFallbackDesc')}
-              value={config?.clipboardFallback === true}
-              disabled={!config}
-              onChange={async (enabled) => {
-                try {
-                  await updateModule('clipboard', { clipboardFallback: enabled });
-                } catch (error: unknown) {
-                  showMessage(
-                    error instanceof Error ? error.message : t('common.setFailed'),
-                    'error'
-                  );
-                }
-              }}
-            />
+            {access.supportsFiles && (
+              <SettingSwitch
+                label={t('settings.clipboardFileSync')}
+                description={t('settings.clipboardFileSyncDesc')}
+                value={config?.enableClipboardFileSync === true}
+                disabled={!config}
+                onChange={async (enabled) => {
+                  try {
+                    await configService.updateModule('clipboard', {
+                      enableClipboardFileSync: enabled,
+                    });
+                  } catch (error: unknown) {
+                    showMessage(
+                      error instanceof Error ? error.message : t('common.setFailed'),
+                      'error'
+                    );
+                  }
+                }}
+              />
+            )}
+            {access.canFallback && (
+              <SettingSwitch
+                label={t('settings.clipboardFallback')}
+                description={t('settings.clipboardFallbackDesc')}
+                value={config?.clipboardFallback === true}
+                disabled={!config}
+                onChange={async (enabled) => {
+                  try {
+                    await configService.updateModule('clipboard', { clipboardFallback: enabled });
+                  } catch (error: unknown) {
+                    showMessage(
+                      error instanceof Error ? error.message : t('common.setFailed'),
+                      'error'
+                    );
+                  }
+                }}
+              />
+            )}
           </>
         )}
-        {showLegacyAccessOptions && (
-          <>
-            <SettingSwitch
-              label={t('settings.clipboardOverlay')}
-              value={localBackgroundTasksEnabled && localClipboardOverlayEnabled}
-              onChange={handleToggleClipboardOverlay}
-              disabled={!localBackgroundTasksEnabled}
-            />
-
-            <SettingSwitch
-              label={t('settings.shizukuClipboard')}
-              descriptionLink={{
-                text: t('settings.shizukuWebsite'),
-                onPress: () => Linking.openURL('https://shizuku.rikka.app/'),
-              }}
-              value={localBackgroundTasksEnabled && localShizukuClipboardEnabled}
-              onChange={handleToggleShizukuClipboard}
-              disabled={!localBackgroundTasksEnabled}
-            />
-          </>
+        {access.showOverlayCandidate && (
+          <SettingSwitch
+            label={t('settings.clipboardOverlay')}
+            description={
+              clipboardAccessMode !== 'legacy' ? t('settings.fallbackCandidateDesc') : undefined
+            }
+            value={localClipboardOverlayEnabled}
+            onChange={handleToggleClipboardOverlay}
+            disabled={!config}
+          />
+        )}
+        {access.showShizukuCandidate && (
+          <SettingSwitch
+            label={t('settings.shizukuClipboard')}
+            description={
+              clipboardAccessMode !== 'legacy' ? t('settings.fallbackCandidateDesc') : undefined
+            }
+            descriptionLink={{
+              text: t('settings.shizukuWebsite'),
+              onPress: () => Linking.openURL('https://shizuku.rikka.app/'),
+            }}
+            value={localShizukuClipboardEnabled}
+            onChange={handleToggleShizukuClipboard}
+            disabled={!config}
+          />
         )}
       </SettingsSection>
 
@@ -540,28 +577,22 @@ export const BackgroundSettings = ({ showMessage }: SettingsModuleProps) => {
         {Platform.OS === 'android' && (
           <SettingDropdown<'legacy' | 'foreground' | 'shizuku' | 'root'>
             label={t('settings.runtimeMode')}
-            description={t('settings.runtimeModeDesc')}
+            description={
+              t('settings.runtimeModeDesc') + '\n' + t(`settings.runtimeHint_${runtime.mode}`)
+            }
             options={[
               { label: t('settings.provider_legacy'), value: 'legacy' },
               { label: t('settings.runtimeForeground'), value: 'foreground' },
               { label: t('settings.runtimeRoot'), value: 'root' },
               { label: t('settings.provider_shizuku'), value: 'shizuku' },
             ]}
-            value={config?.backgroundRuntimeMode ?? 'legacy'}
+            value={runtime.mode}
             disabled={!config}
             onChange={async (mode) => {
-              if (mode === 'shizuku' && !ensureShizukuReady()) return;
               try {
-                await updateModule('background', {
-                  backgroundRuntimeMode: mode,
-                  ...(mode !== 'legacy'
-                    ? {
-                        enableForegroundNotification: true,
-                        enableForegroundServiceSticky: true,
-                        enableShizukuRecovery: mode === 'shizuku',
-                      }
-                    : {}),
-                });
+                await configService.updateModule('background', { backgroundRuntimeMode: mode });
+                if (mode === 'shizuku') ensureShizukuReady(true);
+                if (mode !== 'legacy') await requestNotificationPermission();
               } catch (error: unknown) {
                 showMessage(
                   error instanceof Error ? error.message : t('common.setFailed'),
@@ -571,46 +602,53 @@ export const BackgroundSettings = ({ showMessage }: SettingsModuleProps) => {
             }}
           />
         )}
-        <SettingSwitch
-          label={t('settings.foregroundNotification')}
-          value={localBackgroundTasksEnabled && localForegroundNotification}
-          onChange={handleToggleForegroundNotification}
-          disabled={!localBackgroundTasksEnabled}
-        />
+        {runtime.legacy && (
+          <>
+            <SettingSwitch
+              label={t('settings.foregroundNotification')}
+              value={localBackgroundTasksEnabled && localForegroundNotification}
+              onChange={handleToggleForegroundNotification}
+              disabled={!localBackgroundTasksEnabled}
+            />
 
-        <SettingSwitch
-          label={t('settings.overlayKeepAlive')}
-          value={localBackgroundTasksEnabled && localOverlayKeepAlive}
-          onChange={handleToggleOverlayKeepAlive}
-          disabled={!localBackgroundTasksEnabled}
-        />
+            <SettingSwitch
+              label={t('settings.overlayKeepAlive')}
+              value={localBackgroundTasksEnabled && localOverlayKeepAlive}
+              onChange={handleToggleOverlayKeepAlive}
+              disabled={!localBackgroundTasksEnabled}
+            />
+          </>
+        )}
       </SettingsSection>
 
       <SettingsSection
         title={t('settings.backgroundRecoverySection')}
         description={t('settings.backgroundRecoveryDesc')}
       >
-        <SettingSwitch
-          label={t('settings.foregroundServiceSticky')}
-          description={t('settings.foregroundServiceStickyDesc', {
-            notification: t('settings.foregroundNotification'),
-          })}
-          value={
-            localBackgroundTasksEnabled &&
-            localForegroundNotification &&
-            localForegroundServiceSticky
-          }
-          onChange={handleToggleForegroundServiceSticky}
-          disabled={!localBackgroundTasksEnabled || !localForegroundNotification}
-        />
+        {runtime.legacy && (
+          <>
+            <SettingSwitch
+              label={t('settings.foregroundServiceSticky')}
+              description={t('settings.foregroundServiceStickyDesc', {
+                notification: t('settings.foregroundNotification'),
+              })}
+              value={
+                localBackgroundTasksEnabled &&
+                localForegroundNotification &&
+                localForegroundServiceSticky
+              }
+              onChange={handleToggleForegroundServiceSticky}
+              disabled={!localBackgroundTasksEnabled || !localForegroundNotification}
+            />
 
-        <SettingSwitch
-          label={t('settings.shizukuRecovery')}
-          value={localBackgroundTasksEnabled && localShizukuRecovery}
-          onChange={handleToggleShizukuRecovery}
-          disabled={!localBackgroundTasksEnabled}
-        />
-
+            <SettingSwitch
+              label={t('settings.shizukuRecovery')}
+              value={localBackgroundTasksEnabled && localShizukuRecovery}
+              onChange={handleToggleShizukuRecovery}
+              disabled={!localBackgroundTasksEnabled}
+            />
+          </>
+        )}
         <SettingSwitch
           label={t('settings.tileRecovery')}
           description={t('settings.tileRecoveryDesc')}

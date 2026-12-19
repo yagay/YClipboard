@@ -21,6 +21,7 @@ import { configService } from '../services/ConfigService';
 import {
   acquireKeepAliveOverlay,
   acquireClipboardOverlay,
+  acquireStartupOverlay,
   dismissClipboardOverlay,
 } from '../services/overlay/OverlayManager';
 import { DEFAULT_APP_CONFIG } from '../types/storage';
@@ -93,4 +94,50 @@ test('unsupported platforms do not request a native window', async () => {
   } finally {
     Platform.OS = previous;
   }
+});
+
+test('explicit overlay needs no legacy switch and strict Root runtime revokes hidden overlay options', async () => {
+  let showing = false;
+  jest.mocked(overlayModule.isOverlayShowing).mockImplementation(() => showing);
+  jest.mocked(overlayModule.showOverlayWindow).mockImplementation(async () => {
+    showing = true;
+    return true;
+  });
+  jest.mocked(overlayModule.hideOverlayWindow).mockImplementation(async () => {
+    showing = false;
+    return true;
+  });
+  const base = { ...DEFAULT_APP_CONFIG, enableBackgroundTasks: true };
+  const update = jest.mocked(configService.subscribe).mock.calls[0][0];
+  const change = jest.mocked(AppState.addEventListener).mock.calls[0][1];
+  change('background');
+  update({
+    ...base,
+    clipboardAccessMode: 'overlay',
+    backgroundRuntimeMode: 'root',
+    enableClipboardOverlay: false,
+  });
+  await settle();
+  const release = await acquireClipboardOverlay();
+  expect(release).not.toBeNull();
+  expect(showing).toBe(true);
+  await release?.();
+  const stop = acquireKeepAliveOverlay();
+  update({
+    ...base,
+    clipboardAccessMode: 'root',
+    backgroundRuntimeMode: 'root',
+    enableClipboardOverlay: true,
+    enableOverlayKeepAlive: true,
+  });
+  await settle();
+  expect(showing).toBe(false);
+  expect(await acquireClipboardOverlay()).toBeNull();
+  expect(await acquireStartupOverlay()).toBeNull();
+  // Switching back restores saved legacy preferences.
+  update({ ...base, enableOverlayKeepAlive: true, enableClipboardOverlay: true });
+  await settle();
+  expect(showing).toBe(true);
+  await stop();
+  expect(showing).toBe(false);
 });
