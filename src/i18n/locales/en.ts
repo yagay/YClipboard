@@ -220,9 +220,9 @@ const en: DeepString<typeof zh> = {
     showImageCopyButtonDesc: 'Show a copy-to-clipboard button on image history items',
     // Background tasks
     backgroundTasksSection: 'Background Tasks',
-    clipboardAccessMode: 'Clipboard access method',
+    clipboardAccessMode: 'Background read method (Root / LSPosed)',
     clipboardAccessModeDesc:
-      'Root and LSPosed support experimental text access and permitted image URIs; other images can use existing methods.',
+      'Root and LSPosed read independently of Shizuku and overlays. Both are experimental and require device testing.',
     autoPriority: 'Automatic mode priority',
     priority_legacy: 'Existing methods only',
     priority_root: 'Root → existing methods',
@@ -234,7 +234,7 @@ const en: DeepString<typeof zh> = {
       'Allow the selected Root or LSPosed provider to read a copied single file and synchronize it according to upload/download settings. Off by default.',
     clipboardFallback: 'Allow fallback',
     clipboardFallbackDesc:
-      'Manual mode falls back to existing methods; Auto uses your confirmed priority.',
+      'If the selected method is unavailable, allow enabled existing methods below. Auto uses your confirmed priority.',
     privilegedConsentTitle: 'Enable privileged clipboard access?',
     privilegedConsentMessage:
       'Clipboard access uses this mode only after you select it. Sensitive clips are excluded. Root and LSPosed require separate authorization and device testing.',

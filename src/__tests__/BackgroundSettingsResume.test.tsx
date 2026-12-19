@@ -5,7 +5,7 @@ jest.mock('@/services/clipboard/PrivilegedClipboard', () => ({
 import React from 'react';
 // @ts-expect-error React Native 的 Jest 依赖提供 renderer，但未附带类型声明。
 import TestRenderer, { act } from 'react-test-renderer';
-import { Alert } from 'react-native';
+import { Alert, Platform } from 'react-native';
 import { BackgroundSettings } from '../screens/settings/BackgroundSettings';
 import { requestServiceRuntime } from '../services/ServiceRuntime';
 import { useSettingsStore } from '../stores';
@@ -13,6 +13,7 @@ import { useSettingsStore } from '../stores';
 jest.mock('../components/settings', () => ({
   SettingsSection: 'section',
   SettingSwitch: 'setting-switch',
+  SettingDropdown: 'setting-dropdown',
 }));
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 jest.mock('../stores', () => ({ useSettingsStore: jest.fn() }));
@@ -31,9 +32,9 @@ let previousAct: boolean | undefined;
 function toggle() {
   return root.root.findAllByType('setting-switch')[0];
 }
-async function render(paused: boolean) {
+async function render(paused: boolean, config = { enableBackgroundTasks: paused }) {
   (useSettingsStore as unknown as jest.Mock).mockReturnValue({
-    config: { enableBackgroundTasks: paused },
+    config,
     isTempDisabledBackgroundTasks: paused,
     setEnableBackgroundTasks: mockEnable,
     setTempDisabledBackgroundTasks: mockPause,
@@ -96,4 +97,47 @@ it('永久停止后的确认开启也请求运行时', async () => {
   });
   expect(requestServiceRuntime).toHaveBeenCalledWith(true);
   expect(mockEnable).toHaveBeenCalledWith(true);
+});
+
+it('旧配置缺少新增字段时仍展示 Root 和 LSPosed 读取模式以及独立后台策略', async () => {
+  const original = Platform.OS;
+  Platform.OS = 'android';
+  try {
+    await render(false);
+    const selector = root.root
+      .findAllByType('setting-dropdown')
+      .find(
+        (item: { props: { label: string } }) => item.props.label === 'settings.clipboardAccessMode'
+      );
+    expect(selector.props.value).toBe('legacy');
+    expect(selector.props.options.map((option: { value: string }) => option.value)).toEqual(
+      expect.arrayContaining(['root', 'lsposed', 'shizuku', 'overlay'])
+    );
+    expect(
+      root.root
+        .findAllByType('setting-dropdown')
+        .some((item: { props: { label: string } }) => item.props.label === 'settings.runtimeMode')
+    ).toBe(true);
+  } finally {
+    Platform.OS = original;
+  }
+});
+
+it.each(['root', 'lsposed'] as const)('严格 %s 模式不显示无关的旧读取开关', async (mode) => {
+  const original = Platform.OS;
+  Platform.OS = 'android';
+  try {
+    await render(false, {
+      enableBackgroundTasks: true,
+      clipboardAccessMode: mode,
+      clipboardFallback: false,
+    } as { enableBackgroundTasks: boolean });
+    const labels = root.root
+      .findAllByType('setting-switch')
+      .map((item: { props: { label: string } }) => item.props.label);
+    expect(labels).not.toContain('settings.clipboardOverlay');
+    expect(labels).not.toContain('settings.shizukuClipboard');
+  } finally {
+    Platform.OS = original;
+  }
 });

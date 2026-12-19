@@ -33,6 +33,13 @@ export const BackgroundSettings = ({ showMessage }: SettingsModuleProps) => {
     setTempDisabledBackgroundTasks,
   } = useSettingsStore();
 
+  // Older or not-yet-loaded configs must never hide the provider selector.
+  const clipboardAccessMode: ClipboardAccessMode = config?.clipboardAccessMode ?? 'legacy';
+  const showLegacyAccessOptions =
+    clipboardAccessMode === 'legacy' ||
+    clipboardAccessMode === 'auto' ||
+    config?.clipboardFallback === true;
+
   const [localBackgroundDownloadEnabled, setLocalBackgroundDownloadEnabled] = useState(
     config?.enableBackgroundDownload ?? false
   );
@@ -420,7 +427,7 @@ export const BackgroundSettings = ({ showMessage }: SettingsModuleProps) => {
       </SettingsSection>
 
       <SettingsSection title={t('settings.clipboardAccessSection')}>
-        {Platform.OS === 'android' && config?.clipboardAccessMode !== undefined && (
+        {Platform.OS === 'android' && (
           <>
             <SettingDropdown<ClipboardAccessMode>
               label={t('settings.clipboardAccessMode')}
@@ -431,10 +438,11 @@ export const BackgroundSettings = ({ showMessage }: SettingsModuleProps) => {
                 label: t(`settings.provider_${value}`),
                 value,
               }))}
-              value={config.clipboardAccessMode}
+              value={clipboardAccessMode}
+              disabled={!config}
               onChange={changeAccess}
             />
-            {config.clipboardAccessMode === 'auto' && (
+            {clipboardAccessMode === 'auto' && (
               <SettingDropdown
                 label={t('settings.autoPriority')}
                 options={(
@@ -443,7 +451,7 @@ export const BackgroundSettings = ({ showMessage }: SettingsModuleProps) => {
                   value,
                   label: t(`settings.priority_${value}`),
                 }))}
-                value={config.clipboardAutoPriority ?? 'legacy'}
+                value={config?.clipboardAutoPriority ?? 'legacy'}
                 onChange={(value) => {
                   const apply = async () => {
                     try {
@@ -471,7 +479,8 @@ export const BackgroundSettings = ({ showMessage }: SettingsModuleProps) => {
             <SettingSwitch
               label={t('settings.clipboardFileSync')}
               description={t('settings.clipboardFileSyncDesc')}
-              value={config.enableClipboardFileSync === true}
+              value={config?.enableClipboardFileSync === true}
+              disabled={!config}
               onChange={async (enabled) => {
                 try {
                   await updateModule('clipboard', { enableClipboardFileSync: enabled });
@@ -486,7 +495,8 @@ export const BackgroundSettings = ({ showMessage }: SettingsModuleProps) => {
             <SettingSwitch
               label={t('settings.clipboardFallback')}
               description={t('settings.clipboardFallbackDesc')}
-              value={config.clipboardFallback === true}
+              value={config?.clipboardFallback === true}
+              disabled={!config}
               onChange={async (enabled) => {
                 try {
                   await updateModule('clipboard', { clipboardFallback: enabled });
@@ -500,30 +510,34 @@ export const BackgroundSettings = ({ showMessage }: SettingsModuleProps) => {
             />
           </>
         )}
-        <SettingSwitch
-          label={t('settings.clipboardOverlay')}
-          value={localBackgroundTasksEnabled && localClipboardOverlayEnabled}
-          onChange={handleToggleClipboardOverlay}
-          disabled={!localBackgroundTasksEnabled}
-        />
+        {showLegacyAccessOptions && (
+          <>
+            <SettingSwitch
+              label={t('settings.clipboardOverlay')}
+              value={localBackgroundTasksEnabled && localClipboardOverlayEnabled}
+              onChange={handleToggleClipboardOverlay}
+              disabled={!localBackgroundTasksEnabled}
+            />
 
-        <SettingSwitch
-          label={t('settings.shizukuClipboard')}
-          descriptionLink={{
-            text: t('settings.shizukuWebsite'),
-            onPress: () => Linking.openURL('https://shizuku.rikka.app/'),
-          }}
-          value={localBackgroundTasksEnabled && localShizukuClipboardEnabled}
-          onChange={handleToggleShizukuClipboard}
-          disabled={!localBackgroundTasksEnabled}
-        />
+            <SettingSwitch
+              label={t('settings.shizukuClipboard')}
+              descriptionLink={{
+                text: t('settings.shizukuWebsite'),
+                onPress: () => Linking.openURL('https://shizuku.rikka.app/'),
+              }}
+              value={localBackgroundTasksEnabled && localShizukuClipboardEnabled}
+              onChange={handleToggleShizukuClipboard}
+              disabled={!localBackgroundTasksEnabled}
+            />
+          </>
+        )}
       </SettingsSection>
 
       <SettingsSection
         title={t('settings.backgroundReliabilitySection')}
         description={t('settings.backgroundReliabilityDesc')}
       >
-        {Platform.OS === 'android' && config?.backgroundRuntimeMode !== undefined && (
+        {Platform.OS === 'android' && (
           <SettingDropdown<'legacy' | 'foreground' | 'shizuku' | 'root'>
             label={t('settings.runtimeMode')}
             description={t('settings.runtimeModeDesc')}
@@ -533,7 +547,8 @@ export const BackgroundSettings = ({ showMessage }: SettingsModuleProps) => {
               { label: t('settings.runtimeRoot'), value: 'root' },
               { label: t('settings.provider_shizuku'), value: 'shizuku' },
             ]}
-            value={config.backgroundRuntimeMode}
+            value={config?.backgroundRuntimeMode ?? 'legacy'}
+            disabled={!config}
             onChange={async (mode) => {
               if (mode === 'shizuku' && !ensureShizukuReady()) return;
               try {

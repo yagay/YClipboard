@@ -211,9 +211,9 @@ const zh = {
     showImageCopyButtonDesc: '在历史记录的图片项显示复制到剪贴板按钮',
     // 后台任务
     backgroundTasksSection: '后台任务',
-    clipboardAccessMode: '剪贴板访问方式',
+    clipboardAccessMode: '后台读取方式（Root / LSPosed）',
     clipboardAccessModeDesc:
-      'Root 与 LSPosed 支持实验性文本访问及已授权图片 URI；其他图片可回退到原有方式。',
+      '选择 Root 或 LSPosed 即可独立读取剪贴板，无需同时开启 Shizuku 或悬浮窗。两种模式均待真机验证。',
     autoPriority: '自动模式优先级',
     priority_legacy: '仅原有方式',
     priority_root: 'Root → 原有方式',
@@ -224,7 +224,8 @@ const zh = {
     clipboardFileSyncDesc:
       '允许已选择的 Root 或 LSPosed 读取复制的单个文件，并按同步设置上传或自动复制远程文件。默认关闭。',
     clipboardFallback: '允许失败回退',
-    clipboardFallbackDesc: '手动模式仅回退到原有方式；自动模式使用你确认的优先级。',
+    clipboardFallbackDesc:
+      '手动选择的方式不可用时，允许使用下方已启用的原有方式；自动模式根据你确认的优先级选择。',
     privilegedConsentTitle: '启用特权剪贴板访问？',
     privilegedConsentMessage:
       '仅在你选择此模式后访问剪贴板，系统标记为敏感的内容不读取。Root 和 LSPosed 需要分别授权或启用，尚需真机验证。',
