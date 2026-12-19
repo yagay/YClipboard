@@ -57,6 +57,7 @@ interface NativeBridge {
   ): Promise<GboardStatus>;
   previewHistory(): Promise<GboardPreview>;
   probeHooks(): Promise<GboardDiagnostics>;
+  restartGboard(): Promise<{ status: string }>;
 }
 
 function bridge() {
@@ -113,4 +114,11 @@ export async function previewGboardHistory(): Promise<GboardPreview> {
     count: result.items?.length,
   });
   return result;
+}
+
+/** Restart only Gboard's process so LSPosed can attach on its next launch. */
+export async function restartGboard(): Promise<{ status: string }> {
+  const native = bridge();
+  if (!native) return { status: 'unavailable' };
+  return traceDiagnostic('gboard', 'restart', () => native.restartGboard());
 }
