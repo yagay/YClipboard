@@ -18,6 +18,7 @@ import { AboutSettings } from './AboutSettings';
 import { AppearanceSettings } from './AppearanceSettings';
 import { BackgroundSettings } from './BackgroundSettings';
 import { LogsAndDebugSettings } from './LogsAndDebugSettings';
+import { GboardSettings } from './GboardSettings';
 import { PermissionsSettings } from './PermissionsSettings';
 import { ServerSettings } from './ServerSettings';
 import { ShortcutSettings } from './ShortcutSettings';
@@ -28,6 +29,7 @@ const detailSections: { section: SettingsDetailSection; androidOnly?: boolean }[
   { section: 'syncAndHistorySection' },
   { section: 'backgroundTasksSection', androidOnly: true },
   { section: 'permissionsSection', androidOnly: true },
+  { section: 'gboardSection', androidOnly: true },
   { section: 'storageSection' },
   { section: 'logsAndDebugSection' },
 ];
@@ -88,6 +90,9 @@ export const SettingsScreen = ({ navigation, route }: Props) => {
           <BackgroundSettings showMessage={showMessage} />
         )}
         {section === 'permissionsSection' && Platform.OS === 'android' && <PermissionsSettings />}
+        {section === 'gboardSection' && Platform.OS === 'android' && (
+          <GboardSettings showMessage={showMessage} />
+        )}
         {section === 'storageSection' && <StorageSettings showMessage={showMessage} />}
         {section === 'logsAndDebugSection' && <LogsAndDebugSettings showMessage={showMessage} />}
       </ScrollView>

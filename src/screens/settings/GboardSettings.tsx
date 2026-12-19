@@ -1,0 +1,287 @@
+import {
+  SettingsSection,
+  SettingAction,
+  SettingDropdown,
+  SettingItem,
+  SettingSwitch,
+} from '@/components/settings';
+import { useFocusEffect } from '@react-navigation/native';
+import React, { useCallback, useRef, useState } from 'react';
+import { Alert } from 'react-native';
+import { useTranslation } from 'react-i18next';
+import {
+  getGboardStatus,
+  previewGboardHistory,
+  probeGboardHooks,
+  type GboardDiagnostics,
+  saveGboardSettings,
+  unavailableGboardStatus,
+  type GboardOptions,
+} from '@/services/gboard/GboardSettings';
+import { importGboardTexts } from '@/services/gboard/importHistory';
+import { calculateTextHash } from '@/utils/hash';
+import { historyService } from '@/services/history/HistoryService';
+import { localClipboard } from '@/services/clipboard/LocalClipboard';
+import { historyStorage } from '@/storage/HistoryStorage';
+import type { SettingsModuleProps } from './types';
+
+const LIMIT_OPTIONS = [10, 25, 50, 100, 200, 500];
+const DAY_OPTIONS = [1, 3, 7, 14, 30, 90];
+
+/** Separate settings group, independent from Root/LSPosed clipboard provider selection. */
+export const GboardSettings = ({ showMessage }: SettingsModuleProps) => {
+  const { t } = useTranslation();
+  const [status, setStatus] = useState(unavailableGboardStatus);
+  const [diagnostics, setDiagnostics] = useState<GboardDiagnostics>({ status: 'unavailable' });
+  const [busy, setBusy] = useState(false);
+  const [preview, setPreview] = useState<string[]>([]);
+  const [selection, setSelection] = useState<string[]>([]);
+  const active = useRef(false);
+  const locked = useRef(false);
+  const showMessageRef = useRef(showMessage);
+  showMessageRef.current = showMessage;
+
+  const perform = useCallback(
+    async (operation: () => Promise<void>) => {
+      if (locked.current) return;
+      locked.current = true;
+      setBusy(true);
+      try {
+        await operation();
+      } catch {
+        if (active.current) showMessageRef.current(t('settings.gboardOperationFailed'), 'error');
+      } finally {
+        locked.current = false;
+        setBusy(false);
+      }
+    },
+    [t]
+  );
+
+  const refresh = useCallback(
+    () =>
+      perform(async () => {
+        const next = await getGboardStatus();
+        if (!active.current) return;
+        setStatus(next);
+        const result = next.running ? await probeGboardHooks() : { status: 'unavailable' };
+        if (!active.current) return;
+        setDiagnostics(result);
+        console.info('[Gboard] Hook diagnostics', result);
+        if (!next.enabled || !next.allowImport) {
+          setPreview([]);
+          setSelection([]);
+        }
+      }),
+    [perform]
+  );
+
+  useFocusEffect(
+    useCallback(() => {
+      active.current = true;
+      void refresh();
+      return () => {
+        active.current = false;
+        setPreview([]);
+        setSelection([]);
+      };
+    }, [refresh])
+  );
+
+  const save = (changes: Partial<GboardOptions>) => {
+    void perform(async () => {
+      const next = await saveGboardSettings({ ...status, ...changes });
+      if (!active.current) return;
+      setStatus(next);
+      if (!next.enabled || !next.allowImport) {
+        setPreview([]);
+        setSelection([]);
+      }
+    });
+  };
+
+  const showPreview = () =>
+    void perform(async () => {
+      setPreview([]);
+      setSelection([]);
+      const result = await previewGboardHistory();
+      if (!active.current) return;
+      if (result.status === 'ok') {
+        setPreview(result.items ?? []);
+        if (!result.items?.length) showMessage(t('settings.gboardEmpty'), 'info');
+      } else if (result.status === 'openHistory') {
+        showMessage(t('settings.gboardOpenHistory'), 'info');
+      } else {
+        showMessage(t('settings.gboardPreviewFailed'), 'error');
+      }
+    });
+
+  const commitImport = () => {
+    const selected = [...selection];
+    Alert.alert(t('settings.gboardImport'), t('settings.gboardImportConfirm'), [
+      { text: t('common.cancel'), style: 'cancel' },
+      {
+        text: t('settings.gboardImport'),
+        onPress: () =>
+          void perform(async () => {
+            const latest = await getGboardStatus();
+            if (!active.current || !latest.enabled || !latest.allowImport || !latest.connected)
+              return;
+            const result = await importGboardTexts(selected, {
+              hash: calculateTextHash,
+              exists: async (hash) => {
+                const existing =
+                  (await historyStorage.getItemByLocalHash(hash)) ??
+                  (await historyService.getItem(hash));
+                // Existing entries (including soft-deleted entries) are not resurrected or touched.
+                return existing !== null;
+              },
+              add: async (text) => {
+                await historyService.addLocalContent(
+                  await localClipboard.getTextContentFromString(text)
+                );
+              },
+            });
+            if (!active.current) return;
+            setPreview([]);
+            setSelection([]);
+            showMessage(t('settings.gboardImportResult', result), 'success');
+          }),
+      },
+    ]);
+  };
+
+  const editable = status.connected && status.enabled && !busy;
+  return (
+    <>
+      <SettingsSection title={t('settings.gboardSection')}>
+        <SettingAction
+          label={t('settings.gboardStatus')}
+          description={
+            !status.installed
+              ? t('settings.gboardNotInstalled')
+              : !status.connected
+                ? t('settings.gboardDisconnected')
+                : !status.scoped
+                  ? t('settings.gboardNotScoped')
+                  : status.running
+                    ? t('settings.gboardRunning', { count: status.running })
+                    : t('settings.gboardNotRunning')
+          }
+          buttonText={t('settings.gboardRefresh')}
+          onPress={() => void refresh()}
+          loading={busy}
+        />
+        <SettingItem
+          label={t('settings.gboardHookStatus')}
+          description={
+            diagnostics.status === 'ok'
+              ? t('settings.gboardHookResult', {
+                  count: diagnostics.registered ?? 0,
+                  query: t(
+                    diagnostics.queryMatched
+                      ? 'settings.gboardMatched'
+                      : 'settings.gboardNotMatched'
+                  ),
+                  cleanup: t(
+                    diagnostics.cleanupMatched
+                      ? 'settings.gboardMatched'
+                      : 'settings.gboardNotMatched'
+                  ),
+                })
+              : t('settings.gboardHookUnavailable')
+          }
+        />
+        <SettingSwitch
+          label={t('settings.gboardEnabled')}
+          description={t('settings.gboardEnabledDesc')}
+          value={status.enabled}
+          disabled={busy || !status.connected || (!status.scoped && !status.enabled)}
+          onChange={(enabled) => save({ enabled })}
+        />
+        {status.enabled && (
+          <>
+            <SettingSwitch
+              label={t('settings.gboardExtend')}
+              description={t('settings.gboardExtendDesc')}
+              value={status.extendHistory}
+              disabled={!editable}
+              onChange={(extendHistory) => save({ extendHistory })}
+            />
+            {status.extendHistory && (
+              <>
+                <SettingDropdown
+                  label={t('settings.gboardLimit')}
+                  options={LIMIT_OPTIONS.map((value) => ({
+                    label: String(value),
+                    value: String(value),
+                  }))}
+                  value={String(status.limit)}
+                  disabled={!editable}
+                  onChange={(value) => save({ limit: Number(value) })}
+                />
+                <SettingDropdown
+                  label={t('settings.gboardRetention')}
+                  options={DAY_OPTIONS.map((value) => ({
+                    label: t('settings.gboardDays', { count: value }),
+                    value: String(value),
+                  }))}
+                  value={String(status.days)}
+                  disabled={!editable}
+                  onChange={(value) => save({ days: Number(value) })}
+                />
+              </>
+            )}
+            <SettingSwitch
+              label={t('settings.gboardProtect')}
+              description={t('settings.gboardProtectDesc')}
+              value={status.protectSensitive}
+              disabled={!editable}
+              onChange={(protectSensitive) => save({ protectSensitive })}
+            />
+            <SettingSwitch
+              label={t('settings.gboardAllowImport')}
+              description={t('settings.gboardAllowImportDesc')}
+              value={status.allowImport}
+              disabled={!editable}
+              onChange={(allowImport) => save({ allowImport })}
+            />
+            {status.allowImport && (
+              <SettingAction
+                label={t('settings.gboardPreview')}
+                buttonText={t('settings.gboardRead')}
+                onPress={showPreview}
+                disabled={!editable || !status.running}
+                loading={busy}
+              />
+            )}
+          </>
+        )}
+        <SettingItem description={t('settings.gboardPrivacy')} showBorder={false} />
+      </SettingsSection>
+      {status.enabled && status.allowImport && preview.length > 0 && (
+        <SettingsSection title={t('settings.gboardPreview')}>
+          {preview.map((text, index) => (
+            <SettingSwitch
+              key={index}
+              label={text}
+              value={selection.includes(text)}
+              disabled={busy}
+              onChange={(checked) =>
+                setSelection((current) =>
+                  checked ? [...current, text] : current.filter((item) => item !== text)
+                )
+              }
+            />
+          ))}
+          <SettingAction
+            label={t('settings.gboardSelected', { count: selection.length })}
+            buttonText={t('settings.gboardImport')}
+            disabled={busy || selection.length === 0}
+            onPress={commitImport}
+          />
+        </SettingsSection>
+      )}
+    </>
+  );
+};

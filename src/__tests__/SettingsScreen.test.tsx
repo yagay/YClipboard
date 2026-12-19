@@ -24,6 +24,7 @@ jest.mock('../screens/settings/BackgroundSettings', () => ({
 jest.mock('../screens/settings/PermissionsSettings', () => ({
   PermissionsSettings: 'PermissionsSettings',
 }));
+jest.mock('../screens/settings/GboardSettings', () => ({ GboardSettings: 'GboardSettings' }));
 jest.mock('../screens/settings/StorageSettings', () => ({ StorageSettings: 'StorageSettings' }));
 jest.mock('../screens/settings/LogsAndDebugSettings', () => ({
   LogsAndDebugSettings: 'LogsAndDebugSettings',
@@ -38,6 +39,7 @@ const details: [SettingsDetailSection, string][] = [
   ['syncAndHistorySection', 'SyncAndHistorySettings'],
   ['backgroundTasksSection', 'BackgroundSettings'],
   ['permissionsSection', 'PermissionsSettings'],
+  ['gboardSection', 'GboardSettings'],
   ['storageSection', 'StorageSettings'],
   ['logsAndDebugSection', 'LogsAndDebugSettings'],
 ];

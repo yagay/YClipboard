@@ -337,6 +337,52 @@ const en: DeepString<typeof zh> = {
     smsPermissionMessage:
       'SMS receive permission is required to auto-upload verification codes. Please allow it in system settings.',
     // Permissions
+    gboardSection: 'Gboard clipboard enhancement',
+    gboardRefresh: 'Refresh',
+    gboardHookStatus: 'Native hook diagnostics',
+    gboardHookResult:
+      '{{count}} resolver hooks registered; history query: {{query}}; age cleanup: {{cleanup}}',
+    gboardMatched: 'matched',
+    gboardNotMatched: 'not matched',
+    gboardHookUnavailable:
+      'No response from the Gboard main process. Open its clipboard history and refresh.',
+    gboardStatus: 'LSPosed status',
+    gboardNotInstalled: 'Google Gboard is not detected',
+    gboardDisconnected:
+      'API 102 service unavailable. Enable YClipboard in LSPosed and check the framework version.',
+    gboardNotScoped: 'Add Gboard to the YClipboard LSPosed scope',
+    gboardRunning: '{{count}} injected Gboard processes detected (see logs for hook matches)',
+    gboardNotRunning:
+      'Scope enabled but Gboard is not injected. Reopen the keyboard or restart Gboard.',
+    gboardEnabled: 'Enable Gboard enhancement',
+    gboardEnabledDesc:
+      'Independent of clipboard access mode; affects only Gboard and restores native behavior when off.',
+    gboardExtend: 'Extend native history retention',
+    gboardExtendDesc:
+      'Only changes recognized unpinned history queries and age-based cleanup. Internal display caps vary by version.',
+    gboardLimit: 'History query limit',
+    gboardRetention: 'Retention period',
+    gboardDays: '{{count}} days',
+    gboardProtect: 'Protect sensitive clipboard',
+    gboardProtectDesc:
+      'Hide system-marked sensitive clipboard contents from Gboard; may affect its native paste. Does not inspect typed input.',
+    gboardAllowImport: 'Allow manual text history import',
+    gboardAllowImportDesc:
+      'Only reads the Gboard history list on explicit request; off by default, no background import.',
+    gboardRead: 'Read',
+    gboardPreview: 'Preview Gboard text history',
+    gboardImport: 'Import selected',
+    gboardSelected: '{{count}} selected',
+    gboardImportConfirm:
+      'Only selected texts are added to YClipboard history. If history sync is enabled, new entries may be synced to your configured server. Continue?',
+    gboardImportResult: 'Added {{added}}, duplicates {{duplicate}}, skipped {{skipped}}',
+    gboardPrivacy:
+      'No keystroke collection, automatic history export or direct private database writes. Only system-marked sensitive clips can be recognized; review old history yourself.',
+    gboardEmpty: 'No eligible text found',
+    gboardOpenHistory: 'Open Gboard’s own clipboard history before requesting a preview.',
+    gboardPreviewFailed:
+      'The Gboard history interface did not match or the process did not respond. Nothing was imported.',
+    gboardOperationFailed: 'Operation failed. Check the LSPosed connection and try again.',
     permissionsSection: 'Permissions',
     permissionNotification: 'Notification permission',
     permissionWifiLocation: 'Precise location permission',

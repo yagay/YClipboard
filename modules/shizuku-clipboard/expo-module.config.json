@@ -4,7 +4,8 @@
   "android": {
     "modules": [
       "expo.modules.shizukuclipboard.ShizukuClipboardModule",
-      "expo.modules.shizukuclipboard.PrivilegedClipboardModule"
+      "expo.modules.shizukuclipboard.PrivilegedClipboardModule",
+      "expo.modules.shizukuclipboard.gboard.GboardSettingsModule"
     ]
   }
 }

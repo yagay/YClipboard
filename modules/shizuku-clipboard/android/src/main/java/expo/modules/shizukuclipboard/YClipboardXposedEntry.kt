@@ -14,9 +14,13 @@ import android.os.ResultReceiver
 import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface
 import java.util.concurrent.Executors
+import expo.modules.shizukuclipboard.gboard.GboardHooks
+import expo.modules.shizukuclipboard.gboard.GboardPolicy
+import expo.modules.shizukuclipboard.gboard.GboardHistoryRules
 
-/** API 102. Only SystemUI, authenticated requests, no network, no clipboard history. */
+/** API 102. SystemUI provider and independent opt-in Gboard clipboard enhancement. */
 class YClipboardXposedEntry : XposedModule() {
+    private var gboard: GboardHooks? = null
     private var receiver: BroadcastReceiver? = null
     private var context: Context? = null
     private var uriWorker = Executors.newSingleThreadExecutor()
@@ -67,6 +71,11 @@ class YClipboardXposedEntry : XposedModule() {
                 result
             }
         }
+    }
+
+    override fun onPackageReady(param: XposedModuleInterface.PackageReadyParam) {
+        if (param.packageName != GboardPolicy.PACKAGE || !param.isFirstPackage) return
+        runCatching { GboardHooks(this).also { gboard = it; it.install(param.classLoader) } }
     }
 
     private fun install(app: Application) {
@@ -129,6 +138,12 @@ class YClipboardXposedEntry : XposedModule() {
     }
 
     override fun onHotReloading(param: XposedModuleInterface.HotReloadingParam): Boolean {
+        gboard?.let {
+            if (!it.stop()) return false
+            gboard = null
+            uriWorker.shutdown()
+            return true
+        }
         stopEvents()
         uriWorker.shutdown()
         val rx = receiver
@@ -142,6 +157,15 @@ class YClipboardXposedEntry : XposedModule() {
 
     override fun onHotReloaded(param: XposedModuleInterface.HotReloadedParam) {
         super.onHotReloaded(param)
+        if (GboardHistoryRules.isGboardProcess(param.processName)) {
+            runCatching {
+                val app = Class.forName("android.app.ActivityThread").getDeclaredMethod("currentApplication")
+                    .invoke(null) as? Application
+                if (app != null && app.packageName == GboardPolicy.PACKAGE)
+                    GboardHooks(this).also { gboard = it; it.install(app.classLoader, app) }
+            }
+            return
+        }
         if (uriWorker.isShutdown) uriWorker = Executors.newSingleThreadExecutor()
         runCatching {
             val app = Class.forName("android.app.ActivityThread").getDeclaredMethod("currentApplication")

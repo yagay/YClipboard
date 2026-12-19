@@ -115,7 +115,7 @@ export class LocalClipboard {
   /**
    * 获取文本内容（从已获取的文本字符串构建）
    */
-  private async getTextContentFromString(text: string): Promise<ClipboardContent> {
+  async getTextContentFromString(text: string): Promise<ClipboardContent> {
     const profileHash = await measureStartup('local.textHash', () => calculateTextHash(text));
     const timestamp = Date.now();
 

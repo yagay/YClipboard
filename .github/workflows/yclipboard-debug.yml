@@ -25,7 +25,7 @@ jobs:
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew :app:assembleDebug -PreactNativeArchitectures=arm64-v8a -PyclipboardStandaloneDebug=true --console=plain
+          ./gradlew :shizuku-clipboard:testDebugUnitTest :app:assembleDebug -PreactNativeArchitectures=arm64-v8a -PyclipboardStandaloneDebug=true --console=plain
       - name: Verify embedded JS bundle and arm64 APK
         run: |
           python - <<'PYTHON'
@@ -35,6 +35,9 @@ jobs:
           if len(apks) != 1:
               raise SystemExit(f"Expected one arm64 Debug APK, found {apks}")
           with ZipFile(apks[0]) as apk:
+              scope = apk.read("META-INF/xposed/scope.list").decode().splitlines()
+              if not {"com.android.systemui", "com.google.android.inputmethod.latin"}.issubset(scope):
+                  raise SystemExit(f"Missing clipboard module scope: {scope}")
               bundle = apk.getinfo("assets/index.android.bundle")
               if bundle.file_size == 0:
                   raise SystemExit("Embedded JS bundle is empty")

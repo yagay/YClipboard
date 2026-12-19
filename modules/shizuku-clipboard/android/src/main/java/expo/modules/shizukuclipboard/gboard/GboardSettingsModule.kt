@@ -1,0 +1,132 @@
+package expo.modules.shizukuclipboard.gboard
+
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.ResultReceiver
+import expo.modules.kotlin.Promise
+import java.util.concurrent.atomic.AtomicBoolean
+import android.content.SharedPreferences
+import android.util.Log
+import expo.modules.kotlin.modules.Module
+import expo.modules.kotlin.modules.ModuleDefinition
+import io.github.libxposed.service.XposedService
+import io.github.libxposed.service.XposedServiceHelper
+
+/** Register once per app process; remote prefs are the only authoritative source of hook config. */
+private object GboardFrameworkConnection : XposedServiceHelper.OnServiceListener {
+    @Volatile var service: XposedService? = null
+        private set
+    init { XposedServiceHelper.registerListener(this) }
+
+    override fun onServiceBind(service: XposedService) {
+        if (runCatching { service.apiVersion >= 102 }.getOrDefault(false)) this.service = service
+    }
+
+    override fun onServiceDied(service: XposedService) {
+        if (this.service === service) this.service = null
+    }
+}
+
+/** Configuration via remote preferences; only explicit, permission-checked text previews. */
+class GboardSettingsModule : Module() {
+    private fun preferences(): SharedPreferences? = GboardFrameworkConnection.service
+        ?.getRemotePreferences(GboardPolicy.GROUP)
+
+    private fun installed(context: Context?): Boolean = runCatching {
+        context?.packageManager?.getApplicationInfo(GboardPolicy.PACKAGE, 0) != null
+    }.getOrDefault(false)
+
+    private fun status(): Map<String, Any> {
+        val service = GboardFrameworkConnection.service
+        val context = appContext.reactContext
+        val prefs = runCatching { preferences()?.all }.getOrNull()
+        val scope = runCatching { service?.scope?.contains(GboardPolicy.PACKAGE) == true }.getOrDefault(false)
+        val running = runCatching { service?.runningTargets?.count {
+            GboardHistoryRules.isGboardProcess(it.processName)
+        } ?: 0 }.getOrDefault(0)
+        return GboardPolicy.from(prefs ?: emptyMap<String, Any>()).asMap() + mapOf(
+            "installed" to installed(context), "connected" to (prefs != null),
+            "scoped" to scope, "running" to running
+        )
+    }
+
+    override fun definition() = ModuleDefinition {
+        Name("YClipboardGboard")
+        OnCreate { GboardFrameworkConnection.service }
+        AsyncFunction("getStatus") { status() }
+        AsyncFunction("saveSettings") { enabled: Boolean, extendHistory: Boolean, limit: Int, days: Int, protectSensitive: Boolean, allowImport: Boolean ->
+            require(limit in GboardPolicy.LIMITS && days in GboardPolicy.DAYS)
+            val prefs = preferences() ?: throw IllegalStateException("LSPosed API 102 service unavailable")
+            if (enabled && GboardFrameworkConnection.service?.scope?.contains(GboardPolicy.PACKAGE) != true)
+                throw IllegalStateException("Enable Gboard scope in LSPosed")
+            val ok = prefs.edit().putBoolean("enabled", enabled).putBoolean("extendHistory", extendHistory)
+                .putInt("limit", limit).putInt("days", days).putBoolean("protectSensitive", protectSensitive).putBoolean("allowImport", allowImport).commit()
+            check(ok) { "Remote preference write failed" }
+            Log.i("YClipboardGboard", "configuration saved enabled=$enabled retention=$extendHistory limit=$limit days=$days protection=$protectSensitive")
+            status()
+        }
+        AsyncFunction("probeHooks") { promise: Promise ->
+            val context = appContext.reactContext
+            if (context == null) {
+                promise.resolve(mapOf("status" to "unavailable"))
+            } else {
+                val main = Handler(Looper.getMainLooper())
+                val done = AtomicBoolean(false)
+                val finish: (Map<String, Any>) -> Unit = { value ->
+                    if (done.compareAndSet(false, true)) promise.resolve(value)
+                }
+                val receiver = object : ResultReceiver(main) {
+                    override fun onReceiveResult(resultCode: Int, data: Bundle?) {
+                        if (data?.getString("status") != "ok") {
+                            finish(mapOf("status" to "unavailable")); return
+                        }
+                        finish(mapOf("status" to "ok", "enabled" to data.getBoolean("enabled"),
+                            "registered" to data.getInt("registered"), "queryMatched" to data.getBoolean("queryMatched"),
+                            "cleanupMatched" to data.getBoolean("cleanupMatched"), "sensitiveMatched" to data.getBoolean("sensitiveMatched")))
+                    }
+                }
+                main.postDelayed({ finish(mapOf("status" to "unavailable")) }, 1500)
+                runCatching {
+                    context.sendBroadcast(Intent(GboardIpc.REQUEST).setPackage(GboardPolicy.PACKAGE)
+                        .putExtra("op", "probe").putExtra(GboardIpc.REPLY, receiver))
+                }.onFailure { finish(mapOf("status" to "unavailable")) }
+            }
+        }
+        AsyncFunction("previewHistory") { promise: Promise ->
+            val context = appContext.reactContext
+            val prefs = runCatching { preferences()?.all }.getOrNull()
+            val policy = GboardPolicy.from(prefs ?: emptyMap<String, Any>())
+            if (context == null || !policy.enabled || !policy.allowImport) {
+                promise.resolve(mapOf("status" to "disabled"))
+            } else {
+                val main = Handler(Looper.getMainLooper())
+                val done = AtomicBoolean(false)
+                val finish: (Map<String, Any>) -> Unit = { value ->
+                    if (done.compareAndSet(false, true)) promise.resolve(value)
+                }
+                val receiver = object : ResultReceiver(main) {
+                    override fun onReceiveResult(resultCode: Int, resultData: Bundle?) {
+                        val status = resultData?.getString("status") ?: "unavailable"
+                        val items = if (status == "ok") resultData?.getStringArrayList("items")
+                            .orEmpty().take(GboardIpc.MAX_ROWS).filter {
+                                it.isNotBlank() && it.length <= GboardIpc.MAX_TEXT
+                            }.distinct() else emptyList()
+                        // Check consent again in case it was withdrawn while Gboard queried.
+                        val latest = runCatching { GboardPolicy.from(preferences()?.all ?: emptyMap<String, Any>()) }
+                            .getOrDefault(GboardPolicy())
+                        if (latest.enabled && latest.allowImport) finish(mapOf("status" to status, "items" to items))
+                        else finish(mapOf("status" to "disabled"))
+                    }
+                }
+                main.postDelayed({ finish(mapOf("status" to "unavailable")) }, 4500)
+                runCatching {
+                    context.sendBroadcast(Intent(GboardIpc.REQUEST).setPackage(GboardPolicy.PACKAGE)
+                        .putExtra(GboardIpc.REPLY, receiver))
+                }.onFailure { finish(mapOf("status" to "unavailable")) }
+            }
+        }
+    }
+}

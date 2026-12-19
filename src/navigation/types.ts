@@ -2,6 +2,7 @@ export type SettingsDetailSection =
   | 'syncAndHistorySection'
   | 'backgroundTasksSection'
   | 'permissionsSection'
+  | 'gboardSection'
   | 'storageSection'
   | 'logsAndDebugSection';
 
