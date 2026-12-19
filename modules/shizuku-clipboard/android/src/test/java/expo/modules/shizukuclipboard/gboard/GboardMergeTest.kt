@@ -46,6 +46,20 @@ class GboardMergeTest {
             setOf(GboardMerge.hash("new")), true).map { it.text })
     }
 
+    @Test fun pinFlagsSurviveWireAndDeduplication() {
+        val entries = GboardMerge.fromWire(
+            listOf("favorite", "ordinary", "favorite"),
+            longArrayOf(100, 200, 300),
+            booleanArrayOf(true, false, true)
+        )
+        val result = GboardMerge.uniqueTimed(entries, emptySet(), true)
+        assertEquals(listOf("favorite", "ordinary"), result.map { it.text })
+        assertEquals(listOf(true, false), result.map { it.pinned })
+        assertFalse(GboardMerge.fromWire(listOf("legacy"), longArrayOf(1)).first().pinned)
+        assertTrue(GboardMerge.fromWire(listOf("short", "long"), longArrayOf(1, 2),
+            booleanArrayOf(true)).last().pinned == false)
+    }
+
     @Test fun mixedRecentRowsAreNewestFirstAndStableOnTies() {
         val rows = listOf(
             "native newest" to 700L, "native tie" to 500L, "native oldest" to 200L,
