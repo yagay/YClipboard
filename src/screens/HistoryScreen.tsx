@@ -385,7 +385,7 @@ export function HistoryScreen() {
         showMessage('相同内容已存在', 'info');
         return;
       }
-      if (existing) {
+      if (existing && !existing.isDeleted) {
         if (!existing.starred) await toggleStar(profileHash);
       } else {
         await addItems([createHistoryItem({
