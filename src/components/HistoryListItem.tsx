@@ -428,8 +428,11 @@ export const HistoryListItem = forwardRef<object, HistoryListItemProps>(
               </View>
               <View style={styles.actionsRow}>
                 {item.starred && item.type === 'Text' && onEditFavorite && (
-                  <TouchableOpacity style={styles.actionButton} onPress={() => onEditFavorite(item)}
-                    accessibilityLabel="编辑收藏">
+                  <TouchableOpacity
+                    style={styles.actionButton}
+                    onPress={() => onEditFavorite(item)}
+                    accessibilityLabel="编辑收藏"
+                  >
                     <Text style={{ color: theme.colors.primary, fontSize: 13 }}>编辑</Text>
                   </TouchableOpacity>
                 )}
