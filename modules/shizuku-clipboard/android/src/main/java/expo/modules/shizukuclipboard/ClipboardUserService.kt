@@ -3,6 +3,7 @@ package expo.modules.shizukuclipboard
 import android.app.PendingIntent
 import android.content.ClipData
 import android.content.ClipDescription
+import android.content.Context
 import android.os.Bundle
 import android.os.Binder
 import android.os.IBinder
@@ -15,7 +16,7 @@ import java.util.IdentityHashMap
  * 在 Shizuku 的进程中，没有隐藏 API 限制，可以自由反射调用 IClipboard 的方法。
  * 通过 ServiceManager 获取 clipboard binder，然后反射调用 getPrimaryClip 等方法。
  */
-class ClipboardUserService : IClipboardUserService.Stub() {
+class ClipboardUserService @JvmOverloads constructor(private val uriContext: Context? = null, private val ownerUid: Int? = null) : IClipboardUserService.Stub() {
 
     companion object {
         private const val TAG = "ShizukuClipboard.UserService"
@@ -177,14 +178,36 @@ class ClipboardUserService : IClipboardUserService.Stub() {
         }
     }
 
+    private fun isSafeCaller(): Boolean {
+        val uid = Binder.getCallingUid()
+        return (ownerUid == null || ownerUid == uid) && uid / 100000 == 0
+    }
+
     /** Snapshot for the opt-in Root provider. Sensitive clips are never returned. */
     override fun getSafeTextSnapshot(): Bundle {
+        if (!isSafeCaller()) return PrivilegedClipboardProtocol.unavailable()
+        return readSafeSnapshot()
+    }
+
+    private fun readSafeSnapshot(): Bundle {
         return try {
             val clipboard = getClipboardService() ?: return PrivilegedClipboardProtocol.unavailable()
             val clip = findAndInvokeMethod(clipboard, "getPrimaryClip", throwOnFailure = true) as? ClipData
             PrivilegedClipboardProtocol.snapshot(clip)
         } catch (_: Exception) {
             PrivilegedClipboardProtocol.unavailable()
+        }
+    }
+
+    override fun getSafeUriSnapshot(): Bundle {
+        // The existing hidden clipboard adapter addresses Android user 0 only.
+        if (!isSafeCaller()) return PrivilegedClipboardProtocol.unavailable()
+        val identity = Binder.clearCallingIdentity()
+        return try {
+            val result = readSafeSnapshot()
+            PrivilegedClipboardProtocol.attachDescriptor(uriContext, result)
+        } finally {
+            Binder.restoreCallingIdentity(identity)
         }
     }
 

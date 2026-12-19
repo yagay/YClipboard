@@ -1,5 +1,6 @@
 import { Platform } from 'react-native';
 import { setRecoveryEnabled } from 'shizuku-clipboard';
+import { setRootRecoveryEnabled } from '../services/clipboard/PrivilegedClipboard';
 import { getStopReason } from 'foreground-service';
 import { ShizukuRecoveryTask } from '../longRunningTask/ShizukuRecoveryTask';
 import { configService } from '../services/ConfigService';
@@ -7,6 +8,9 @@ import { backgroundRuntimeState } from '../services/BackgroundRuntimeState';
 import { DEFAULT_APP_CONFIG, type AppConfig } from '../types/storage';
 
 jest.mock('react-native', () => ({ Platform: { OS: 'android' } }));
+jest.mock('../services/clipboard/PrivilegedClipboard', () => ({
+  setRootRecoveryEnabled: jest.fn(),
+}));
 jest.mock('shizuku-clipboard', () => ({ setRecoveryEnabled: jest.fn() }));
 jest.mock('foreground-service', () => ({ getStopReason: jest.fn() }));
 jest.mock('../services/ConfigService', () => ({
@@ -182,4 +186,30 @@ it('old idle cleanup cannot revoke a newly started watch', async () => {
   await cleanup;
   expect(setRecoveryEnabled).toHaveBeenCalledTimes(1);
   expect(setRecoveryEnabled).toHaveBeenLastCalledWith(true);
+});
+
+it('Root daemon policy is independent of clipboard access and revokes Shizuku', async () => {
+  (configService.getConfig as jest.Mock).mockResolvedValue({
+    ...enabledConfig,
+    backgroundRuntimeMode: 'root',
+    enableShizukuRecovery: false,
+    clipboardAccessMode: 'lsposed',
+  });
+  await task.start();
+  expect(setRecoveryEnabled).toHaveBeenLastCalledWith(false);
+  expect(setRootRecoveryEnabled).toHaveBeenLastCalledWith(true);
+  changed({ ...enabledConfig, backgroundRuntimeMode: 'foreground' });
+  expect(setRootRecoveryEnabled).toHaveBeenLastCalledWith(false);
+  expect(setRecoveryEnabled).toHaveBeenLastCalledWith(false);
+});
+
+it('Root daemon revokes capability on temporary stop', async () => {
+  (configService.getConfig as jest.Mock).mockResolvedValue({
+    ...enabledConfig,
+    backgroundRuntimeMode: 'root',
+  });
+  await task.start();
+  jest.mocked(backgroundRuntimeState.isTempDisabled).mockReturnValue(true);
+  stateChanged();
+  expect(setRootRecoveryEnabled).toHaveBeenLastCalledWith(false);
 });

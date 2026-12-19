@@ -529,7 +529,7 @@ class ShizukuClipboardModule : Module() {
             recoveryRequested = enabled
             userServiceRebind.setRecoveryRequested(enabled)
             if (!enabled) {
-                ShizukuRecovery.disable(context, if (disposing) recoveryOwner else null)
+                ShizukuRecovery.disable(context, recoveryOwner)
                 try {
                     clipboardService?.clearRecoveryWatch(recoveryToken)
                 } catch (error: Exception) {

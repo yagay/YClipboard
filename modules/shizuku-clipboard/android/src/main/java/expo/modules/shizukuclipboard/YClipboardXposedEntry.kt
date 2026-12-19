@@ -13,11 +13,13 @@ import android.os.Looper
 import android.os.ResultReceiver
 import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface
+import java.util.concurrent.Executors
 
 /** API 102. Only SystemUI, authenticated requests, no network, no clipboard history. */
 class YClipboardXposedEntry : XposedModule() {
     private var receiver: BroadcastReceiver? = null
     private var context: Context? = null
+    private var uriWorker = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private var listener: ClipboardManager.OnPrimaryClipChangedListener? = null
     private var session: String? = null
@@ -95,7 +97,23 @@ class YClipboardXposedEntry : XposedModule() {
                     val manager = context.getSystemService(ClipboardManager::class.java)
                     PrivilegedClipboardProtocol.snapshot(manager?.primaryClip)
                 }.getOrElse { PrivilegedClipboardProtocol.unavailable() }
-                runCatching { reply.send(0, value) }
+                if (op == PrivilegedClipboardProtocol.READ_URI) {
+                    val pending = goAsync()
+                    try {
+                        uriWorker.execute {
+                            try {
+                                val result = PrivilegedClipboardProtocol.attachDescriptor(context, value)
+                                try { reply.send(0, result) }
+                                finally { PrivilegedClipboardProtocol.closeDescriptor(result) }
+                            } catch (_: Exception) {
+                                runCatching { reply.send(0, PrivilegedClipboardProtocol.unavailable()) }
+                            } finally { pending.finish() }
+                        }
+                    } catch (_: Exception) {
+                        pending.finish()
+                        runCatching { reply.send(0, PrivilegedClipboardProtocol.unavailable()) }
+                    }
+                } else runCatching { reply.send(0, value) }
             }
         }
         if (Build.VERSION.SDK_INT >= 33) {
@@ -112,6 +130,7 @@ class YClipboardXposedEntry : XposedModule() {
 
     override fun onHotReloading(param: XposedModuleInterface.HotReloadingParam): Boolean {
         stopEvents()
+        uriWorker.shutdown()
         val rx = receiver
         if (rx != null) {
             if (runCatching { context?.unregisterReceiver(rx) }.isFailure) return false
@@ -123,6 +142,7 @@ class YClipboardXposedEntry : XposedModule() {
 
     override fun onHotReloaded(param: XposedModuleInterface.HotReloadedParam) {
         super.onHotReloaded(param)
+        if (uriWorker.isShutdown) uriWorker = Executors.newSingleThreadExecutor()
         runCatching {
             val app = Class.forName("android.app.ActivityThread").getDeclaredMethod("currentApplication")
                 .invoke(null) as? Application

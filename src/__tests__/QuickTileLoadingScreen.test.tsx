@@ -320,9 +320,9 @@ it('文字预览提前退出后清理自动关闭定时器', async () => {
   expect(complete).not.toHaveBeenCalled();
 });
 
-it.each(['File', 'Group'] as const)('%s 不显示图片复制操作，保留对应文件操作', async (type) => {
+it.each(['File', 'Group'] as const)('%s 显示对应文件复制与其他操作', async (type) => {
   await render({ ...imageContent, type });
-  expect(button('quickTile.copyAndReturn')).toBeUndefined();
+  expect(Boolean(button('quickTile.copyAndReturn'))).toBe(type === 'File');
   expect(button('clipboard.save')).toBeDefined();
   expect(Boolean(button('clipboard.open'))).toBe(type === 'File');
   expect(Boolean(button('clipboard.share'))).toBe(type === 'File');

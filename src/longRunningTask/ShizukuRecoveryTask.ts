@@ -1,5 +1,6 @@
 import { Platform } from 'react-native';
 import { setRecoveryEnabled } from 'shizuku-clipboard';
+import { setRootRecoveryEnabled } from '../services/clipboard/PrivilegedClipboard';
 import { getStopReason } from 'foreground-service';
 import { LongRunningTask } from './LongRunningTask';
 import { configService } from '../services/ConfigService';
@@ -49,6 +50,7 @@ export class ShizukuRecoveryTask extends LongRunningTask {
         getStopReason()
       ) {
         setRecoveryEnabled(false);
+        setRootRecoveryEnabled(false);
       }
       return;
     }
@@ -64,6 +66,7 @@ export class ShizukuRecoveryTask extends LongRunningTask {
     this.unsubscribeConfig = null;
     this.unsubscribeState = null;
     setRecoveryEnabled(false, preserveStartupFailure);
+    setRootRecoveryEnabled(false, preserveStartupFailure);
   }
 
   isRunning(): boolean {
@@ -72,21 +75,27 @@ export class ShizukuRecoveryTask extends LongRunningTask {
 
   private isConfigEnabled(config: AppConfig): boolean {
     return (
-      config.backgroundRuntimeMode !== 'foreground' &&
-      config.enableShizukuRecovery === true &&
-      config.enableBackgroundTasks
+      config.enableBackgroundTasks &&
+      (config.backgroundRuntimeMode === 'root' ||
+        (config.backgroundRuntimeMode !== 'foreground' && config.enableShizukuRecovery === true))
     );
   }
 
   private apply(): void {
     const config = this.config;
-    setRecoveryEnabled(
+    const enabled =
       this.running &&
-        config !== null &&
-        this.isConfigEnabled(config) &&
-        !backgroundRuntimeState.isTempDisabled() &&
-        !getStopReason()
-    );
+      config !== null &&
+      this.isConfigEnabled(config) &&
+      !backgroundRuntimeState.isTempDisabled() &&
+      !getStopReason();
+    if (enabled && config?.backgroundRuntimeMode === 'root') {
+      setRecoveryEnabled(false);
+      setRootRecoveryEnabled(true);
+    } else {
+      setRootRecoveryEnabled(false);
+      setRecoveryEnabled(enabled);
+    }
   }
 }
 

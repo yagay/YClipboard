@@ -1195,6 +1195,42 @@ class NativeUtilModule : Module() {
             }
         }
 
+        AsyncFunction("setClipboardFileFromFile") { fileUri: String, requestedName: String, promise: Promise ->
+            executor.submit {
+                try {
+                    val context = appContext.reactContext ?: throw IllegalStateException("No context")
+                    val source = File(resolveFilePath(fileUri)).canonicalFile
+                    val allowed = listOf(context.filesDir, context.cacheDir).any {
+                        source.path.startsWith(it.canonicalPath + File.separator)
+                    }
+                    if (!allowed || !source.isFile) throw IllegalArgumentException("File is not app-owned")
+                    val clipboard = context.getSystemService(ClipboardManager::class.java)
+                        ?: throw IllegalStateException("No clipboard")
+                    val name = requestedName.map { if (it == '/' || it == '\\' || it.isISOControl()) '_' else it }
+                        .joinToString("").trim().take(160).takeUnless { it.isBlank() || it == "." || it == ".." }
+                        ?: "clipboard"
+                    val root = File(context.cacheDir, ".native_util_clipboard").apply { mkdirs() }
+                    val dir = File(root, java.util.UUID.randomUUID().toString()).apply { mkdirs() }
+                    val dest = File(dir, name)
+                    try {
+                        source.copyTo(dest)
+                        val authority = context.packageName + ".NativeUtilFileProvider"
+                        val uri = FileProvider.getUriForFile(context, authority, dest)
+                        clipboard.setPrimaryClip(ClipData.newUri(context.contentResolver, name, uri))
+                        // Only clean our own previous clipboard cache, after the new clip is set.
+                        root.listFiles()?.filter { it != dir && System.currentTimeMillis() - it.lastModified() > 60_000 }?.forEach { it.deleteRecursively() }
+                        promise.resolve(true)
+                    } catch (error: Exception) {
+                        dir.deleteRecursively()
+                        throw error
+                    }
+                } catch (_: Exception) {
+                    NativeLogger.w("NativeUtilModule", "setClipboardFileFromFile failed")
+                    promise.resolve(false)
+                }
+            }
+        }
+
         AsyncFunction("setClipboardImageFromFile") { fileUri: String, promise: Promise ->
             executor.submit {
                 try {
@@ -1232,7 +1268,7 @@ class NativeUtilModule : Module() {
                     val cacheDir = File(context.cacheDir, ".native_util_clipboard")
                     cacheDir.mkdirs()
                     // 清除旧缓存
-                    cacheDir.listFiles()?.forEach { it.delete() }
+                    cacheDir.listFiles()?.filter { !it.isDirectory || System.currentTimeMillis() - it.lastModified() > 60_000 }?.forEach { it.deleteRecursively() }
                     val destFile = File(cacheDir, srcFile.name)
                     srcFile.copyTo(destFile, overwrite = true)
                     NativeLogger.d("NativeUtilModule", "setClipboardImageFromFile: copied to ${destFile.absolutePath} size=${destFile.length()}")

@@ -6,13 +6,21 @@ export type PrivilegedSnapshot = {
   status: 'ok' | 'blocked' | 'unavailable';
   text?: string;
   hasImage?: boolean;
+  hasFile?: boolean;
+};
+export type PrivilegedPayload = {
+  status: 'ok' | 'blocked' | 'unavailable';
+  filePath?: string;
+  mimeType?: string;
+  fileName?: string;
+  fileSize?: string;
 };
 type NativeBridge = {
   readText(mode: PrivilegedMode): Promise<PrivilegedSnapshot>;
   closeRoot(): void;
-  saveImage(
-    mode: PrivilegedMode
-  ): Promise<{ status: 'ok' | 'blocked' | 'unavailable'; filePath?: string; mimeType?: string }>;
+  setRootRecoveryEnabled(enabled: boolean, preserveStartupFailure: boolean): void;
+  saveImage(mode: PrivilegedMode): Promise<PrivilegedPayload>;
+  saveFile(mode: PrivilegedMode): Promise<PrivilegedPayload>;
   startEvents(mode: PrivilegedMode): void;
   stopEvents(): void;
   addListener(event: string, listener: () => void): { remove(): void };
@@ -77,5 +85,24 @@ export async function savePrivilegedImage(mode: PrivilegedMode) {
     return await bridge.saveImage(mode);
   } catch {
     return { status: 'unavailable' as const };
+  }
+}
+
+export function setRootRecoveryEnabled(enabled: boolean, preserveStartupFailure = false): void {
+  if (Platform.OS !== 'android') return;
+  requireOptionalNativeModule<NativeBridge>('YClipboardPrivileged')?.setRootRecoveryEnabled?.(
+    enabled,
+    preserveStartupFailure
+  );
+}
+
+export async function savePrivilegedFile(mode: PrivilegedMode): Promise<PrivilegedPayload> {
+  if (Platform.OS !== 'android') return { status: 'unavailable' };
+  const bridge = requireOptionalNativeModule<NativeBridge>('YClipboardPrivileged');
+  if (!bridge?.saveFile) return { status: 'unavailable' };
+  try {
+    return await bridge.saveFile(mode);
+  } catch {
+    return { status: 'unavailable' };
   }
 }

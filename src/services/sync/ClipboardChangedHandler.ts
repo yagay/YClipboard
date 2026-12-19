@@ -164,8 +164,13 @@ class ClipboardChangedHandler {
     content: ClipboardContent,
     config: AppConfig
   ): Promise<void> {
-    if (content.type !== 'Text' && content.type !== 'Image') return;
-    if (content.type === 'Image' && (config.autoCopyTextOnly || !content.fileUri)) return;
+    if (
+      content.type !== 'Text' &&
+      content.type !== 'Image' &&
+      !(content.type === 'File' && config.enableClipboardFileSync)
+    )
+      return;
+    if (content.type !== 'Text' && (config.autoCopyTextOnly || !content.fileUri)) return;
 
     const autoSyncEnabled = config?.autoSync ?? false;
     const bgDownloadEnabled = !!(config?.enableBackgroundTasks && config?.enableBackgroundDownload);

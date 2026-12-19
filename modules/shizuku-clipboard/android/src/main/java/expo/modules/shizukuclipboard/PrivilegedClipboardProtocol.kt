@@ -1,9 +1,13 @@
 package expo.modules.shizukuclipboard
 
 import android.content.ClipData
+import android.content.Context
+import android.content.res.AssetFileDescriptor
+import android.net.Uri
 import android.os.Bundle
+import android.provider.OpenableColumns
 
-/** Shared clip snapshot protocol. URI metadata is never dereferenced by a privileged process. No clipboard data in logs or broadcasts. */
+/** Only current clipboard content; no arbitrary user-supplied URI or path. */
 object PrivilegedClipboardProtocol {
     const val APP_PACKAGE = "com.yagay.yclipboard"
     const val SYSTEM_UI = "com.android.systemui"
@@ -15,6 +19,8 @@ object PrivilegedClipboardProtocol {
     const val SESSION = "session"
     const val SUBSCRIBE = "subscribe"
     const val UNSUBSCRIBE = "unsubscribe"
+    const val READ_URI = "read_uri"
+    const val FD = "descriptor"
     const val EVENT = 1
     const val LEASE_MS = 45_000L
 
@@ -24,25 +30,51 @@ object PrivilegedClipboardProtocol {
         if (clip?.description?.extras?.getBoolean("android.content.extra.IS_SENSITIVE", false) == true) {
             return Bundle().apply { putString("status", "blocked") }
         }
-        if (clip != null && clip.itemCount > 0 && clip.description.hasMimeType("image/*")) {
-            val uri = clip.getItemAt(0).uri
-            if (uri?.scheme != "content") return unavailable()
-            return Bundle().apply {
-                putString("status", "ok")
-                putBoolean("hasImage", true)
-                putString("imageUri", uri.toString())
-            }
+        if (clip == null || clip.itemCount == 0) return Bundle().apply { putString("status", "ok") }
+        val item = clip.getItemAt(0)
+        // Explicit text wins; never coerce a URI or Intent into text.
+        val text = item.text?.toString()
+        if (text != null && clip.description.hasMimeType("text/*")) {
+            if (text.length > 100_000) return unavailable()
+            return Bundle().apply { putString("status", "ok"); putString("text", text) }
         }
-        if (clip != null && clip.itemCount > 0 && !clip.description.hasMimeType("text/*")) {
-            return unavailable()
-        }
-        val text = if (clip != null && clip.itemCount > 0 && clip.description.hasMimeType("text/*"))
-            clip.getItemAt(0).text?.toString().orEmpty() else ""
-        // Binder payload limits: do not truncate or sync corrupted content.
-        if (text.length > 100_000) return unavailable()
+        if (clip.itemCount != 1) return unavailable()
+        val uri = item.uri
+        if (uri?.scheme != "content") return unavailable()
+        val image = clip.description.hasMimeType("image/*")
         return Bundle().apply {
             putString("status", "ok")
-            putString("text", text)
+            putBoolean("hasImage", image)
+            putBoolean("hasFile", !image)
+            putString("contentUri", uri.toString())
+            putString("mimeType", if (clip.description.mimeTypeCount > 0) clip.description.getMimeType(0)
+                else "application/octet-stream")
         }
     }
+
+    /** Open a read-only descriptor using the clipboard reader's existing URI grant. No broad
+     * grant, no filesystem lookup and no caller-controlled URI. The client owns its FD copy. */
+    fun attachDescriptor(context: Context?, result: Bundle): Bundle {
+        if (context == null || result.getString("status") != "ok") return result
+        val raw = result.getString("contentUri") ?: return result
+        val uri = Uri.parse(raw)
+        if (uri.scheme != "content") return result
+        runCatching {
+            val resolver = context.contentResolver
+            val type = resolver.getType(uri)
+            if (!type.isNullOrBlank()) result.putString("mimeType", type)
+            resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) result.putString("fileName", cursor.getString(0))
+            }
+        }
+        runCatching {
+            val descriptor = context.contentResolver.openAssetFileDescriptor(uri, "r")
+            if (descriptor != null) result.putParcelable(FD, descriptor)
+        }
+        return result
+    }
+
+    @Suppress("DEPRECATION")
+    fun descriptor(result: Bundle): AssetFileDescriptor? = result.getParcelable(FD)
+    fun closeDescriptor(result: Bundle) { runCatching { descriptor(result)?.close() } }
 }

@@ -17,5 +17,6 @@ interface IClipboardUserService {
     void acknowledgeRecoveryReady(IBinder callerToken) = 11;
     void reportRecoveryStartupFailed(IBinder callerToken) = 12;
     Bundle getSafeTextSnapshot() = 13;
+    Bundle getSafeUriSnapshot() = 14;
     void destroy() = 16777114;
 }

@@ -115,9 +115,10 @@ export interface AppConfig {
   /** YClipboard: explicit strategy; legacy keeps original behavior. */
   clipboardAccessMode?: 'legacy' | 'auto' | 'root' | 'lsposed' | 'shizuku' | 'overlay' | 'native';
   clipboardFallback?: boolean;
+  enableClipboardFileSync?: boolean;
   clipboardAutoPriority?: 'legacy' | 'root' | 'lsposed' | 'root-first' | 'lsposed-first';
   /** Independent lifetime policy: original switches, foreground service, or Shizuku-assisted recovery. */
-  backgroundRuntimeMode?: 'legacy' | 'foreground' | 'shizuku';
+  backgroundRuntimeMode?: 'legacy' | 'foreground' | 'shizuku' | 'root';
 
   /** 是否启用自动上传短信验证码（仅 Android） */
   enableSmsForwarding: boolean;
@@ -359,6 +360,7 @@ export const DEFAULT_APP_CONFIG: AppConfig = {
   enableClipboardOverlay: false, // 默认关闭悬浮窗获取剪贴板
   clipboardAccessMode: 'legacy',
   clipboardFallback: false,
+  enableClipboardFileSync: false,
   clipboardAutoPriority: 'legacy',
   backgroundRuntimeMode: 'legacy',
   enableShizukuClipboard: false, // 默认关闭 Shizuku 获取剪贴板

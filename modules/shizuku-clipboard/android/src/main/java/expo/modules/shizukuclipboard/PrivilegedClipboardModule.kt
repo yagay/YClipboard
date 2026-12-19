@@ -11,6 +11,9 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.ResultReceiver
+import android.os.SystemClock
+import android.provider.OpenableColumns
+import android.webkit.MimeTypeMap
 import com.topjohnwu.superuser.ipc.RootService
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.modules.Module
@@ -22,6 +25,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /** User-selected privileged transport. Timeout and disconnect are unavailable, not empty. */
 class PrivilegedClipboardModule : Module() {
+    private val rootRecovery = RootRecoveryController()
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
     private val imageWorker = Executors.newSingleThreadExecutor()
@@ -59,7 +63,8 @@ class PrivilegedClipboardModule : Module() {
                     if (done.compareAndSet(false, true)) {
                         promise.resolve(mapOf("status" to reply.getString("status", "unavailable"),
                             "text" to reply.getString("text", ""),
-                            "hasImage" to reply.getBoolean("hasImage")))
+                            "hasImage" to reply.getBoolean("hasImage"),
+                            "hasFile" to reply.getBoolean("hasFile")))
                     }
                 }
                 main.postDelayed({
@@ -73,76 +78,105 @@ class PrivilegedClipboardModule : Module() {
                 }
             }
         }
-        AsyncFunction("saveImage") { mode: String, promise: Promise ->
-            val context = appContext.reactContext
-            if (context == null) promise.resolve(mapOf("status" to "unavailable"))
-            else main.post {
-                val done = AtomicBoolean(false)
-                val finish: (Bundle) -> Unit = finish@{ reply ->
-                    if (!done.compareAndSet(false, true)) return@finish
-                    val status = reply.getString("status", "unavailable")
-                    val uri = reply.getString("imageUri")
-                    if (status != "ok" || uri == null) {
-                        promise.resolve(mapOf("status" to status))
-                    } else {
-                        runCatching {
-                            imageWorker.execute { promise.resolve(copyGrantedImage(context, uri)) }
-                        }.onFailure { promise.resolve(mapOf("status" to "unavailable")) }
-                    }
-                }
-                main.postDelayed({
-                    if (!done.get() && mode == "root") close()
-                    finish(PrivilegedClipboardProtocol.unavailable())
-                }, 4000)
-                when (mode) {
-                    "root" -> readRoot(context, finish)
-                    "lsposed" -> readLsposed(context, finish)
-                    else -> finish(PrivilegedClipboardProtocol.unavailable())
-                }
-            }
+        AsyncFunction("saveImage") { mode: String, promise: Promise -> saveUri(mode, true, promise) }
+        AsyncFunction("saveFile") { mode: String, promise: Promise -> saveUri(mode, false, promise) }
+        Function("setRootRecoveryEnabled") { enabled: Boolean, preserveStartupFailure: Boolean ->
+            appContext.reactContext?.let { rootRecovery.setEnabled(it, enabled, preserveStartupFailure) }
+            Unit
         }
         Function("closeRoot") { main.post { close() }; Unit }
-        OnDestroy { main.post { stopEvents(); close(); worker.shutdown(); imageWorker.shutdownNow() } }
+        OnDestroy { rootRecovery.dispose(); main.post { stopEvents(); close(); worker.shutdown(); imageWorker.shutdownNow() } }
     }
 
-    /** Only the normal app UID reads an already accessible content URI. Never open arbitrary
-     * files as root, grant blanket URI permissions, or send bytes through Binder. */
-    private fun copyGrantedImage(context: Context, value: String): Map<String, String> {
-        var output: File? = null
-        return try {
-            val uri = Uri.parse(value)
-            if (uri.scheme != "content") return mapOf("status" to "unavailable")
-            val type = context.contentResolver.getType(uri)
-            if (type == null || !type.startsWith("image/")) return mapOf("status" to "unavailable")
-            val extension = when (type) {
-                "image/jpeg" -> "jpg"
-                "image/gif" -> "gif"
-                "image/webp" -> "webp"
-                "image/png" -> "png"
-                else -> return mapOf("status" to "unavailable")
+    private fun saveUri(mode: String, image: Boolean, promise: Promise) {
+        val context = appContext.reactContext
+        if (context == null) { promise.resolve(mapOf("status" to "unavailable")); return }
+        main.post {
+            val done = AtomicBoolean(false)
+            val finish: (Bundle) -> Unit = finish@{ reply ->
+                if (!done.compareAndSet(false, true)) {
+                    PrivilegedClipboardProtocol.closeDescriptor(reply)
+                    return@finish
+                }
+                val status = reply.getString("status", "unavailable")
+                val uri = reply.getString("contentUri")
+                if (status != "ok" || uri == null) {
+                    PrivilegedClipboardProtocol.closeDescriptor(reply)
+                    promise.resolve(mapOf("status" to status))
+                } else {
+                    runCatching {
+                        imageWorker.execute { promise.resolve(copyGrantedUri(context, reply, image)) }
+                    }.onFailure {
+                        PrivilegedClipboardProtocol.closeDescriptor(reply)
+                        promise.resolve(mapOf("status" to "unavailable"))
+                    }
+                }
             }
+            main.postDelayed({
+                if (!done.get() && mode == "root") close()
+                finish(PrivilegedClipboardProtocol.unavailable())
+            }, 7000)
+            when (mode) {
+                "root" -> readRoot(context, finish, true)
+                "lsposed" -> readLsposed(context, finish, true)
+                else -> finish(PrivilegedClipboardProtocol.unavailable())
+            }
+        }
+    }
+
+    /** FD is opened under the current clip's existing grant. Cache stays app-owned and bounded.
+     * Fall back only to an ordinary app UID resolver; no general root file access. */
+    private fun copyGrantedUri(context: Context, reply: Bundle, image: Boolean): Map<String, String> {
+        var output: File? = null
+        try {
+            val uri = Uri.parse(reply.getString("contentUri") ?: return mapOf("status" to "unavailable"))
+            if (uri.scheme != "content") return mapOf("status" to "unavailable")
+            val type = reply.getString("mimeType")?.takeUnless { it.contains('*') }
+                ?: runCatching { context.contentResolver.getType(uri) }.getOrNull()
+                ?: "application/octet-stream"
+            if (image && !type.startsWith("image/")) return mapOf("status" to "unavailable")
+            val fallbackExt = MimeTypeMap.getSingleton().getExtensionFromMimeType(type) ?: "bin"
+            val rawName = reply.getString("fileName") ?: runCatching {
+                context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                    ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+            }.getOrNull()
+            val name = rawName?.map { if (it == '/' || it == '\\' || it.isISOControl()) '_' else it }?.joinToString("")?.trim()
+                ?.take(160)?.takeUnless { it.isBlank() || it == "." || it == ".." }
+                ?: "clipboard.$fallbackExt"
             val dir = File(context.cacheDir, "temp_files").apply { mkdirs() }
+            val extension = name.substringAfterLast('.', fallbackExt).takeIf { it.matches(Regex("[A-Za-z0-9]{1,12}")) } ?: fallbackExt
             val file = File.createTempFile("privileged_", ".$extension", dir)
             output = file
-            context.contentResolver.openInputStream(uri)?.use { input ->
+            val descriptor = PrivilegedClipboardProtocol.descriptor(reply)
+            val limit = if (image) 64L * 1024 * 1024 else 256L * 1024 * 1024
+            if (descriptor != null && descriptor.length > limit) throw IllegalStateException("Clipboard data exceeds limit")
+            val input = descriptor?.createInputStream() ?: context.contentResolver.openInputStream(uri)
+                ?: throw IllegalStateException("No clipboard stream")
+            val deadline = SystemClock.elapsedRealtime() + 60_000
+            input.use {
                 file.outputStream().use { stream ->
                     val buffer = ByteArray(8192)
                     var total = 0L
                     while (true) {
-                        val count = input.read(buffer)
+                        if (Thread.currentThread().isInterrupted || SystemClock.elapsedRealtime() > deadline)
+                            throw IllegalStateException("Clipboard data copy timed out")
+                        val count = it.read(buffer)
                         if (count < 0) break
                         total += count
-                        if (total > 64L * 1024 * 1024) throw IllegalStateException("Image exceeds limit")
+                        if (total > limit) throw IllegalStateException("Clipboard data exceeds limit")
                         stream.write(buffer, 0, count)
                     }
                 }
-            } ?: throw IllegalStateException("No image stream")
-            if (file.length() == 0L) throw IllegalStateException("Empty image stream")
-            mapOf("status" to "ok", "filePath" to Uri.fromFile(file).toString(), "mimeType" to type)
+            }
+            if (image && file.length() == 0L) throw IllegalStateException("Empty image stream")
+            return mapOf("status" to "ok", "filePath" to Uri.fromFile(file).toString(),
+                "mimeType" to type, "fileName" to name, "fileSize" to file.length().toString())
         } catch (_: Exception) {
             output?.delete()
-            android.util.Log.i("YClipboardProvider", "image URI unavailable to app")
-            mapOf("status" to "unavailable")
+            android.util.Log.i("YClipboardProvider", "clipboard URI unavailable")
+            return mapOf("status" to "unavailable")
+        } finally {
+            PrivilegedClipboardProtocol.closeDescriptor(reply)
         }
     }
 
@@ -203,7 +237,7 @@ class PrivilegedClipboardModule : Module() {
                     }
                 }.onFailure { finish(false) }
             }
-            if (service != null) register() else readRoot(context) { register() }
+            if (service != null) register() else readRoot(context, { register() })
         } else finish(false)
         main.removeCallbacks(heartbeat)
         main.postDelayed(heartbeat, 15_000L)
@@ -231,7 +265,7 @@ class PrivilegedClipboardModule : Module() {
         }
     }
 
-    private fun readLsposed(context: Context, finish: (Bundle) -> Unit) {
+    private fun readLsposed(context: Context, finish: (Bundle) -> Unit, payload: Boolean = false) {
         val receiver = object : ResultReceiver(main) {
             override fun onReceiveResult(resultCode: Int, resultData: Bundle?) {
                 finish(resultData ?: PrivilegedClipboardProtocol.unavailable())
@@ -240,13 +274,14 @@ class PrivilegedClipboardModule : Module() {
         try {
             context.sendBroadcast(Intent(PrivilegedClipboardProtocol.REQUEST)
                 .setPackage(PrivilegedClipboardProtocol.SYSTEM_UI)
-                .putExtra(PrivilegedClipboardProtocol.REPLY, receiver),
+                .putExtra(PrivilegedClipboardProtocol.REPLY, receiver)
+                .putExtra(PrivilegedClipboardProtocol.OP, if (payload) PrivilegedClipboardProtocol.READ_URI else "read"),
                 PrivilegedClipboardProtocol.SYSTEM_PERMISSION)
         } catch (_: Exception) { finish(PrivilegedClipboardProtocol.unavailable()) }
     }
 
-    private fun readRoot(context: Context, finish: (Bundle) -> Unit) {
-        service?.let { read(it, finish); return }
+    private fun readRoot(context: Context, finish: (Bundle) -> Unit, payload: Boolean = false) {
+        service?.let { read(it, finish, payload); return }
         if (connection != null) { finish(PrivilegedClipboardProtocol.unavailable()); return }
         pending = finish
         val conn = object : ServiceConnection {
@@ -255,7 +290,7 @@ class PrivilegedClipboardModule : Module() {
                 service = IClipboardUserService.Stub.asInterface(binder)
                 val callback = pending
                 pending = null
-                if (callback != null) service?.let { read(it, callback) }
+                if (callback != null) service?.let { read(it, callback, payload) }
             }
 
             override fun onServiceDisconnected(name: ComponentName) { if (connection === this) close() }
@@ -266,10 +301,10 @@ class PrivilegedClipboardModule : Module() {
         } catch (_: Exception) { close() }
     }
 
-    private fun read(remote: IClipboardUserService, finish: (Bundle) -> Unit) {
+    private fun read(remote: IClipboardUserService, finish: (Bundle) -> Unit, payload: Boolean) {
         try {
             worker.execute {
-                val reply = try { remote.safeTextSnapshot } catch (_: Exception) {
+                val reply = try { if (payload) remote.safeUriSnapshot else remote.safeTextSnapshot } catch (_: Exception) {
                     PrivilegedClipboardProtocol.unavailable()
                 }
                 main.post { finish(reply) }

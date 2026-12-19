@@ -449,24 +449,26 @@ export const CurrentClipboardCard: React.FC<CurrentClipboardCardProps> = ({
         )}
 
         {/* 远程 Text 类型：只有在不需要下载时才显示复制按钮 */}
-        {isRemote && clipboard.type === 'Text' && !showActionButton && (
-          <TouchableOpacity
-            style={[
-              styles.actionButton,
-              styles.actionButtonLast,
-              { backgroundColor: theme.colors.primary },
-            ]}
-            onPress={() => onCopy(clipboard)}
-          >
-            <Text
-              style={[styles.actionButtonText, { color: theme.colors.white }]}
-              numberOfLines={1}
-              adjustsFontSizeToFit
+        {isRemote &&
+          (clipboard.type === 'Text' || (clipboard.type === 'File' && clipboard.fileUri)) &&
+          !showActionButton && (
+            <TouchableOpacity
+              style={[
+                styles.actionButton,
+                styles.actionButtonLast,
+                { backgroundColor: theme.colors.primary },
+              ]}
+              onPress={() => onCopy(clipboard)}
             >
-              {t('common.copy')}
-            </Text>
-          </TouchableOpacity>
-        )}
+              <Text
+                style={[styles.actionButtonText, { color: theme.colors.white }]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+              >
+                {t('common.copy')}
+              </Text>
+            </TouchableOpacity>
+          )}
 
         {/* 非文本且有文件：打开按钮 */}
         {canOpenFile && (

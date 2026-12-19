@@ -7,11 +7,11 @@ import * as Clipboard from 'expo-clipboard';
 import * as ClipboardProxy from '@/utils/clipboardProxy';
 import * as FileSystem from 'expo-file-system';
 import { ClipboardContent } from '@/types';
-import { calculateTextHash, calculateFileHash } from '@/utils/hash';
+import { calculateTextHash, calculateFileHash, calculateFileProfileHash } from '@/utils/hash';
 import { isTextInvalid } from '@/utils/index';
 import { historyStorage } from '../../storage/HistoryStorage';
 import { prepareTempFilePath, CLIPBOARD_TEMP_DIR, getHistoryFileUri } from '@/utils/fileStorage';
-import { nativeSetClipboardImageFromFile } from 'native-util';
+import { nativeSetClipboardImageFromFile, nativeSetClipboardFileFromFile } from 'native-util';
 import i18n from '@/i18n';
 import { measureStartup } from '@/services/StartupTiming';
 
@@ -68,6 +68,42 @@ export class LocalClipboard {
         return await measureStartup('local.buildImageContent', () => this.getImageContent());
       }
 
+      // Legacy mode never reads file URIs here; explicit Root/LSPosed providers may.
+      const saved = await ClipboardProxy.saveFileToCacheAsync();
+      if (saved) {
+        try {
+          const profileHash = await calculateFileProfileHash(saved.filePath, saved.fileName);
+          const type = saved.mimeType.startsWith('image/') ? 'Image' : 'File';
+          const localClipboardHash =
+            type === 'Image' ? await calculateFileHash(saved.filePath) : profileHash;
+          const extension = saved.fileName.split('.').pop() ?? '';
+          const stablePath = prepareTempFilePath(
+            'privileged_' +
+              profileHash +
+              (/^[a-zA-Z0-9]{1,12}$/.test(extension) ? '.' + extension : '.bin')
+          );
+          const stableFile = new FileSystem.File(stablePath);
+          const freshFile = new FileSystem.File(saved.filePath);
+          if (stableFile.exists) freshFile.delete();
+          else freshFile.move(stableFile);
+          return {
+            type,
+            text: saved.fileName,
+            fileName: saved.fileName,
+            fileUri: stablePath,
+            fileSize: saved.fileSize,
+            profileHash,
+            localClipboardHash,
+            hasData: true,
+            timestamp: Date.now(),
+          };
+        } catch (error) {
+          try {
+            new FileSystem.File(saved.filePath).delete();
+          } catch {}
+          throw error;
+        }
+      }
       // 没有内容
       return null;
     } catch (error) {
@@ -403,6 +439,15 @@ export class LocalClipboard {
           break;
 
         case 'File':
+          if (
+            !content.fileUri ||
+            !(await nativeSetClipboardFileFromFile(
+              content.fileUri,
+              content.fileName ?? 'clipboard'
+            ))
+          )
+            throw new Error('Failed to set file to clipboard');
+          break;
         case 'Group':
         default:
           throw new Error(`Unsupported clipboard type: ${content.type}`);

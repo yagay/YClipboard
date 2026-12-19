@@ -1,5 +1,5 @@
 import { File } from 'expo-file-system';
-import { nativeSetClipboardImageFromFile } from 'native-util';
+import { nativeSetClipboardImageFromFile, nativeSetClipboardFileFromFile } from 'native-util';
 import { LocalClipboard } from '@/services/clipboard/LocalClipboard';
 import { historyStorage } from '@/storage/HistoryStorage';
 import { calculateFileHash, calculateTextHash } from '@/utils/hash';
@@ -14,6 +14,7 @@ jest.mock('@/utils/clipboardProxy', () => ({
   hasStringAsync: jest.fn().mockResolvedValue(false),
   hasImageAsync: jest.fn().mockResolvedValue(true),
   saveImageToFileAsync: jest.fn(),
+  saveFileToCacheAsync: jest.fn().mockResolvedValue(null),
 }));
 jest.mock('@/utils/index', () => ({ isTextInvalid: (text?: string) => !text }));
 jest.mock('@/storage/HistoryStorage', () => ({
@@ -32,6 +33,7 @@ jest.mock('@/utils/fileStorage', () => ({
 }));
 jest.mock('native-util', () => ({
   nativeSetClipboardImageFromFile: jest.fn(),
+  nativeSetClipboardFileFromFile: jest.fn().mockResolvedValue(true),
   nativeCopyFile: jest.fn().mockResolvedValue(undefined),
 }));
 
@@ -181,4 +183,19 @@ test('a different system image is not mistaken for the last copied record', asyn
     profileHash: 'new-profile',
     localClipboardHash: 'B'.repeat(64),
   });
+});
+
+test('file copy uses native FileProvider and preserves its original name', async () => {
+  const clipboard = new LocalClipboard();
+  await clipboard.setClipboardContent({
+    type: 'File',
+    text: 'notes.pdf',
+    fileUri: 'file:///history/notes.pdf',
+    fileName: 'notes.pdf',
+    hasData: true,
+  });
+  expect(nativeSetClipboardFileFromFile).toHaveBeenCalledWith(
+    'file:///history/notes.pdf',
+    'notes.pdf'
+  );
 });

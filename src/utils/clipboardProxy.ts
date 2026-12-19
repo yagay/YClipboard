@@ -28,6 +28,7 @@ import {
   closePrivilegedRoot,
   readPrivilegedText,
   savePrivilegedImage,
+  savePrivilegedFile,
 } from '@/services/clipboard/PrivilegedClipboard';
 
 async function currentProviderOrder(): Promise<ClipboardProvider[] | null> {
@@ -355,6 +356,49 @@ export async function saveImageToFileAsync(
     return result ? { filePath: result.filePath, mimeType: result.mimeType } : null;
   }
   return null;
+}
+
+/** File clipboard discovery is opt-in with a privileged provider. Legacy upload/share is unchanged. */
+export async function saveFileToCacheAsync(): Promise<{
+  filePath: string;
+  fileName: string;
+  mimeType: string;
+  fileSize: number;
+} | null> {
+  const config = await configService.getConfig();
+  if (config?.enableClipboardFileSync !== true) return null;
+  const order = await currentProviderOrder();
+  if (!order?.some((provider) => provider === 'root' || provider === 'lsposed')) return null;
+  return runProviders<{
+    filePath: string;
+    fileName: string;
+    mimeType: string;
+    fileSize: number;
+  } | null>(
+    order,
+    async (provider) => {
+      // Do not bypass a higher-priority regular provider or solicit new grants.
+      if (provider !== 'root' && provider !== 'lsposed') return { status: 'ok', value: null };
+      const snapshot = await readPrivilegedText(provider);
+      if (snapshot.status !== 'ok') return { status: snapshot.status };
+      if (!snapshot.hasFile) return { status: 'ok', value: null };
+      const result = await savePrivilegedFile(provider);
+      if (result.status !== 'ok') return { status: result.status };
+      if (!result.filePath || !result.fileName || !result.mimeType)
+        return { status: 'ok', value: null };
+      return {
+        status: 'ok',
+        value: {
+          filePath: result.filePath,
+          fileName: result.fileName,
+          mimeType: result.mimeType,
+          fileSize: Number(result.fileSize) || 0,
+        },
+      };
+    },
+    reportProvider,
+    null
+  );
 }
 
 /**

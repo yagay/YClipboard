@@ -220,6 +220,9 @@ const zh = {
     priority_lsposed: 'LSPosed → 原有方式',
     'priority_root-first': 'Root → LSPosed → 原有方式',
     'priority_lsposed-first': 'LSPosed → Root → 原有方式',
+    clipboardFileSync: '同步剪贴板文件',
+    clipboardFileSyncDesc:
+      '允许已选择的 Root 或 LSPosed 读取复制的单个文件，并按同步设置上传或自动复制远程文件。默认关闭。',
     clipboardFallback: '允许失败回退',
     clipboardFallbackDesc: '手动模式仅回退到原有方式；自动模式使用你确认的优先级。',
     privilegedConsentTitle: '启用特权剪贴板访问？',
@@ -233,7 +236,9 @@ const zh = {
     provider_overlay: '悬浮窗口',
     provider_native: '系统原生',
     runtimeMode: '后台运行策略',
-    runtimeModeDesc: '原有设置、前台服务或 Shizuku 辅助恢复。',
+    runtimeModeDesc:
+      'Root 独立守护仅负责授权后的 Headless 异常恢复，不在 Root 进程中保存账号或同步内容。',
+    runtimeRoot: 'Root 独立守护',
     runtimeForeground: '前台服务',
     clipboardAccessSection: '后台剪贴板读取',
     backgroundReliabilitySection: '运行保障',

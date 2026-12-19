@@ -122,8 +122,9 @@ export const QuickTileLoadingScreen: React.FC<QuickTileLoadingScreenProps> = ({
 
   const handleCopy = useCallback(async () => {
     if (!fileContent || activeActionRef.current) return;
-    if (fileContent.type !== 'Text' && fileContent.type !== 'Image') return;
-    if (fileContent.type === 'Image' && !fileContent.fileUri) return;
+    if (fileContent.type !== 'Text' && fileContent.type !== 'Image' && fileContent.type !== 'File')
+      return;
+    if (fileContent.type !== 'Text' && !fileContent.fileUri) return;
 
     activeActionRef.current = 'copy';
     setIsCopying(true);
@@ -276,10 +277,10 @@ export const QuickTileLoadingScreen: React.FC<QuickTileLoadingScreenProps> = ({
       : fileContent.type === 'Group'
         ? [saveButtonConfig]
         : [
-            ...(fileContent.type === 'Image' ? [copyButton] : []),
+            copyButton,
             {
               label: t('clipboard.open'),
-              primary: fileContent.type === 'File',
+              primary: false,
               icon: ExternalLink,
               disabled: isCopying || isSaving,
               onPress: async () => {

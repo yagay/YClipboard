@@ -469,6 +469,21 @@ export const BackgroundSettings = ({ showMessage }: SettingsModuleProps) => {
               />
             )}
             <SettingSwitch
+              label={t('settings.clipboardFileSync')}
+              description={t('settings.clipboardFileSyncDesc')}
+              value={config.enableClipboardFileSync === true}
+              onChange={async (enabled) => {
+                try {
+                  await updateModule('clipboard', { enableClipboardFileSync: enabled });
+                } catch (error: unknown) {
+                  showMessage(
+                    error instanceof Error ? error.message : t('common.setFailed'),
+                    'error'
+                  );
+                }
+              }}
+            />
+            <SettingSwitch
               label={t('settings.clipboardFallback')}
               description={t('settings.clipboardFallbackDesc')}
               value={config.clipboardFallback === true}
@@ -509,12 +524,13 @@ export const BackgroundSettings = ({ showMessage }: SettingsModuleProps) => {
         description={t('settings.backgroundReliabilityDesc')}
       >
         {Platform.OS === 'android' && config?.backgroundRuntimeMode !== undefined && (
-          <SettingDropdown<'legacy' | 'foreground' | 'shizuku'>
+          <SettingDropdown<'legacy' | 'foreground' | 'shizuku' | 'root'>
             label={t('settings.runtimeMode')}
             description={t('settings.runtimeModeDesc')}
             options={[
               { label: t('settings.provider_legacy'), value: 'legacy' },
               { label: t('settings.runtimeForeground'), value: 'foreground' },
+              { label: t('settings.runtimeRoot'), value: 'root' },
               { label: t('settings.provider_shizuku'), value: 'shizuku' },
             ]}
             value={config.backgroundRuntimeMode}

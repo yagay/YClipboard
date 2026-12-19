@@ -108,6 +108,7 @@ export interface NativeUtilModuleType {
     destDirPath: string
   ): Promise<{ width: number; height: number; filePath: string; mimeType: string } | null>;
   setClipboardImageFromFile(fileUri: string): Promise<boolean>;
+  setClipboardFileFromFile(fileUri: string, fileName: string): Promise<boolean>;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   addListener(eventName: string, listener: (event: any) => void): EventSubscription;
 }
@@ -230,6 +231,15 @@ export async function nativeSaveClipboardImageToFile(
 export async function nativeSetClipboardImageFromFile(fileUri: string): Promise<boolean> {
   if (Platform.OS !== 'android') return false;
   return NativeUtilModule.setClipboardImageFromFile(fileUri);
+}
+
+/** Copy an app-owned file into the native FileProvider-backed system clipboard. */
+export async function nativeSetClipboardFileFromFile(
+  fileUri: string,
+  fileName: string
+): Promise<boolean> {
+  if (Platform.OS !== 'android') return false;
+  return NativeUtilModule.setClipboardFileFromFile(fileUri, fileName);
 }
 
 export async function nativeCopyFile(srcUri: string, destUri: string): Promise<void> {

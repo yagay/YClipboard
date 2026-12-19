@@ -229,6 +229,9 @@ const en: DeepString<typeof zh> = {
     priority_lsposed: 'LSPosed → existing methods',
     'priority_root-first': 'Root → LSPosed → existing methods',
     'priority_lsposed-first': 'LSPosed → Root → existing methods',
+    clipboardFileSync: 'Sync clipboard files',
+    clipboardFileSyncDesc:
+      'Allow the selected Root or LSPosed provider to read a copied single file and synchronize it according to upload/download settings. Off by default.',
     clipboardFallback: 'Allow fallback',
     clipboardFallbackDesc:
       'Manual mode falls back to existing methods; Auto uses your confirmed priority.',
@@ -243,7 +246,9 @@ const en: DeepString<typeof zh> = {
     provider_overlay: 'Overlay',
     provider_native: 'Native',
     runtimeMode: 'Background runtime policy',
-    runtimeModeDesc: 'Existing task runtime or foreground service with optional Shizuku recovery.',
+    runtimeModeDesc:
+      'Existing task runtime, foreground service, Shizuku recovery or Root daemon recovery. The sync engine remains under the app UID.',
+    runtimeRoot: 'Root daemon',
     runtimeForeground: 'Foreground service',
     clipboardAccessSection: 'Background Clipboard Access',
     backgroundReliabilitySection: 'Background Reliability',

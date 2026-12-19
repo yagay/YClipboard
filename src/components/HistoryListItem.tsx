@@ -537,6 +537,20 @@ export const HistoryListItem = forwardRef<object, HistoryListItemProps>(
                 )}
                 {item.type === 'File' && (
                   <>
+                    {localFileReady && (
+                      <TouchableOpacity
+                        style={styles.actionButton}
+                        onPress={() => onCopy(item)}
+                        hitSlop={{ top: 10, right: 10, bottom: 10, left: 10 }}
+                      >
+                        <Copy
+                          width={ACTION_ICON_SIZE}
+                          height={ACTION_ICON_SIZE}
+                          color={theme.colors.primary}
+                        />
+                      </TouchableOpacity>
+                    )}
+
                     {item.fileUri && onOpen && (
                       <TouchableOpacity
                         style={styles.actionButton}

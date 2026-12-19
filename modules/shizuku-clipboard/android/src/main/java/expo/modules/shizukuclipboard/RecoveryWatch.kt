@@ -8,7 +8,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /** 在 shell 进程监听独立 Binder，不依赖剪贴板订阅或轮询 App 进程列表。 */
-internal class RecoveryWatch {
+internal class RecoveryWatch(private val onRevoked: (IBinder) -> Unit = {}) {
     private val executor = Executors.newSingleThreadScheduledExecutor { runnable ->
         Thread(runnable, "shizuku-recovery").apply { isDaemon = true }
     }
@@ -38,6 +38,7 @@ internal class RecoveryWatch {
             } catch (error: PendingIntent.CanceledException) {
                 // 用户撤销或系统强制停止后不可继续重试。
                 guard.clear(token)
+                onRevoked(token)
                 Log.i("ShizukuRecovery", "Recovery permission was revoked", error)
             } catch (error: Exception) {
                 // 暂时失败保留凭证，由守护状态机按剩余预算重试。

@@ -34,6 +34,7 @@ export const CONFIG_MODULE_FIELDS = {
     'enableSmsForwarding',
     'clipboardAccessMode',
     'clipboardFallback',
+    'enableClipboardFileSync',
     'clipboardAutoPriority',
   ],
   history: [

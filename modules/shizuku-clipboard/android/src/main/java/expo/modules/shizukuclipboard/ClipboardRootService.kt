@@ -10,6 +10,8 @@ class ClipboardRootService : RootService() {
 
     override fun onBind(intent: Intent): IBinder {
         // Reuse the upstream clipboard backend, isolated to this dedicated process.
-        return (clipboard ?: ClipboardUserService().also { clipboard = it }).asBinder()
+        return (clipboard ?: ClipboardUserService(runCatching {
+            createPackageContext("com.android.shell", 0)
+        }.getOrNull(), applicationInfo.uid).also { clipboard = it }).asBinder()
     }
 }

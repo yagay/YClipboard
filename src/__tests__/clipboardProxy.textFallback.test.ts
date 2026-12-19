@@ -2,18 +2,24 @@ jest.mock('@/services/clipboard/PrivilegedClipboard', () => ({
   readPrivilegedText: jest.fn(),
   closePrivilegedRoot: jest.fn(),
   savePrivilegedImage: jest.fn(),
+  savePrivilegedFile: jest.fn(),
 }));
 import * as Clipboard from 'expo-clipboard';
 import * as overlay from 'clipboard-overlay';
 import * as shizuku from 'shizuku-clipboard';
 import { acquireClipboardOverlay } from '@/services/overlay/OverlayManager';
-import { savePrivilegedImage, readPrivilegedText } from '@/services/clipboard/PrivilegedClipboard';
+import {
+  savePrivilegedImage,
+  readPrivilegedText,
+  savePrivilegedFile,
+} from '@/services/clipboard/PrivilegedClipboard';
 import { configService } from '@/services/ConfigService';
 import {
   getStringAsync,
   hasStringAsync,
   hasImageAsync,
   saveImageToFileAsync,
+  saveFileToCacheAsync,
 } from '@/utils/clipboardProxy';
 
 jest.mock('react-native', () => ({ Platform: { OS: 'android' } }));
@@ -131,4 +137,48 @@ it('does not fall through a blocked privileged image even with fallback enabled'
   expect(await hasImageAsync()).toBe(false);
   expect(await saveImageToFileAsync('file:///cache')).toBeNull();
   expect(acquireClipboardOverlay).not.toHaveBeenCalled();
+});
+
+it('file sync is opt-in even for an authorized Root provider', async () => {
+  jest
+    .mocked(configService.getConfig)
+    .mockResolvedValue({ clipboardAccessMode: 'root' } as Awaited<
+      ReturnType<typeof configService.getConfig>
+    >);
+  expect(await saveFileToCacheAsync()).toBeNull();
+  expect(savePrivilegedFile).not.toHaveBeenCalled();
+});
+
+it('single file enters the selected privileged provider without image conversion', async () => {
+  jest
+    .mocked(configService.getConfig)
+    .mockResolvedValue({ clipboardAccessMode: 'root', enableClipboardFileSync: true } as Awaited<
+      ReturnType<typeof configService.getConfig>
+    >);
+  jest.mocked(readPrivilegedText).mockResolvedValue({ status: 'ok', hasFile: true });
+  jest.mocked(savePrivilegedFile).mockResolvedValue({
+    status: 'ok',
+    fileName: 'document.pdf',
+    filePath: 'file:///cache/data.pdf',
+    mimeType: 'application/pdf',
+    fileSize: '42',
+  });
+  expect(await saveFileToCacheAsync()).toEqual({
+    fileName: 'document.pdf',
+    filePath: 'file:///cache/data.pdf',
+    mimeType: 'application/pdf',
+    fileSize: 42,
+  });
+});
+
+it('sensitive file snapshots never read or fall back to another provider', async () => {
+  jest.mocked(configService.getConfig).mockResolvedValue({
+    clipboardAccessMode: 'auto',
+    clipboardAutoPriority: 'root-first',
+    enableClipboardFileSync: true,
+  } as Awaited<ReturnType<typeof configService.getConfig>>);
+  jest.mocked(readPrivilegedText).mockResolvedValue({ status: 'blocked' });
+  expect(await saveFileToCacheAsync()).toBeNull();
+  expect(readPrivilegedText).toHaveBeenCalledTimes(1);
+  expect(savePrivilegedFile).not.toHaveBeenCalled();
 });
