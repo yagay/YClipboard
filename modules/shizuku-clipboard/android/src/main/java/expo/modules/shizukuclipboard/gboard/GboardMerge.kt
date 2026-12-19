@@ -14,14 +14,14 @@ internal object GboardMerge {
     val nativeColumns: Array<String> get() = arrayOf("_id", "text", "html_text", "item_type",
         "entity_type", "timestamp", "sensitive", "uri", "group_id")
 
-    data class TimedText(val text: String, val timestamp: Long)
+    data class TimedText(val text: String, val timestamp: Long, val pinned: Boolean = false)
 
     // Keep text and its actual stored timestamp paired across both IPC hops.
     // An outdated sender without timestamps must not manufacture a new copy time.
-    fun fromWire(texts: List<String>, timestamps: LongArray?): List<TimedText> {
+    fun fromWire(texts: List<String>, timestamps: LongArray?, pinned: BooleanArray? = null): List<TimedText> {
         if (timestamps == null || texts.size != timestamps.size) return emptyList()
         return texts.take(MAX_ROWS).mapIndexedNotNull { i, text ->
-            timestamps[i].takeIf { it > 0 }?.let { TimedText(text, it) }
+            timestamps[i].takeIf { it > 0 }?.let { TimedText(text, it, pinned?.getOrNull(i) == true) }
         }
     }
 
