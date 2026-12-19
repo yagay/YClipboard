@@ -59,6 +59,7 @@ class GboardHistoryTask extends LongRunningTask {
               text: item.text,
               timestamp: Math.max(item.timestamp, item.lastAccessed ?? item.timestamp),
               starred: item.starred,
+              pinned: !!item.starred,
             }))
             .filter((item) => Number.isFinite(item.timestamp) && item.timestamp > 0)
             .sort((a, b) => Number(b.starred) - Number(a.starred) || b.timestamp - a.timestamp)
