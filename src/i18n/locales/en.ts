@@ -222,7 +222,7 @@ const en: DeepString<typeof zh> = {
     backgroundTasksSection: 'Background Tasks',
     clipboardAccessMode: 'Clipboard access method',
     clipboardAccessModeDesc:
-      'Root and LSPosed are experimental text providers; images use the existing methods.',
+      'Root and LSPosed support experimental text access and permitted image URIs; other images can use existing methods.',
     autoPriority: 'Automatic mode priority',
     priority_legacy: 'Existing methods only',
     priority_root: 'Root → existing methods',

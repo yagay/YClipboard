@@ -212,7 +212,8 @@ const zh = {
     // 后台任务
     backgroundTasksSection: '后台任务',
     clipboardAccessMode: '剪贴板访问方式',
-    clipboardAccessModeDesc: 'Root 与 LSPosed 为实验性文本访问，图片仍由原有模式处理。',
+    clipboardAccessModeDesc:
+      'Root 与 LSPosed 支持实验性文本访问及已授权图片 URI；其他图片可回退到原有方式。',
     autoPriority: '自动模式优先级',
     priority_legacy: '仅原有方式',
     priority_root: 'Root → 原有方式',

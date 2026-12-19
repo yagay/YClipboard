@@ -1,18 +1,30 @@
 jest.mock('@/services/clipboard/PrivilegedClipboard', () => ({
   readPrivilegedText: jest.fn(),
   closePrivilegedRoot: jest.fn(),
+  savePrivilegedImage: jest.fn(),
 }));
 import * as Clipboard from 'expo-clipboard';
 import * as overlay from 'clipboard-overlay';
 import * as shizuku from 'shizuku-clipboard';
 import { acquireClipboardOverlay } from '@/services/overlay/OverlayManager';
-import { getStringAsync, hasStringAsync } from '@/utils/clipboardProxy';
+import { savePrivilegedImage, readPrivilegedText } from '@/services/clipboard/PrivilegedClipboard';
+import { configService } from '@/services/ConfigService';
+import {
+  getStringAsync,
+  hasStringAsync,
+  hasImageAsync,
+  saveImageToFileAsync,
+} from '@/utils/clipboardProxy';
 
 jest.mock('react-native', () => ({ Platform: { OS: 'android' } }));
 jest.mock('@/services/ConfigService', () => ({
-  configService: { getConfig: () => Promise.resolve({ enableShizukuClipboard: true }) },
+  configService: { getConfig: jest.fn(async () => ({ enableShizukuClipboard: true })) },
 }));
-jest.mock('expo-clipboard', () => ({ hasStringAsync: jest.fn(), getStringAsync: jest.fn() }));
+jest.mock('expo-clipboard', () => ({
+  hasStringAsync: jest.fn(),
+  getStringAsync: jest.fn(),
+  hasImageAsync: jest.fn(),
+}));
 jest.mock('shizuku-clipboard', () => ({
   isShizukuAvailable: () => true,
   hasShizukuPermission: () => true,
@@ -22,6 +34,7 @@ jest.mock('shizuku-clipboard', () => ({
 jest.mock('clipboard-overlay', () => ({
   hasStringViaOverlay: jest.fn(),
   getStringViaOverlay: jest.fn(),
+  saveImageToFileViaOverlay: jest.fn(),
 }));
 jest.mock('@/services/overlay/OverlayManager', () => ({ acquireClipboardOverlay: jest.fn() }));
 
@@ -29,6 +42,11 @@ const releaseOverlay = jest.fn();
 
 beforeEach(() => {
   jest.clearAllMocks();
+  jest
+    .mocked(configService.getConfig)
+    .mockResolvedValue({ enableShizukuClipboard: true } as Awaited<
+      ReturnType<typeof configService.getConfig>
+    >);
   (shizuku.hasStringViaShizuku as jest.Mock).mockResolvedValue(false);
   (shizuku.getStringViaShizuku as jest.Mock).mockResolvedValue('');
   (acquireClipboardOverlay as jest.Mock).mockResolvedValue(releaseOverlay);
@@ -79,5 +97,38 @@ it('Shizuku 能识别文本时无需唤起悬浮窗', async () => {
   (shizuku.hasStringViaShizuku as jest.Mock).mockResolvedValue(true);
 
   expect(await hasStringAsync()).toBe(true);
+  expect(acquireClipboardOverlay).not.toHaveBeenCalled();
+});
+
+it('uses the privileged image snapshot and app-owned file path in strict mode', async () => {
+  jest
+    .mocked(configService.getConfig)
+    .mockResolvedValue({ clipboardAccessMode: 'lsposed' } as Awaited<
+      ReturnType<typeof configService.getConfig>
+    >);
+  jest.mocked(readPrivilegedText).mockResolvedValue({ status: 'ok', hasImage: true });
+  jest.mocked(savePrivilegedImage).mockResolvedValue({
+    status: 'ok',
+    filePath: 'file:///cache/image.png',
+    mimeType: 'image/png',
+  });
+  expect(await hasImageAsync()).toBe(true);
+  expect(await saveImageToFileAsync('file:///cache')).toEqual({
+    filePath: 'file:///cache/image.png',
+    mimeType: 'image/png',
+  });
+  expect(acquireClipboardOverlay).not.toHaveBeenCalled();
+});
+
+it('does not fall through a blocked privileged image even with fallback enabled', async () => {
+  jest.mocked(configService.getConfig).mockResolvedValue({
+    clipboardAccessMode: 'root',
+    clipboardFallback: true,
+    enableClipboardOverlay: true,
+  } as Awaited<ReturnType<typeof configService.getConfig>>);
+  jest.mocked(readPrivilegedText).mockResolvedValue({ status: 'blocked' });
+  jest.mocked(savePrivilegedImage).mockResolvedValue({ status: 'blocked' });
+  expect(await hasImageAsync()).toBe(false);
+  expect(await saveImageToFileAsync('file:///cache')).toBeNull();
   expect(acquireClipboardOverlay).not.toHaveBeenCalled();
 });

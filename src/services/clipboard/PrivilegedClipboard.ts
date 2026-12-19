@@ -10,6 +10,9 @@ export type PrivilegedSnapshot = {
 type NativeBridge = {
   readText(mode: PrivilegedMode): Promise<PrivilegedSnapshot>;
   closeRoot(): void;
+  saveImage(
+    mode: PrivilegedMode
+  ): Promise<{ status: 'ok' | 'blocked' | 'unavailable'; filePath?: string; mimeType?: string }>;
   startEvents(mode: PrivilegedMode): void;
   stopEvents(): void;
   addListener(event: string, listener: () => void): { remove(): void };
@@ -64,4 +67,15 @@ export async function subscribePrivilegedEvents(
     bridge.stopEvents();
     if (mode === 'root') closePrivilegedRoot();
   };
+}
+
+export async function savePrivilegedImage(mode: PrivilegedMode) {
+  if (Platform.OS !== 'android') return { status: 'unavailable' as const };
+  const bridge = requireOptionalNativeModule<NativeBridge>('YClipboardPrivileged');
+  if (!bridge?.saveImage) return { status: 'unavailable' as const };
+  try {
+    return await bridge.saveImage(mode);
+  } catch {
+    return { status: 'unavailable' as const };
+  }
 }

@@ -24,7 +24,11 @@ import {
   runProviders,
   type ClipboardProvider,
 } from '@/services/clipboard/ProviderPolicy';
-import { closePrivilegedRoot, readPrivilegedText } from '@/services/clipboard/PrivilegedClipboard';
+import {
+  closePrivilegedRoot,
+  readPrivilegedText,
+  savePrivilegedImage,
+} from '@/services/clipboard/PrivilegedClipboard';
 
 async function currentProviderOrder(): Promise<ClipboardProvider[] | null> {
   const config = await configService.getConfig();
@@ -213,8 +217,8 @@ export async function hasImageAsync(): Promise<boolean> {
       async (provider) => {
         if (provider === 'root' || provider === 'lsposed') {
           const result = await readPrivilegedText(provider);
-          // Privileged text-only provider cannot safely hand off image URI permission.
-          return result.status === 'blocked' ? { status: 'blocked' } : { status: 'unavailable' };
+          if (result.status !== 'ok') return { status: result.status };
+          return { status: 'ok', value: result.hasImage === true };
         }
         if (provider === 'shizuku') {
           if (!(await shouldUseShizuku())) return { status: 'unavailable' };
@@ -300,15 +304,40 @@ export async function saveImageToFileAsync(
   destDirPath: string
 ): Promise<{ filePath: string; mimeType: string } | null> {
   const order = await currentProviderOrder();
-  if (
-    order &&
-    !order.some(
-      (provider) => provider === 'overlay' || provider === 'native' || provider === 'shizuku'
-    )
-  )
-    return null;
-  const releaseOverlay =
-    !order || order.includes('overlay') ? await acquireClipboardOverlay() : null;
+  if (order) {
+    return runProviders<{ filePath: string; mimeType: string } | null>(
+      order,
+      async (provider) => {
+        if (provider === 'root' || provider === 'lsposed') {
+          const result = await savePrivilegedImage(provider);
+          if (result.status !== 'ok') return { status: result.status };
+          if ('filePath' in result && result.filePath && result.mimeType) {
+            return {
+              status: 'ok',
+              value: { filePath: result.filePath, mimeType: result.mimeType },
+            };
+          }
+          return { status: 'ok', value: null };
+        }
+        if (provider === 'overlay') {
+          const release = await acquireClipboardOverlay();
+          if (!release) return { status: 'unavailable' };
+          try {
+            const result = await overlayModule.saveImageToFileViaOverlay(destDirPath);
+            return result ? { status: 'ok', value: result } : { status: 'unavailable' };
+          } finally {
+            await release();
+          }
+        }
+        if (provider !== 'native' || Platform.OS !== 'android') return { status: 'unavailable' };
+        const result = await nativeSaveClipboardImageToFile(destDirPath);
+        return result ? { status: 'ok', value: result } : { status: 'unavailable' };
+      },
+      reportProvider,
+      null
+    );
+  }
+  const releaseOverlay = await acquireClipboardOverlay();
   if (releaseOverlay) {
     try {
       const result = await overlayModule!.saveImageToFileViaOverlay(destDirPath);
@@ -321,7 +350,6 @@ export async function saveImageToFileAsync(
     }
   }
   // 前台模式：使用 native-util 直接读取系统剪贴板并写入文件
-  if (order && !order.includes('native')) return null;
   if (Platform.OS === 'android') {
     const result = await nativeSaveClipboardImageToFile(destDirPath);
     return result ? { filePath: result.filePath, mimeType: result.mimeType } : null;
