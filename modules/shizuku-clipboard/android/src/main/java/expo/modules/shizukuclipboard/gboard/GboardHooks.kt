@@ -196,6 +196,7 @@ internal class GboardHooks(private val module: XposedModule) {
                 lastHistoryUri = uri
                 observed.incrementAndGet()
                 val updated = args.toTypedArray()
+                if (queryMatched.compareAndSet(false, true)) log("native history query recognized")
                 if (current.extendHistory) {
                     if (bundle != null) updated[2] = Bundle(bundle).apply {
                         putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, match.args)
@@ -205,7 +206,6 @@ internal class GboardHooks(private val module: XposedModule) {
                         remove(ContentResolver.QUERY_ARG_SQL_LIMIT)
                         putString(ContentResolver.QUERY_ARG_SQL_SORT_ORDER, match.order)
                     } else { updated[3] = match.args; updated[4] = match.order }
-                    if (queryMatched.compareAndSet(false, true)) log("native history query matched")
                 }
                 inside.set(true)
                 try {
@@ -370,7 +370,10 @@ internal class GboardHooks(private val module: XposedModule) {
                         }
                     }
                     if (sensitiveMatched.compareAndSet(false, true)) log("sensitive clipboard metadata respected")
-                    null
+                    // Never suppress Android's real clipboard return value. A null
+                    // getPrimaryClip breaks Gboard's own paste and clipboard UI.
+                    // Protection applies only to YClipboard history exchange.
+                    result
                 } else result
             }
         }
