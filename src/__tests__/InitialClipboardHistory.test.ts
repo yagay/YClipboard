@@ -36,6 +36,9 @@ jest.mock('../services/BackgroundRuntimeState', () => ({
     subscribe: jest.fn(),
   },
 }));
+jest.mock('../longRunningTask/GboardHistoryTask', () => ({
+  gboardHistoryTask: mockTask('gboardHistory'),
+}));
 jest.mock('../longRunningTask/HistoryTrackerTask', () => ({
   historyTrackerTask: mockTask(
     'history',

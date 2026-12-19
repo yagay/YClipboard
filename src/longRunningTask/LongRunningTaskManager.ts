@@ -8,6 +8,7 @@ import { shizukuRecoveryTask } from './ShizukuRecoveryTask';
 import { foregroundServiceTask } from './ForegroundServiceTask';
 import { historySyncTask } from './HistorySyncTask';
 import { clipboardMonitorTask } from './ClipboardMonitorTask';
+import { gboardHistoryTask } from './GboardHistoryTask';
 import { historyTrackerTask } from './HistoryTrackerTask';
 import { clipboardSyncTask } from './ClipboardSyncTask';
 import { remoteClipboardMonitorTask } from './RemoteClipboardMonitorTask';
@@ -48,6 +49,7 @@ longRunningTaskManager.register(clipboardSyncTask);
 longRunningTaskManager.register(smsForwardingTask, true);
 // 历史订阅必须先就绪，才能接住监听器启动时发出的首条内容。
 longRunningTaskManager.register(historyTrackerTask, true);
+longRunningTaskManager.register(gboardHistoryTask);
 longRunningTaskManager.register(clipboardMonitorTask, true);
 longRunningTaskManager.register(remoteClipboardMonitorTask, true);
 longRunningTaskManager.register(historySyncTask, true);

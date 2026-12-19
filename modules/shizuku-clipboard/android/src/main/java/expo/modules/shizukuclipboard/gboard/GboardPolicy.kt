@@ -7,7 +7,9 @@ internal data class GboardPolicy(
     val limit: Int = 50,
     val days: Int = 7,
     val protectSensitive: Boolean = true,
-    val allowImport: Boolean = false
+    val allowImport: Boolean = false,
+    val mergeHistory: Boolean = false,
+    val autoImport: Boolean = false
 ) {
     companion object {
         const val PACKAGE = "com.google.android.inputmethod.latin"
@@ -21,14 +23,16 @@ internal data class GboardPolicy(
             limit = (values["limit"] as? Int)?.takeIf { it in LIMITS } ?: 50,
             days = (values["days"] as? Int)?.takeIf { it in DAYS } ?: 7,
             protectSensitive = values["protectSensitive"] as? Boolean ?: true,
-            allowImport = values["allowImport"] == true
+            allowImport = values["allowImport"] == true,
+            mergeHistory = values["mergeHistory"] == true,
+            autoImport = values["autoImport"] == true
         )
     }
 
     fun asMap(): Map<String, Any> = mapOf(
         "enabled" to enabled, "extendHistory" to extendHistory,
         "limit" to limit, "days" to days, "protectSensitive" to protectSensitive,
-        "allowImport" to allowImport
+        "allowImport" to allowImport, "mergeHistory" to mergeHistory, "autoImport" to autoImport
     )
 
     fun cutoff(now: Long): Long = (now - days * 86_400_000L).coerceAtLeast(0)

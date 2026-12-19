@@ -9,6 +9,8 @@ export interface GboardOptions {
   days: number;
   protectSensitive: boolean;
   allowImport: boolean;
+  mergeHistory: boolean;
+  autoImport: boolean;
 }
 
 export interface GboardStatus extends GboardOptions {
@@ -30,6 +32,10 @@ export type GboardDiagnostics = {
   queryMatched?: boolean;
   cleanupMatched?: boolean;
   sensitiveMatched?: boolean;
+  mergeMatched?: boolean;
+  observed?: number;
+  schemaRejected?: number;
+  merged?: number;
 };
 
 export const unavailableGboardStatus: GboardStatus = {
@@ -39,6 +45,8 @@ export const unavailableGboardStatus: GboardStatus = {
   days: 7,
   protectSensitive: true,
   allowImport: false,
+  mergeHistory: false,
+  autoImport: false,
   installed: false,
   connected: false,
   scoped: false,
@@ -53,8 +61,11 @@ interface NativeBridge {
     limit: number,
     days: number,
     protectSensitive: boolean,
-    allowImport: boolean
+    allowImport: boolean,
+    mergeHistory: boolean,
+    autoImport: boolean
   ): Promise<GboardStatus>;
+  exchangeHistory(texts: string[]): Promise<GboardPreview & { published?: number }>;
   previewHistory(): Promise<GboardPreview>;
   probeHooks(): Promise<GboardDiagnostics>;
   restartGboard(): Promise<{ status: string }>;
@@ -90,7 +101,9 @@ export async function saveGboardSettings(options: GboardOptions): Promise<Gboard
         options.limit,
         options.days,
         options.protectSensitive,
-        options.allowImport
+        options.allowImport,
+        options.mergeHistory,
+        options.autoImport
       ),
     { enabled: options.enabled }
   );
@@ -104,6 +117,10 @@ export async function probeGboardHooks(): Promise<GboardDiagnostics> {
     queryMatched: result.queryMatched,
     cleanupMatched: result.cleanupMatched,
     sensitiveMatched: result.sensitiveMatched,
+    mergeMatched: result.mergeMatched,
+    observed: result.observed,
+    schemaRejected: result.schemaRejected,
+    merged: result.merged,
   });
   return result;
 }
@@ -121,4 +138,12 @@ export async function restartGboard(): Promise<{ status: string }> {
   const native = bridge();
   if (!native) return { status: 'unavailable' };
   return traceDiagnostic('gboard', 'restart', () => native.restartGboard());
+}
+
+export async function exchangeGboardHistory(texts: string[]) {
+  const result = await bridge()?.exchangeHistory(texts);
+  recordDiagnostic('gboard', 'export', result?.status === 'ok' ? 'ok' : 'unavailable', {
+    count: result?.published,
+  });
+  return result;
 }

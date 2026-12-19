@@ -19,6 +19,7 @@ import {
   unavailableGboardStatus,
   type GboardOptions,
 } from '@/services/gboard/GboardSettings';
+import { gboardHistoryTask } from '@/longRunningTask/GboardHistoryTask';
 import { importGboardTexts } from '@/services/gboard/importHistory';
 import { calculateTextHash } from '@/utils/hash';
 import { historyService } from '@/services/history/HistoryService';
@@ -94,6 +95,7 @@ export const GboardSettings = ({ showMessage }: SettingsModuleProps) => {
       const next = await saveGboardSettings({ ...status, ...changes });
       if (!active.current) return;
       setStatus(next);
+      void gboardHistoryTask.sync();
       if (!next.enabled || !next.allowImport) {
         setPreview([]);
         setSelection([]);
@@ -104,24 +106,34 @@ export const GboardSettings = ({ showMessage }: SettingsModuleProps) => {
   const restartKeyboard = () => {
     Alert.alert(
       t('settings.gboardRestart', { defaultValue: '重启 Gboard' }),
-      t('settings.gboardRestartConfirm', { defaultValue: '键盘会暂时关闭。重新打开键盘后，LSPosed 将重新加载 Hook。不会清除键盘数据。' }),
+      t('settings.gboardRestartConfirm', {
+        defaultValue: '键盘会暂时关闭。重新打开键盘后，LSPosed 将重新加载 Hook。不会清除键盘数据。',
+      }),
       [
         { text: t('common.cancel'), style: 'cancel' },
         {
           text: t('settings.gboardRestart', { defaultValue: '重启 Gboard' }),
-          onPress: () => void perform(async () => {
-            const result = await restartGboard();
-            if (!active.current) return;
-            const ok = result.status === 'ok';
-            showMessageRef.current(
-              ok
-                ? t('settings.gboardRestartSuccess', { defaultValue: 'Gboard 已停止，重新打开键盘以加载 Hook' })
-                : t('settings.gboardRestartFailed', { defaultValue: '重启失败，请检查 Root 权限和 LSPosed 作用域' }) + ' (' + result.status + ')',
-              ok ? 'success' : 'error'
-            );
-            setStatus(await getGboardStatus());
-            setDiagnostics({ status: 'unavailable' });
-          }),
+          onPress: () =>
+            void perform(async () => {
+              const result = await restartGboard();
+              if (!active.current) return;
+              const ok = result.status === 'ok';
+              showMessageRef.current(
+                ok
+                  ? t('settings.gboardRestartSuccess', {
+                      defaultValue: 'Gboard 已停止，重新打开键盘以加载 Hook',
+                    })
+                  : t('settings.gboardRestartFailed', {
+                      defaultValue: '重启失败，请检查 Root 权限和 LSPosed 作用域',
+                    }) +
+                      ' (' +
+                      result.status +
+                      ')',
+                ok ? 'success' : 'error'
+              );
+              setStatus(await getGboardStatus());
+              setDiagnostics({ status: 'unavailable' });
+            }),
         },
       ]
     );
@@ -201,7 +213,9 @@ export const GboardSettings = ({ showMessage }: SettingsModuleProps) => {
         />
         <SettingAction
           label={t('settings.gboardRestart', { defaultValue: '重启 Gboard' })}
-          description={t('settings.gboardRestartDesc', { defaultValue: '重新启动键盘进程以加载最新 Hook，不清除数据' })}
+          description={t('settings.gboardRestartDesc', {
+            defaultValue: '重新启动键盘进程以加载最新 Hook，不清除数据',
+          })}
           buttonText={t('settings.gboardRestart', { defaultValue: '重启 Gboard' })}
           onPress={restartKeyboard}
           disabled={busy || !status.installed || !status.scoped}
@@ -223,6 +237,23 @@ export const GboardSettings = ({ showMessage }: SettingsModuleProps) => {
                       ? 'settings.gboardMatched'
                       : 'settings.gboardNotMatched'
                   ),
+                })
+              : t('settings.gboardHookUnavailable')
+          }
+        />
+        <SettingItem
+          label={t('settings.gboardMergeStatus')}
+          description={
+            diagnostics.status === 'ok'
+              ? t('settings.gboardMergeResult', {
+                  matched: t(
+                    diagnostics.mergeMatched
+                      ? 'settings.gboardMatched'
+                      : 'settings.gboardNotMatched'
+                  ),
+                  observed: diagnostics.observed ?? 0,
+                  rejected: diagnostics.schemaRejected ?? 0,
+                  count: diagnostics.merged ?? 0,
                 })
               : t('settings.gboardHookUnavailable')
           }
@@ -273,6 +304,50 @@ export const GboardSettings = ({ showMessage }: SettingsModuleProps) => {
               value={status.protectSensitive}
               disabled={!editable}
               onChange={(protectSensitive) => save({ protectSensitive })}
+            />
+            <SettingSwitch
+              label={t('settings.gboardMerge')}
+              description={t('settings.gboardMergeDesc')}
+              value={status.mergeHistory}
+              disabled={!editable}
+              onChange={(mergeHistory) => {
+                if (!mergeHistory) save({ mergeHistory });
+                else
+                  Alert.alert(t('settings.gboardMerge'), t('settings.gboardMergeConsent'), [
+                    { text: t('common.cancel'), style: 'cancel' },
+                    { text: t('settings.gboardMerge'), onPress: () => save({ mergeHistory }) },
+                  ]);
+              }}
+            />
+            <SettingSwitch
+              label={t('settings.gboardAutoImport')}
+              description={t('settings.gboardAutoImportDesc')}
+              value={status.autoImport}
+              disabled={!editable}
+              onChange={(autoImport) => {
+                if (!autoImport) save({ autoImport });
+                else
+                  Alert.alert(
+                    t('settings.gboardAutoImport'),
+                    t('settings.gboardAutoImportConsent'),
+                    [
+                      { text: t('common.cancel'), style: 'cancel' },
+                      { text: t('settings.gboardAutoImport'), onPress: () => save({ autoImport }) },
+                    ]
+                  );
+              }}
+            />
+            <SettingAction
+              label={t('settings.gboardSyncNow')}
+              buttonText={t('settings.gboardRefresh')}
+              onPress={() =>
+                void perform(async () => {
+                  await gboardHistoryTask.sync();
+                  setDiagnostics(await probeGboardHooks());
+                })
+              }
+              disabled={!editable || (!status.mergeHistory && !status.autoImport)}
+              loading={busy}
             />
             <SettingSwitch
               label={t('settings.gboardAllowImport')}

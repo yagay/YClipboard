@@ -376,8 +376,22 @@ const en: DeepString<typeof zh> = {
     gboardImportConfirm:
       'Only selected texts are added to YClipboard history. If history sync is enabled, new entries may be synced to your configured server. Continue?',
     gboardImportResult: 'Added {{added}}, duplicates {{duplicate}}, skipped {{skipped}}',
+    gboardMergeStatus: 'Merged history hook (device validation pending)',
+    gboardMergeResult:
+      '{{matched}} · {{observed}} queries · {{rejected}} incompatible · {{count}} merged',
+    gboardMerge: 'Show YClipboard history in Gboard',
+    gboardMergeDesc:
+      'Up to 30 complete text items; temporary display without Gboard database writes. Requires a recognized query schema.',
+    gboardMergeConsent:
+      'Share up to 30 text history items with Gboard. Old history may lack sensitive metadata; filtering cannot identify all secrets. Enable?',
+    gboardAutoImport: 'Automatically sync Gboard to YClipboard',
+    gboardAutoImportDesc:
+      'Read recognized native text history when its panel queries; deduplicate by hash without changing the system clipboard.',
+    gboardAutoImportConsent:
+      'Native text history will be saved in YClipboard and may be synced to your configured server if history sync is enabled. Enable?',
+    gboardSyncNow: 'Sync history now',
     gboardPrivacy:
-      'No keystroke collection, automatic history export or direct private database writes. Only system-marked sensitive clips can be recognized; review old history yourself.',
+      'No keystroke collection or direct private database writes. History exchange is opt-in; sensitive metadata may be missing from old history.',
     gboardEmpty: 'No eligible text found',
     gboardOpenHistory: 'Open Gboard’s own clipboard history before requesting a preview.',
     gboardPreviewFailed:

@@ -78,6 +78,7 @@ const taskNames = [
   'smsForwarding',
   'historySync',
   'historyTracker',
+  'gboardHistory',
   'networkAutoSwitch',
 ] as const;
 const modes = [
@@ -114,6 +115,10 @@ export type DiagnosticDetails = {
   queryMatched?: boolean;
   cleanupMatched?: boolean;
   sensitiveMatched?: boolean;
+  mergeMatched?: boolean;
+  observed?: number;
+  schemaRejected?: number;
+  merged?: number;
 };
 
 function oneOf(values: readonly string[], value: unknown): value is string {
@@ -142,7 +147,16 @@ export function createDiagnosticRecord(
     const value = details[key as keyof DiagnosticDetails];
     if (oneOf(values, value)) safe[key] = value;
   }
-  for (const key of ['elapsedMs', 'count', 'duplicate', 'skipped', 'httpStatus'] as const) {
+  for (const key of [
+    'elapsedMs',
+    'count',
+    'duplicate',
+    'skipped',
+    'httpStatus',
+    'observed',
+    'schemaRejected',
+    'merged',
+  ] as const) {
     const value = details[key];
     if (typeof value === 'number' && Number.isFinite(value) && value >= 0)
       safe[key] = Math.min(Math.round(value), 2_147_483_647);
@@ -156,6 +170,7 @@ export function createDiagnosticRecord(
     'queryMatched',
     'cleanupMatched',
     'sensitiveMatched',
+    'mergeMatched',
   ] as const) {
     const value = details[key];
     if (typeof value === 'boolean') safe[key] = value;

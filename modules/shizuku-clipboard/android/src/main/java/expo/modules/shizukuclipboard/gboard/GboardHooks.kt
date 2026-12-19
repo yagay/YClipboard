@@ -11,6 +11,13 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.database.Cursor
+import android.database.MatrixCursor
+import android.content.ContentProvider
+import android.os.Binder
+import android.os.Process
+import android.os.SystemClock
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.ConcurrentHashMap
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -44,6 +51,17 @@ internal class GboardHooks(private val module: XposedModule) {
     private var application: Application? = null
     private var receiver: BroadcastReceiver? = null
     @Volatile private var lastHistoryUri: Uri? = null
+    @Volatile private var exported = emptyList<String>()
+    @Volatile private var exportedAt = 0L
+    @Volatile private var observedTexts = emptyList<String>()
+    @Volatile private var observedAt = 0L
+    private val mergeMatched = AtomicBoolean(false)
+    private val observed = AtomicInteger()
+    private val schemaRejected = AtomicInteger()
+    private val merged = AtomicInteger()
+    private val inside = ThreadLocal<Boolean>()
+    private val hookedTypes = ConcurrentHashMap.newKeySet<Class<*>>()
+    private val blockedHashes = ConcurrentHashMap.newKeySet<String>()
     private val installed = AtomicBoolean(false)
     private val queryMatched = AtomicBoolean(false)
     private val cleanupMatched = AtomicBoolean(false)
@@ -67,6 +85,8 @@ internal class GboardHooks(private val module: XposedModule) {
             val callback = SharedPreferences.OnSharedPreferenceChangeListener { sp, _ ->
                 policy = runCatching { GboardPolicy.from(sp.all) }.getOrDefault(GboardPolicy())
                 if (!policy.enabled || !policy.allowImport) activeImport?.cancel()
+                if (!policy.enabled || !policy.mergeHistory) { exported = emptyList(); exportedAt = 0 }
+                if (!policy.enabled || !policy.autoImport) { observedTexts = emptyList(); observedAt = 0 }
                 log("configuration changed enabled=${policy.enabled}")
             }
             preferences = prefs
@@ -87,6 +107,7 @@ internal class GboardHooks(private val module: XposedModule) {
         }.onFailure { log("application attach hook unavailable") }
 
         installResolverHooks()
+        installProviderHooks(classLoader)
         installSensitiveHooks()
     }
 
@@ -102,6 +123,12 @@ internal class GboardHooks(private val module: XposedModule) {
                     provider.name.orEmpty().contains("clipboard", ignoreCase = true))
             }
         }.toSet()
+        providers.orEmpty().filter { provider ->
+            provider.authority.orEmpty().split(';').any { it in authorities }
+        }.forEach { provider -> runCatching {
+            val type = app.classLoader.loadClass(provider.name)
+            installProviderType(type)
+        } }
         log("declared clipboard providers=${authorities.size}")
         // Only the main Gboard process responds; registration is delayed until attach completes.
         if (Application.getProcessName() == GboardPolicy.PACKAGE) main.post {
@@ -112,53 +139,209 @@ internal class GboardHooks(private val module: XposedModule) {
     private fun owns(uri: Uri?): Boolean = uri != null && uri.scheme == ContentResolver.SCHEME_CONTENT &&
         uri.authority in authorities
 
+    /** Resolver and concrete provider overloads share the same exact query recognition.
+     * Nested framework delegation is bypassed so a cursor is processed only once.
+     */
     private fun installResolverHooks() {
-        val params = arrayOf<Class<*>>(Uri::class.java, Array<String>::class.java, String::class.java,
-            Array<String>::class.java, String::class.java)
-        var count = 0
-        for (signature in listOf(params, params + CancellationSignal::class.java)) runCatching {
-            val method = ContentResolver::class.java.getDeclaredMethod("query", *signature)
+        installQueryHooks(ContentResolver::class.java, false)
+        installMutationHooks(ContentResolver::class.java, false)
+    }
+
+    private fun installProviderHooks(loader: ClassLoader) {
+        val names = listOf(
+            "com.google.android.apps.inputmethod.libs.clipboard.ClipboardContentProvider",
+            "com.google.android.inputmethod.latin.clipboard.ClipboardContentProvider",
+            "com.google.android.apps.inputmethod.latin.clipboard.ClipboardContentProvider"
+        )
+        for (name in names) runCatching {
+            val type = loader.loadClass(name)
+            installProviderType(type)
+        }
+        log("query and mutation hooks registered=$registeredCount")
+    }
+
+    private fun installProviderType(type: Class<*>) {
+        if (ContentProvider::class.java.isAssignableFrom(type) && hookedTypes.add(type)) {
+            installQueryHooks(type, true)
+            installMutationHooks(type, true)
+        }
+    }
+
+    private fun installQueryHooks(type: Class<*>, provider: Boolean) {
+        for (method in type.declaredMethods.filter {
+            it.name == "query" && it.parameterTypes.firstOrNull() == Uri::class.java &&
+                Cursor::class.java.isAssignableFrom(it.returnType) &&
+                (it.parameterTypes.getOrNull(2) == String::class.java ||
+                    it.parameterTypes.getOrNull(2) == Bundle::class.java)
+        }) runCatching {
             module.hook(method).intercept { chain ->
                 val args = chain.args
-                val updated = runCatching {
-                    val uri = args.getOrNull(0) as? Uri
-                    if (!owns(uri) || !policy.enabled) return@runCatching null
-                    @Suppress("UNCHECKED_CAST")
-                    val selectionArgs = args.getOrNull(3) as? Array<String>
-                    val current = policy
-                    val selection = args.getOrNull(2) as? String
-                    val order = args.getOrNull(4) as? String
-                    // Observe only a proven native recent-history URI. No history content is read here.
-                    val rewrite = GboardHistoryRules.query(selection, selectionArgs, order,
-                        current.copy(enabled = true, extendHistory = true), System.currentTimeMillis()) ?: return@runCatching null
-                    if (current.enabled) lastHistoryUri = uri
-                    if (!current.enabled || !current.extendHistory) return@runCatching null
+                val uri = args.getOrNull(0) as? Uri
+                if (inside.get() == true || !policy.enabled || !owns(uri) ||
+                    (provider && Binder.getCallingUid() != Process.myUid())) return@intercept chain.proceed()
+                val bundle = args.getOrNull(2) as? Bundle
+                val selection = if (bundle != null) bundle.getString(ContentResolver.QUERY_ARG_SQL_SELECTION) else args.getOrNull(2) as? String
+                @Suppress("UNCHECKED_CAST")
+                val selectionArgs = if (bundle != null) bundle.getStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS) else args.getOrNull(3) as? Array<String>
+                val order = if (bundle != null) {
+                    bundle.getString(ContentResolver.QUERY_ARG_SQL_SORT_ORDER) ?: if (
+                        bundle.getStringArray(ContentResolver.QUERY_ARG_SORT_COLUMNS)?.contentEquals(arrayOf("timestamp")) == true &&
+                        bundle.getInt(ContentResolver.QUERY_ARG_SORT_DIRECTION, -1) == ContentResolver.QUERY_SORT_DIRECTION_DESCENDING
+                    ) "timestamp DESC" else null
+                } else args.getOrNull(4) as? String
+                val current = policy
+                val match = GboardHistoryRules.query(selection, selectionArgs, order,
+                    current.copy(enabled = true, extendHistory = true), System.currentTimeMillis())
+                if (match == null) return@intercept chain.proceed()
+                lastHistoryUri = uri
+                observed.incrementAndGet()
+                val updated = args.toTypedArray()
+                if (current.extendHistory) {
+                    if (bundle != null) updated[2] = Bundle(bundle).apply {
+                        putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, match.args)
+                        remove(ContentResolver.QUERY_ARG_SORT_COLUMNS)
+                        remove(ContentResolver.QUERY_ARG_SORT_DIRECTION)
+                        remove(ContentResolver.QUERY_ARG_LIMIT)
+                        remove(ContentResolver.QUERY_ARG_SQL_LIMIT)
+                        putString(ContentResolver.QUERY_ARG_SQL_SORT_ORDER, match.order)
+                    } else { updated[3] = match.args; updated[4] = match.order }
                     if (queryMatched.compareAndSet(false, true)) log("native history query matched")
-                    args.toTypedArray().apply { this[3] = rewrite.args; this[4] = rewrite.order }
-                }.getOrNull()
-                if (updated == null) chain.proceed() else chain.proceed(updated)
+                }
+                inside.set(true)
+                try {
+                    val result = if (current.extendHistory) chain.proceed(updated) else chain.proceed()
+                    if (result is Cursor && (current.mergeHistory || current.autoImport))
+                        mergeCursor(result, uri!!, current)
+                    else result
+                } finally { inside.remove() }
             }
-            count++
+            registeredCount++
         }
-        runCatching {
-            val method = ContentResolver::class.java.getDeclaredMethod("delete", Uri::class.java,
-                String::class.java, Array<String>::class.java)
+    }
+
+    private fun installMutationHooks(type: Class<*>, provider: Boolean) {
+        for (method in type.declaredMethods.filter {
+            it.name in setOf("delete", "update") && it.returnType == Int::class.javaPrimitiveType &&
+                it.parameterTypes.firstOrNull() == Uri::class.java
+        }) runCatching {
             module.hook(method).intercept { chain ->
                 val args = chain.args
-                val updated = runCatching {
-                    if (!owns(args.getOrNull(0) as? Uri)) return@runCatching null
-                    @Suppress("UNCHECKED_CAST")
-                    val rewritten = GboardHistoryRules.cleanup(args.getOrNull(1) as? String,
-                        args.getOrNull(2) as? Array<String>, policy, System.currentTimeMillis()) ?: return@runCatching null
-                    if (cleanupMatched.compareAndSet(false, true)) log("native age cleanup matched")
-                    args.toTypedArray().apply { this[2] = rewritten }
-                }.getOrNull()
-                if (updated == null) chain.proceed() else chain.proceed(updated)
+                val uri = args.getOrNull(0) as? Uri
+                if (!owns(uri) || (provider && Binder.getCallingUid() != Process.myUid())) return@intercept chain.proceed()
+                val offset = if (method.name == "update") 2 else 1
+                val bundle = args.getOrNull(offset) as? Bundle
+                val selection = if (bundle != null) bundle.getString(ContentResolver.QUERY_ARG_SQL_SELECTION) else args.getOrNull(offset) as? String
+                @Suppress("UNCHECKED_CAST")
+                val values = if (bundle != null) bundle.getStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS) else args.getOrNull(offset + 1) as? Array<String>
+                // Negative IDs are reserved for virtual rows. Never forward their pin/delete
+                // operation to Gboard, even if the feature was disabled since rendering.
+                val virtual = uri?.lastPathSegment?.toLongOrNull()?.let { it <= VIRTUAL_ID_BASE } == true ||
+                    ((selection?.contains("_id", true) == true || selection?.contains("group_id", true) == true) &&
+                        (values.orEmpty().any { it.toLongOrNull()?.let { n -> n <= VIRTUAL_ID_BASE } == true } ||
+                            Regex("-[0-9]+").findAll(selection.orEmpty()).any { it.value.toLongOrNull()?.let { n -> n <= VIRTUAL_ID_BASE } == true }))
+                if (virtual) return@intercept 0
+                if (method.name != "delete") return@intercept chain.proceed()
+                val rewrite = GboardHistoryRules.cleanup(selection, values, policy, System.currentTimeMillis())
+                    ?: return@intercept chain.proceed()
+                if (cleanupMatched.compareAndSet(false, true)) log("native age cleanup matched")
+                val updated = args.toTypedArray()
+                if (bundle != null) updated[offset] = Bundle(bundle).apply {
+                    putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, rewrite)
+                } else updated[offset + 1] = rewrite
+                chain.proceed(updated)
             }
-            count++
+            registeredCount++
         }
-        registeredCount = count
-        log("native resolver hooks registered=$count")
+    }
+
+    private companion object {
+        const val VIRTUAL_ID_BASE = -1_000_000_000L
+        val REQUIRED = setOf("_id", "text", "timestamp", "item_type")
+        val SUPPORTED = REQUIRED + setOf("group_id", "mime_type")
+    }
+
+    private fun safeText(text: String, protect: Boolean): Boolean =
+        GboardMerge.eligible(text, protect) && (!protect || GboardMerge.hash(text) !in blockedHashes)
+
+    private fun mergeCursor(original: Cursor, uri: Uri, current: GboardPolicy): Cursor {
+        val position = original.position
+        return try {
+            val columns = original.columnNames
+            val textIndex = original.getColumnIndex("text")
+            if (textIndex < 0 || original.count > 500) {
+                schemaRejected.incrementAndGet(); return original
+            }
+            val nativeTexts = ArrayList<String>()
+            val nativeHashes = HashSet<String>()
+            // Read only text rows, keep native rows and metadata unchanged.
+            val typeIndex = original.getColumnIndex("item_type")
+            if (typeIndex < 0) { schemaRejected.incrementAndGet(); return original }
+            original.moveToPosition(-1)
+            while (original.moveToNext()) {
+                if (original.getType(textIndex) == Cursor.FIELD_TYPE_STRING && original.getLong(typeIndex) == 0L) {
+                    val text = original.getString(textIndex) ?: continue
+                    nativeHashes.add(GboardMerge.hash(text))
+                    if (safeText(text, current.protectSensitive)) nativeTexts.add(text)
+                }
+            }
+            if (current.autoImport && policy.autoImport) {
+                observedTexts = GboardMerge.unique(nativeTexts, emptySet(), current.protectSensitive)
+                observedAt = SystemClock.elapsedRealtime()
+            }
+            if (!current.mergeHistory || !policy.mergeHistory ||
+                SystemClock.elapsedRealtime() - exportedAt > GboardMerge.TTL_MS || exported.isEmpty()) return original
+            // Read native pinned texts for dedup; failure means no virtual injection.
+            val resolver = application?.contentResolver ?: return original
+            val pinned = resolver.query(uri, arrayOf("text"), "(item_type & 1) != 0", null, "timestamp DESC")
+                ?: return original
+            pinned.use {
+                val index = it.getColumnIndex("text")
+                if (index < 0 || it.count > 500) return original
+                while (it.moveToNext()) if (it.getType(index) == Cursor.FIELD_TYPE_STRING) {
+                    it.getString(index)?.let { text -> nativeHashes.add(GboardMerge.hash(text)) }
+                }
+            }
+            if (!columns.toSet().containsAll(REQUIRED) || !SUPPORTED.containsAll(columns.toSet())) {
+                schemaRejected.incrementAndGet(); return original
+            }
+            val extras = GboardMerge.unique(exported.filter { safeText(it, current.protectSensitive) }, nativeHashes, current.protectSensitive)
+            if (extras.isEmpty()) return original
+            val result = MatrixCursor(columns, original.count + extras.size)
+            // Virtual rows first, so Gboard's internal recent-list cap can still show them.
+            // They are read-only, with reserved negative IDs and no database counterpart.
+            extras.forEachIndexed { index, text ->
+                val id = VIRTUAL_ID_BASE - (GboardMerge.hash(text).take(12).toLong(16) % 1_000_000_000L)
+                val row = columns.map { column -> when (column) {
+                    "_id", "group_id" -> id
+                    "text" -> text
+                    "timestamp" -> System.currentTimeMillis() - index
+                    "item_type" -> 0
+                    "mime_type" -> "text/plain"
+                    else -> null
+                } }.toTypedArray()
+                result.addRow(row)
+            }
+            original.moveToPosition(-1)
+            while (original.moveToNext()) {
+                result.addRow(Array<Any?>(columns.size) { index -> when (original.getType(index)) {
+                    Cursor.FIELD_TYPE_INTEGER -> original.getLong(index)
+                    Cursor.FIELD_TYPE_FLOAT -> original.getDouble(index)
+                    Cursor.FIELD_TYPE_STRING -> original.getString(index)
+                    Cursor.FIELD_TYPE_BLOB -> original.getBlob(index)
+                    else -> null
+                } })
+            }
+            original.close()
+            mergeMatched.set(true)
+            merged.set(extras.size)
+            log("virtual history rows merged count=${extras.size}")
+            result
+        } catch (_: Throwable) {
+            schemaRejected.incrementAndGet()
+            original
+        } finally {
+            if (!original.isClosed) runCatching { original.moveToPosition(position) }
+        }
     }
 
     private fun blocked(description: ClipDescription?): Boolean =
@@ -179,6 +362,13 @@ internal class GboardHooks(private val module: XposedModule) {
                     }
                 }.getOrDefault(false)
                 if (hide) {
+                    (result as? ClipData)?.let { clip ->
+                        for (index in 0 until clip.itemCount.coerceAtMost(30)) {
+                            clip.getItemAt(index).text?.toString()?.takeIf { it.length <= GboardMerge.MAX_TEXT }?.let {
+                                if (blockedHashes.size < 1000) blockedHashes.add(GboardMerge.hash(it))
+                            }
+                        }
+                    }
                     if (sensitiveMatched.compareAndSet(false, true)) log("sensitive clipboard metadata respected")
                     null
                 } else result
@@ -207,11 +397,28 @@ internal class GboardHooks(private val module: XposedModule) {
                             putBoolean("queryMatched", queryMatched.get())
                             putBoolean("cleanupMatched", cleanupMatched.get())
                             putBoolean("sensitiveMatched", sensitiveMatched.get())
+                            putBoolean("mergeMatched", mergeMatched.get())
+                            putInt("observed", observed.get())
+                            putInt("schemaRejected", schemaRejected.get())
+                            putInt("merged", merged.get())
                         })
                     }
                     return
                 }
                 val current = policy
+                if (intent.getStringExtra("op") == "exchange") {
+                    if (current.enabled && current.mergeHistory) {
+                        exported = GboardMerge.unique(intent.getStringArrayListExtra("items").orEmpty().filter { safeText(it, current.protectSensitive) }, emptySet(), current.protectSensitive)
+                        exportedAt = SystemClock.elapsedRealtime()
+                    }
+                    val incoming = if (current.enabled && current.autoImport &&
+                        SystemClock.elapsedRealtime() - observedAt <= GboardMerge.TTL_MS) observedTexts.filter { safeText(it, current.protectSensitive) } else emptyList()
+                    runCatching { reply.send(0, statusBundle("ok").apply {
+                        putStringArrayList("items", ArrayList(incoming))
+                    }) }
+                    log("history exchange received=${exported.size} returned=${incoming.size}")
+                    return
+                }
                 val status = when {
                     !current.enabled || !current.allowImport -> "disabled"
                     lastHistoryUri == null -> "openHistory"
@@ -237,7 +444,10 @@ internal class GboardHooks(private val module: XposedModule) {
                         val data = runCatching {
                             if (uri == null || !owns(uri) || stopped || !policy.enabled || !policy.allowImport)
                                 statusBundle("disabled")
-                            else readPreview(context, uri, cancel)
+                            else {
+                                inside.set(true)
+                                try { readPreview(context, uri, cancel) } finally { inside.remove() }
+                            }
                         }.getOrElse { statusBundle("unsupported") }
                         if (stopped || !policy.enabled || !policy.allowImport)
                             runCatching { reply.send(0, statusBundle("disabled")) }
@@ -276,7 +486,7 @@ internal class GboardHooks(private val module: XposedModule) {
                     cancel.throwIfCanceled()
                     if (cursor.getType(index) != Cursor.FIELD_TYPE_STRING) continue
                     val text = cursor.getString(index)
-                    if (!text.isNullOrBlank() && text.length <= GboardIpc.MAX_TEXT) result.add(text)
+                    if (text != null && safeText(text, policy.protectSensitive)) result.add(text)
                 }
             } ?: return statusBundle("unsupported")
         log("manual history preview completed count=${result.size}")
@@ -288,6 +498,8 @@ internal class GboardHooks(private val module: XposedModule) {
         // Reject hot reload while a bounded request is still running instead of retaining old code.
         if (importing.get()) return false
         stopped = true
+        exported = emptyList()
+        observedTexts = emptyList()
         policy = GboardPolicy()
         main.removeCallbacksAndMessages(null)
         val rx = receiver

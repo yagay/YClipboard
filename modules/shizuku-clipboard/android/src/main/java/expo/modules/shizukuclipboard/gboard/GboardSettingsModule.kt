@@ -61,13 +61,14 @@ class GboardSettingsModule : Module() {
         Name("YClipboardGboard")
         OnCreate { GboardFrameworkConnection.service }
         AsyncFunction("getStatus") { status() }
-        AsyncFunction("saveSettings") { enabled: Boolean, extendHistory: Boolean, limit: Int, days: Int, protectSensitive: Boolean, allowImport: Boolean ->
+        AsyncFunction("saveSettings") { enabled: Boolean, extendHistory: Boolean, limit: Int, days: Int, protectSensitive: Boolean, allowImport: Boolean, mergeHistory: Boolean, autoImport: Boolean ->
             require(limit in GboardPolicy.LIMITS && days in GboardPolicy.DAYS)
             val prefs = preferences() ?: throw IllegalStateException("LSPosed API 102 service unavailable")
             if (enabled && GboardFrameworkConnection.service?.scope?.contains(GboardPolicy.PACKAGE) != true)
                 throw IllegalStateException("Enable Gboard scope in LSPosed")
             val ok = prefs.edit().putBoolean("enabled", enabled).putBoolean("extendHistory", extendHistory)
-                .putInt("limit", limit).putInt("days", days).putBoolean("protectSensitive", protectSensitive).putBoolean("allowImport", allowImport).commit()
+                .putInt("limit", limit).putInt("days", days).putBoolean("protectSensitive", protectSensitive).putBoolean("allowImport", allowImport)
+                .putBoolean("mergeHistory", mergeHistory).putBoolean("autoImport", autoImport).commit()
             check(ok) { "Remote preference write failed" }
             Log.i("YClipboardGboard", "configuration saved enabled=$enabled retention=$extendHistory limit=$limit days=$days protection=$protectSensitive")
             status()
@@ -120,13 +121,47 @@ class GboardSettingsModule : Module() {
                         }
                         finish(mapOf("status" to "ok", "enabled" to data.getBoolean("enabled"),
                             "registered" to data.getInt("registered"), "queryMatched" to data.getBoolean("queryMatched"),
-                            "cleanupMatched" to data.getBoolean("cleanupMatched"), "sensitiveMatched" to data.getBoolean("sensitiveMatched")))
+                            "cleanupMatched" to data.getBoolean("cleanupMatched"), "sensitiveMatched" to data.getBoolean("sensitiveMatched"),
+                            "mergeMatched" to data.getBoolean("mergeMatched"), "observed" to data.getInt("observed"),
+                            "schemaRejected" to data.getInt("schemaRejected"), "merged" to data.getInt("merged")))
                     }
                 }
                 main.postDelayed({ finish(mapOf("status" to "unavailable")) }, 1500)
                 runCatching {
                     context.sendBroadcast(Intent(GboardIpc.REQUEST).setPackage(GboardPolicy.PACKAGE)
                         .putExtra("op", "probe").putExtra(GboardIpc.REPLY, receiver))
+                }.onFailure { finish(mapOf("status" to "unavailable")) }
+            }
+        }
+        AsyncFunction("exchangeHistory") { texts: List<String>, promise: Promise ->
+            val context = appContext.reactContext
+            val current = runCatching { GboardPolicy.from(preferences()?.all ?: emptyMap<String, Any>()) }
+                .getOrDefault(GboardPolicy())
+            if (context == null || !current.enabled || (!current.mergeHistory && !current.autoImport)) {
+                promise.resolve(mapOf("status" to "disabled"))
+            } else {
+                val main = Handler(Looper.getMainLooper())
+                val done = AtomicBoolean(false)
+                val finish: (Map<String, Any>) -> Unit = { value ->
+                    if (done.compareAndSet(false, true)) promise.resolve(value)
+                }
+                val outgoing = if (current.mergeHistory) GboardMerge.unique(texts, emptySet(), current.protectSensitive) else emptyList()
+                val receiver = object : ResultReceiver(main) {
+                    override fun onReceiveResult(resultCode: Int, data: Bundle?) {
+                        val latest = runCatching { GboardPolicy.from(preferences()?.all ?: emptyMap<String, Any>()) }
+                            .getOrDefault(GboardPolicy())
+                        val incoming = if (latest.enabled && latest.autoImport)
+                            GboardMerge.unique(data?.getStringArrayList("items").orEmpty(), emptySet(), latest.protectSensitive)
+                            else emptyList()
+                        finish(mapOf("status" to (data?.getString("status") ?: "unavailable"), "items" to incoming,
+                            "published" to outgoing.size))
+                    }
+                }
+                main.postDelayed({ finish(mapOf("status" to "unavailable")) }, 1800)
+                runCatching {
+                    context.sendBroadcast(Intent(GboardIpc.REQUEST).setPackage(GboardPolicy.PACKAGE)
+                        .putExtra("op", "exchange").putStringArrayListExtra("items", ArrayList(outgoing))
+                        .putExtra(GboardIpc.REPLY, receiver))
                 }.onFailure { finish(mapOf("status" to "unavailable")) }
             }
         }

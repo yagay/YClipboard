@@ -62,6 +62,8 @@ export async function getDiagnosticSnapshot() {
       days: status.days,
       protectSensitive: status.protectSensitive,
       allowImport: status.allowImport,
+      mergeHistory: status.mergeHistory,
+      autoImport: status.autoImport,
       hooks: hooks
         ? {
             status: hooks.status === 'ok' ? 'ok' : 'unavailable',
@@ -71,6 +73,10 @@ export async function getDiagnosticSnapshot() {
                   queryMatched: hooks.queryMatched,
                   cleanupMatched: hooks.cleanupMatched,
                   sensitiveMatched: hooks.sensitiveMatched,
+                  mergeMatched: hooks.mergeMatched,
+                  observed: hooks.observed,
+                  schemaRejected: hooks.schemaRejected,
+                  merged: hooks.merged,
                 }
               : {}),
           }

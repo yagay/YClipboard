@@ -348,8 +348,20 @@ const zh = {
     gboardImportConfirm:
       '仅导入你选择的文本到 YClipboard 历史；若已开启历史同步，新记录可能同步到已配置服务器。继续？',
     gboardImportResult: '新增 {{added}} 条，重复 {{duplicate}} 条，跳过 {{skipped}} 条',
-    gboardPrivacy:
-      '不会读取键盘输入、自动导出历史或修改 Gboard 私有数据库。仅系统标记的敏感内容可识别；旧历史请自行确认。',
+    gboardMergeStatus: '合并历史 Hook（真机待验证）',
+    gboardMergeResult:
+      '{{matched}} · 查询 {{observed}} 次 · 不兼容 {{rejected}} 次 · 合并 {{count}} 条',
+    gboardMerge: '在 Gboard 合并显示 YClipboard 历史',
+    gboardMergeDesc:
+      '最近最多 30 条完整纯文本；临时显示，不写入 Gboard 数据库。需要兼容的查询结构。',
+    gboardMergeConsent:
+      '将最多 30 条历史纯文本提供给 Gboard。旧历史可能没有敏感标记，过滤并不保证识别所有密码。确认启用？',
+    gboardAutoImport: '自动同步 Gboard → YClipboard',
+    gboardAutoImportDesc: '打开 Gboard 剪贴板时读取识别到的原生文本，按哈希去重；不改系统剪贴板。',
+    gboardAutoImportConsent:
+      '原生历史文本将保存到 YClipboard；若已开启服务器历史同步，可能同步到服务器。确认启用？',
+    gboardSyncNow: '立即同步历史',
+    gboardPrivacy: '不采集按键，不直接写入私有数据库。历史交换需单独授权；旧历史可能缺失敏感标记。',
     gboardEmpty: '未发现可导入的文本',
     gboardOpenHistory: '请先打开 Gboard 自带剪贴板历史，再回来读取。',
     gboardPreviewFailed: '当前 Gboard 历史接口未匹配或进程无响应；未导入任何内容。',
