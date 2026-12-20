@@ -35,12 +35,16 @@ internal object GboardCommaEmojiRules {
             (it.code == COMMA && (it.data == null || text?.isEmpty() == true))
     }
 
+    fun isEnter(press: List<Key>): Boolean = press.size == 1 && press[0].let {
+        it.code == 66 || it.data?.toString() == "\\n"
+    }
+
     fun isEmoji(key: Key): Boolean = key.code == OPEN_EXTENSION &&
         (key.data == EXTENSION || (key.data as? Class<*>)?.name == EXTENSION ||
             (key.data as? CharSequence)?.toString() == EXTENSION)
 
     fun retained(press: List<Key>, longPress: List<Key>, labels: Int, icons: Int): List<Int>? {
-        if (!isComma(press)) return null
+        if (!isComma(press) && !isEnter(press)) return null
         if ((labels != 0 && labels != longPress.size) || icons != longPress.size) return null
         val kept = longPress.indices.filterNot {
             isEmoji(longPress[it])
@@ -353,7 +357,7 @@ internal class GboardCommaEmoji(
                         incoming
                     } else {
                         val comma = schema.isComma(original)
-                        val emoji = (comma || policy().hideCommaEmoji) && schema.hasEmoji(original)
+                        val emoji = (comma || schema.isEnter(original)) && schema.hasEmoji(original)
                         if (comma) commaSeen.incrementAndGet()
                         if (emoji) emojiSeen.incrementAndGet()
                         val symbolCandidate = runCatching { schema.symbolIndex(original) >= 0 }.getOrElse {
@@ -361,12 +365,12 @@ internal class GboardCommaEmoji(
                             false
                         }
                         if (symbolCandidate) symbolCandidates.incrementAndGet()
-                        if (!symbolCandidate && !(comma && emoji)) {
+                        if (!symbolCandidate && !((comma || schema.isEnter(original)) && emoji)) {
                             synchronized(bound) { bound.remove(view) }
                             incoming
                         } else {
                             var replacement = original
-                            if (comma && emoji) {
+                            if ((comma || schema.isEnter(original)) && emoji) {
                                 candidates.incrementAndGet()
                                 if (policy().hideCommaEmoji) {
                                     replacement = schema.filterModel(original)
@@ -878,6 +882,7 @@ internal class GboardCommaEmoji(
         private fun actions(key: Any): List<Any> = (keyActions.get(key) as List<*>).filterNotNull()
         fun press(key: Any): Any? = actions(key).singleOrNull { actionType.isInstance(it) && type(it) == "PRESS" }
         fun isComma(key: Any): Boolean = press(key)?.let { GboardCommaEmojiRules.isComma(keys(data(it))) } == true
+        fun isEnter(key: Any): Boolean = press(key)?.let { GboardCommaEmojiRules.isEnter(keys(data(it))) } == true
         fun hasEmoji(key: Any): Boolean = actions(key).any {
             type(it) == "LONG_PRESS" && keys(data(it)).any(GboardCommaEmojiRules::isEmoji)
         }
@@ -954,7 +959,7 @@ internal class GboardCommaEmoji(
             if (longPress.none(GboardCommaEmojiRules::isEmoji)) return Replacement(false, original)
             val press = press(key) ?: return Replacement(false, original)
             val pressKeys = keys(data(press))
-            if (!GboardCommaEmojiRules.isComma(pressKeys)) return Replacement(false, original)
+            if (!GboardCommaEmojiRules.isComma(pressKeys) && !GboardCommaEmojiRules.isEnter(pressKeys)) return Replacement(false, original)
             val labels = actionFields[11].get(original) as List<*>
             val icons = actionFields[12].get(original) as IntArray
             require((labels.isEmpty() || labels.size == values.size) && icons.size == values.size)
