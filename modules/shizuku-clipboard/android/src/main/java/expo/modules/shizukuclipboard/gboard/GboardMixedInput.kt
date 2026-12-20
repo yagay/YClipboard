@@ -35,8 +35,19 @@ internal object MixedInputRules {
         }
     }
 
+    // Separate event classification from decoder state changes.
     fun event(candidates: Iterable<Char?>): Char? =
         candidates.filterNotNull().distinct().singleOrNull()
+
+    fun classify(type: Int, options: Int, prefix: CharSequence?, key: Char,
+                 field: CharSequence?, hint: CharSequence?): Int? {
+        if (!eligible(type, options) || !literal(key)) return null
+        if (nativeStructured(type)) return type and InputType.TYPE_MASK_VARIATION
+        val explicitField = explicit(type, field, hint)
+        if (prefix == null && !explicitField) return null
+        if (!explicitField && !structured(prefix ?: "", key)) return null
+        return variation(prefix ?: "", key)
+    }
 
 
     fun eligible(type: Int, options: Int): Boolean {
@@ -341,11 +352,11 @@ internal class GboardMixedInput(
         val info = ime.currentInputEditorInfo ?: return null
         if (!MixedInputRules.eligible(info.inputType, info.imeOptions)) return null
         if (MixedInputRules.nativeStructured(info.inputType)) return info.inputType and InputType.TYPE_MASK_VARIATION
-        val explicit = MixedInputRules.explicit(info.inputType, info.fieldName, info.hintText)
         val ic = ime.currentInputConnection ?: return null
         if (!ic.getSelectedText(0).isNullOrEmpty()) return null
-        val before = ic.getTextBeforeCursor(128, 0) ?: if (explicit) "" else return null
-        return if (explicit || MixedInputRules.structured(before, key)) MixedInputRules.variation(before, key) else null
+        val before = ic.getTextBeforeCursor(128, 0)
+        return MixedInputRules.classify(info.inputType, info.imeOptions, before, key,
+            info.fieldName, info.hintText)
     }
 
     @Synchronized private fun register(method: Method, dex: Boolean) {
