@@ -11,6 +11,7 @@ export interface GboardOptions {
   allowImport: boolean;
   mergeHistory: boolean;
   autoImport: boolean;
+  hideCommaEmoji: boolean;
 }
 
 export interface GboardStatus extends GboardOptions {
@@ -40,6 +41,12 @@ export type GboardDiagnostics = {
   schemaRejected?: number;
   merged?: number;
   nativeDiscovered?: boolean;
+  hideCommaEmoji?: boolean;
+  commaEmojiDiscovered?: boolean;
+  commaEmojiRegistered?: number;
+  commaEmojiFiltered?: number;
+  commaEmojiRejected?: number;
+  commaEmojiDynamic?: boolean;
   nativeRegistered?: boolean;
   nativeLoads?: number;
   nativeConverted?: number;
@@ -61,6 +68,7 @@ export const unavailableGboardStatus: GboardStatus = {
   allowImport: false,
   mergeHistory: false,
   autoImport: false,
+  hideCommaEmoji: false,
   installed: false,
   connected: false,
   scoped: false,
@@ -69,6 +77,7 @@ export const unavailableGboardStatus: GboardStatus = {
 
 interface NativeBridge {
   getStatus(): Promise<GboardStatus>;
+  saveHideCommaEmoji(hide: boolean): Promise<GboardStatus>;
   saveSettings(
     enabled: boolean,
     extendHistory: boolean,
@@ -128,6 +137,14 @@ export async function saveGboardSettings(options: GboardOptions): Promise<Gboard
   );
 }
 
+export async function saveHideCommaEmoji(hide: boolean): Promise<GboardStatus> {
+  const native = bridge();
+  if (!native) throw new Error('Gboard module unavailable');
+  return traceDiagnostic('gboard', 'settings', () => native.saveHideCommaEmoji(hide), {
+    hideCommaEmoji: hide,
+  });
+}
+
 export async function probeGboardHooks(): Promise<GboardDiagnostics> {
   const result = (await bridge()?.probeHooks()) ?? { status: 'unavailable' };
   recordDiagnostic('gboard', 'probe', result.status === 'ok' ? 'ok' : 'unavailable', {
@@ -141,6 +158,12 @@ export async function probeGboardHooks(): Promise<GboardDiagnostics> {
     schemaRejected: result.schemaRejected,
     merged: result.merged,
     nativeDiscovered: result.nativeDiscovered,
+    hideCommaEmoji: result.hideCommaEmoji,
+    commaEmojiDiscovered: result.commaEmojiDiscovered,
+    commaEmojiRegistered: result.commaEmojiRegistered,
+    commaEmojiFiltered: result.commaEmojiFiltered,
+    commaEmojiRejected: result.commaEmojiRejected,
+    commaEmojiDynamic: result.commaEmojiDynamic,
     nativeRegistered: result.nativeRegistered,
     nativeLoads: result.nativeLoads,
     nativeConverted: result.nativeConverted,

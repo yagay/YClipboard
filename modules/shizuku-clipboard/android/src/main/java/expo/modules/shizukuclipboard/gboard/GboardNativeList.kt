@@ -96,8 +96,14 @@ internal class GboardNativeList(
         }, "YClipboard-GboardDiscovery").start()
     }
 
-    private fun loadDexKit(app: Application): Boolean {
-        if (runCatching { System.loadLibrary("dexkit") }.isSuccess) return true
+    private var dexKitLoaded = false
+
+    @Synchronized internal fun loadDexKit(app: Application): Boolean {
+        if (dexKitLoaded) return true
+        if (runCatching { System.loadLibrary("dexkit") }.isSuccess) {
+            dexKitLoaded = true
+            return true
+        }
         val abi = (if (Process.is64Bit()) Build.SUPPORTED_64_BIT_ABIS else Build.SUPPORTED_32_BIT_ABIS)
             .firstOrNull() ?: return false
         var output: File? = null
@@ -110,6 +116,7 @@ internal class GboardNativeList(
             }
             if (!file.setReadOnly()) return false
             System.load(file.absolutePath)
+            dexKitLoaded = true
             true
         } catch (_: Throwable) { false }
         finally { output?.delete() }
@@ -556,3 +563,4 @@ internal class GboardNativeList(
         return output
     }
 }
+

@@ -9,7 +9,8 @@ internal data class GboardPolicy(
     val protectSensitive: Boolean = true,
     val allowImport: Boolean = false,
     val mergeHistory: Boolean = false,
-    val autoImport: Boolean = false
+    val autoImport: Boolean = false,
+    val hideCommaEmoji: Boolean = false
 ) {
     companion object {
         const val PACKAGE = "com.google.android.inputmethod.latin"
@@ -25,14 +26,16 @@ internal data class GboardPolicy(
             protectSensitive = values["protectSensitive"] as? Boolean ?: true,
             allowImport = values["allowImport"] == true,
             mergeHistory = values["mergeHistory"] == true,
-            autoImport = values["autoImport"] == true
+            autoImport = values["autoImport"] == true,
+            hideCommaEmoji = values["hideCommaEmoji"] == true
         )
     }
 
     fun asMap(): Map<String, Any> = mapOf(
         "enabled" to enabled, "extendHistory" to extendHistory,
         "limit" to limit, "days" to days, "protectSensitive" to protectSensitive,
-        "allowImport" to allowImport, "mergeHistory" to mergeHistory, "autoImport" to autoImport
+        "allowImport" to allowImport, "mergeHistory" to mergeHistory, "autoImport" to autoImport,
+        "hideCommaEmoji" to hideCommaEmoji
     )
 
     fun cutoff(now: Long): Long = (now - days * 86_400_000L).coerceAtLeast(0)
@@ -106,3 +109,4 @@ internal object GboardHistoryRules {
     fun isGboardProcess(name: String): Boolean = name == GboardPolicy.PACKAGE ||
         name.startsWith(GboardPolicy.PACKAGE + ":")
 }
+

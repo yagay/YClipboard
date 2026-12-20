@@ -16,6 +16,7 @@ import {
   restartGboard,
   type GboardDiagnostics,
   saveGboardSettings,
+  saveHideCommaEmoji,
   unavailableGboardStatus,
   type GboardOptions,
 } from '@/services/gboard/GboardSettings';
@@ -293,6 +294,35 @@ export const GboardSettings = ({ showMessage }: SettingsModuleProps) => {
           disabled={busy || !status.connected || (!status.scoped && !status.enabled)}
           onChange={(enabled) => save({ enabled })}
         />
+        <SettingSwitch
+          label={t('settings.gboardHideCommaEmoji')}
+          description={t('settings.gboardHideCommaEmojiDesc')}
+          value={status.hideCommaEmoji}
+          disabled={busy || !status.connected || (!status.scoped && !status.hideCommaEmoji)}
+          onChange={(hide) =>
+            void perform(async () => {
+              const next = await saveHideCommaEmoji(hide);
+              if (!active.current) return;
+              setStatus(next);
+              setDiagnostics(next.running ? await probeGboardHooks() : { status: 'unavailable' });
+            })
+          }
+        />
+        {status.hideCommaEmoji && (
+          <SettingItem
+            label={t('settings.gboardCommaEmojiStatus')}
+            description={
+              diagnostics.status === 'ok'
+                ? t('settings.gboardCommaEmojiResult', {
+                    registered: diagnostics.commaEmojiRegistered ?? 0,
+                    filtered: diagnostics.commaEmojiFiltered ?? 0,
+                    rejected: diagnostics.commaEmojiRejected ?? 0,
+                    dynamic: diagnostics.commaEmojiDynamic ? 'DexKit' : '—',
+                  })
+                : t('settings.gboardHookUnavailable')
+            }
+          />
+        )}
         {status.enabled && (
           <>
             <SettingSwitch

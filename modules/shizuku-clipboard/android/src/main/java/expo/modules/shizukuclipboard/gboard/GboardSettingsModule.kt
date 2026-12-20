@@ -80,6 +80,14 @@ class GboardSettingsModule : Module() {
             Log.i("YClipboardGboard", "configuration saved enabled=$enabled retention=$extendHistory limit=$limit days=$days protection=$protectSensitive")
             status()
         }
+        AsyncFunction("saveHideCommaEmoji") { hide: Boolean ->
+            val prefs = preferences() ?: throw IllegalStateException("LSPosed API 102 service unavailable")
+            if (hide && GboardFrameworkConnection.service?.scope?.contains(GboardPolicy.PACKAGE) != true)
+                throw IllegalStateException("Enable Gboard scope in LSPosed")
+            check(prefs.edit().putBoolean("hideCommaEmoji", hide).commit()) { "Remote preference write failed" }
+            Log.i("YClipboardGboard", "configuration saved hideCommaEmoji=$hide")
+            status()
+        }
         AsyncFunction("restartGboard") { promise: Promise ->
             val context = appContext.reactContext
             val framework = GboardFrameworkConnection.service
@@ -132,6 +140,12 @@ class GboardSettingsModule : Module() {
                             "mergeMatched" to data.getBoolean("mergeMatched"), "observed" to data.getInt("observed"),
                             "schemaRejected" to data.getInt("schemaRejected"), "merged" to data.getInt("merged"),
                             "nativeDiscovered" to data.getBoolean("nativeDiscovered"),
+                            "hideCommaEmoji" to data.getBoolean("hideCommaEmoji"),
+                            "commaEmojiDiscovered" to data.getBoolean("commaEmojiDiscovered"),
+                            "commaEmojiRegistered" to data.getInt("commaEmojiRegistered"),
+                            "commaEmojiFiltered" to data.getInt("commaEmojiFiltered"),
+                            "commaEmojiRejected" to data.getInt("commaEmojiRejected"),
+                            "commaEmojiDynamic" to data.getBoolean("commaEmojiDynamic"),
                             "nativeRegistered" to data.getBoolean("nativeRegistered"),
                             "nativeLoads" to data.getInt("nativeLoads"),
                             "nativeConverted" to data.getInt("nativeConverted"),
@@ -224,3 +238,4 @@ class GboardSettingsModule : Module() {
         }
     }
 }
+

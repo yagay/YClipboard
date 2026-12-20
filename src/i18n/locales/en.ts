@@ -357,6 +357,12 @@ const en: DeepString<typeof zh> = {
     gboardEnabled: 'Enable Gboard enhancement',
     gboardEnabledDesc:
       'Independent of clipboard access mode; affects only Gboard and restores native behavior when off.',
+    gboardHideCommaEmoji: 'Hide comma long-press emoji shortcut',
+    gboardHideCommaEmojiDesc:
+      'Filters only the native comma long-press emoji action. Independent of clipboard enhancements; takes effect when the menu is reopened.',
+    gboardCommaEmojiStatus: 'Comma emoji hook status',
+    gboardCommaEmojiResult:
+      'Registered {{registered}}; filtered {{filtered}}; rejected {{rejected}}; dynamic {{dynamic}}',
     gboardExtend: 'Extend native history retention',
     gboardExtendDesc:
       'Only changes recognized unpinned history queries and age-based cleanup. Internal display caps vary by version.',

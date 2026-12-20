@@ -120,6 +120,12 @@ export type DiagnosticDetails = {
   schemaRejected?: number;
   merged?: number;
   nativeDiscovered?: boolean;
+  hideCommaEmoji?: boolean;
+  commaEmojiDiscovered?: boolean;
+  commaEmojiRegistered?: number;
+  commaEmojiFiltered?: number;
+  commaEmojiRejected?: number;
+  commaEmojiDynamic?: boolean;
   nativeRegistered?: boolean;
   nativeLoads?: number;
   nativeConverted?: number;
@@ -167,6 +173,9 @@ export function createDiagnosticRecord(
     'observed',
     'schemaRejected',
     'merged',
+    'commaEmojiRegistered',
+    'commaEmojiFiltered',
+    'commaEmojiRejected',
     'nativeLoads',
     'nativeConverted',
     'nativeInjected',
@@ -191,6 +200,9 @@ export function createDiagnosticRecord(
     'cleanupMatched',
     'sensitiveMatched',
     'mergeMatched',
+    'hideCommaEmoji',
+    'commaEmojiDiscovered',
+    'commaEmojiDynamic',
     'nativeDiscovered',
     'nativeRegistered',
   ] as const) {
