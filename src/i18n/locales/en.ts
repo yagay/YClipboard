@@ -369,12 +369,6 @@ const en: DeepString<typeof zh> = {
     gboardSpaceSwipeStatus: 'Spacebar gesture diagnostics',
     gboardSpaceSwipeResult:
       'Registered {{registered}} · Candidates {{candidates}} · Switch requests {{switched}} · Confirmed {{confirmed}} · Native {{native}} · Rejected {{rejected}} · Already selected {{same}} · {{dynamic}}',
-    gboardMixedInput: 'Continuous letters, digits and symbols (experimental)',
-    gboardMixedInputDesc:
-      'Literal composition in email, URL and username fields; ordinary text requires an ASCII identifier. Password and private fields are excluded.',
-    gboardMixedInputStatus: 'Mixed input diagnostics',
-    gboardMixedInputResult:
-      'Registered {{registered}}, handled {{handled}}, rejected {{rejected}}, swipes {{swipe}}, dynamic {{dynamic}}',
     gboardSymbolSwipe: 'Swipe up on keys to enter symbols',
     gboardSymbolSwipeDesc:
       'Use native long-press digit or symbol candidates. Existing up swipes, long press and spacebar gestures remain intact.',

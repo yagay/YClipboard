@@ -342,12 +342,6 @@ const zh = {
     gboardSpaceSwipeStatus: '空格键手势诊断',
     gboardSpaceSwipeResult:
       '注册 {{registered}} · 候选 {{candidates}} · 切换请求 {{switched}} · 确认 {{confirmed}} · 原生 {{native}} · 拒绝 {{rejected}} · 已是目标 {{same}} · {{dynamic}}',
-    gboardMixedInput: '字母数字符号连续输入（实验性）',
-    gboardMixedInputDesc:
-      '邮箱、网址、用户名使用独立字面组合输入；普通文本仅在识别到 ASCII 标识符时启用。密码及隐私输入框不启用。',
-    gboardMixedInputStatus: '连续输入诊断',
-    gboardMixedInputResult:
-      '注册 {{registered}}，处理 {{handled}}，拒绝 {{rejected}}，上滑 {{swipe}}，动态 {{dynamic}}',
     gboardSymbolSwipe: '按键上滑输入符号',
     gboardSymbolSwipeDesc: '使用原生长按数字或符号候选。保留已有上滑动作、长按及空格键手势。',
     gboardSymbolSwipeDistance: '上滑最小距离（原生阈值仍适用）',

@@ -113,6 +113,23 @@ describe('structured diagnostics privacy', () => {
       symbolSwipeRejected: 1,
     });
   });
+  it('ignores retired Gboard metrics while preserving gesture and clipboard diagnostics', () => {
+    const legacyProbe = {
+      mixedInput: true,
+      mixedInputHandled: 4,
+      symbolSwipeDirect: 2,
+      spaceSwipeConfirmed: 1,
+      nativeInjected: 3,
+    };
+    const result = createDiagnosticRecord('gboard', 'probe', 'ok', legacyProbe);
+    expect(result).not.toHaveProperty('mixedInput');
+    expect(result).not.toHaveProperty('mixedInputHandled');
+    expect(result).toMatchObject({
+      symbolSwipeDirect: 2,
+      spaceSwipeConfirmed: 1,
+      nativeInjected: 3,
+    });
+  });
   it('only exports structured diagnostic logs, not raw logs', () => {
     expect(isDiagnosticLogName('diagnostic_js_2026-12-19.txt')).toBe(true);
     expect(isDiagnosticLogName('diagnostic_native_2026-12-19.txt')).toBe(true);
