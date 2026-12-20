@@ -1,6 +1,8 @@
 package expo.modules.shizukuclipboard.gboard
 
 import android.app.Application
+import android.content.ContextWrapper
+import android.inputmethodservice.InputMethodService
 import android.view.View
 import android.view.MotionEvent
 import android.os.SystemClock
@@ -126,6 +128,8 @@ internal class GboardCommaEmoji(
     private val chineseFrame = ThreadLocal<KeyboardDown>()
     private val uiHandler = Handler(Looper.getMainLooper())
     private val chineseDispatched = AtomicInteger()
+    private val chineseCommitted = AtomicInteger()
+    private val chineseCommitUnavailable = AtomicInteger()
     private val chineseCandidates = AtomicInteger()
     @Volatile private var chineseReady = false
     @Volatile private var touchReady = false
@@ -742,17 +746,33 @@ internal class GboardCommaEmoji(
                 }
                 releaseChinese(keyboard, old, method, false)
                 symbolTouchUp.incrementAndGet()
-                // Emit through the original native controller (Chinese COMMIT
-                // intention is retained), then CANCEL the original touch stream.
-                // Do not forward UP as it could select a pinyin candidate or letter.
+                // Chinese Pinyin can silently ignore the synthetic directional ActionDef.
+                // Prefer a single-character editor commit, without committing or clearing
+                // the Pinyin composing region. Fall back to the native action if unavailable.
+                val symbol = runCatching { Schema.symbolText(initial.action) }.getOrNull()
+                val ime = generateSequence(keyboard.context) { context ->
+                    (context as? ContextWrapper)?.baseContext?.takeIf { it !== context }
+                }.take(12).filterIsInstance<InputMethodService>().firstOrNull()
+                val committed = symbol != null && runCatching {
+                    ime?.currentInputConnection?.commitText(symbol, 1) == true
+                }.getOrDefault(false)
+                if (committed) {
+                    val n = chineseCommitted.incrementAndGet()
+                    if (n == 1 || n % 50 == 0) log("symbol swipe Chinese editor commit count=$n")
+                } else {
+                    val n = chineseCommitUnavailable.incrementAndGet()
+                    if (n == 1 || n % 50 == 0) log("symbol swipe Chinese editor unavailable; native fallback count=$n")
+                }
                 directDispatch.set(true)
                 try {
-                    old.dispatch.invoke(old.controller, initial.action, initial.model, initial.stamp,
-                        false, event.eventTime, event.deviceId)
-                    symbolDirect.incrementAndGet()
-                    symbolDispatched.incrementAndGet()
-                    val n = chineseDispatched.incrementAndGet()
-                    if (n == 1 || n % 50 == 0) log("symbol swipe Chinese native dispatch count=$n")
+                    if (!committed) {
+                        old.dispatch.invoke(old.controller, initial.action, initial.model, initial.stamp,
+                            false, event.eventTime, event.deviceId)
+                        symbolDirect.incrementAndGet()
+                        symbolDispatched.incrementAndGet()
+                        val n = chineseDispatched.incrementAndGet()
+                        if (n == 1 || n % 50 == 0) log("symbol swipe Chinese native fallback count=$n")
+                    }
                 } catch (_: Throwable) {
                     symbolTouchRejected.incrementAndGet()
                     log("symbol swipe Chinese native dispatch rejected")
@@ -813,6 +833,15 @@ internal class GboardCommaEmoji(
      * keyData.d/f. Verify types at registration, parallel lengths at every filtering.
      * Getter b falls back to PRESS when LONG_PRESS is absent; preserve that contract. */
     private class Schema(private val keyType: Class<*>, private val actionType: Class<*>, gesture: Class<*>) {
+        companion object {
+            fun symbolText(action: Any): String? = runCatching {
+                val values = action.javaClass.getDeclaredField("e").apply { isAccessible = true }.get(action) as? List<*>
+                val entry = values?.singleOrNull() ?: return@runCatching null
+                val code = entry.javaClass.getDeclaredField("d").apply { isAccessible = true }.getInt(entry)
+                val payload = entry.javaClass.getDeclaredField("f").apply { isAccessible = true }.get(entry)
+                if (GboardSymbolSwipeRules.symbol(code, payload)) payload.toString() else null
+            }.getOrNull()
+        }
         private val slideUp = gesture.enumConstants.singleOrNull { (it as Enum<*>).name == "SLIDE_UP" }
         private val actionFields = ('d'..'q').map { name ->
             actionType.getDeclaredField(name.toString()).apply { isAccessible = true }
