@@ -348,7 +348,7 @@ const zh = {
     gboardSymbolSwipeDuration: '上滑最长时间',
     gboardSymbolSwipeStatus: '上滑符号诊断',
     gboardSymbolSwipeResult:
-      '注册 {{registered}} · 候选 {{candidates}} · 绑定 {{bound}} · 原生分发 {{dispatched}} · 阈值拦截 {{gated}} · 拒绝 {{rejected}} · {{dynamic}}',
+      '注册 {{registered}} · 候选 {{candidates}} · 绑定 {{bound}} · 原生分发 {{dispatched}} · 触摸注册 {{touchregistered}} · 按下 {{touchdown}} · 命中 {{touchcandidates}} · 抬起 {{touchup}} · 直发 {{direct}} · 触摸拒绝 {{touchrejected}} · 阈值拦截 {{gated}} · 拒绝 {{rejected}} · {{dynamic}}',
     gboardHideCommaEmoji: '隐藏逗号键长按表情入口',
     gboardHideCommaEmojiDesc:
       '只过滤逗号键的原生长按表情动作，保留其他入口。独立于剪贴板增强，重新打开长按菜单生效。',

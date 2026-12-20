@@ -149,6 +149,12 @@ export type DiagnosticDetails = {
   symbolSwipeDispatched?: number;
   symbolSwipeRejected?: number;
   symbolSwipeGated?: number;
+  symbolSwipeTouchRegistered?: number;
+  symbolSwipeTouchDown?: number;
+  symbolSwipeTouchCandidates?: number;
+  symbolSwipeTouchUp?: number;
+  symbolSwipeDirect?: number;
+  symbolSwipeTouchRejected?: number;
   nativeRegistered?: boolean;
   nativeLoads?: number;
   nativeConverted?: number;
@@ -210,6 +216,12 @@ export function createDiagnosticRecord(
     'symbolSwipeDispatched',
     'symbolSwipeRejected',
     'symbolSwipeGated',
+    'symbolSwipeTouchRegistered',
+    'symbolSwipeTouchDown',
+    'symbolSwipeTouchCandidates',
+    'symbolSwipeTouchUp',
+    'symbolSwipeDirect',
+    'symbolSwipeTouchRejected',
     'commaEmojiBoundCalls',
     'commaEmojiLongPressCalls',
     'commaEmojiCandidates',

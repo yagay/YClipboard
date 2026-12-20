@@ -376,7 +376,7 @@ const en: DeepString<typeof zh> = {
     gboardSymbolSwipeDuration: 'Maximum up swipe duration',
     gboardSymbolSwipeStatus: 'Symbol swipe diagnostics',
     gboardSymbolSwipeResult:
-      'Registered {{registered}} · Candidates {{candidates}} · Bound {{bound}} · Native dispatch {{dispatched}} · Gated {{gated}} · Rejected {{rejected}} · {{dynamic}}',
+      'Registered {{registered}} · Candidates {{candidates}} · Bound {{bound}} · Native dispatch {{dispatched}} · Touch hooks {{touchregistered}} · Down {{touchdown}} · Eligible {{touchcandidates}} · Up {{touchup}} · Direct {{direct}} · Touch rejected {{touchrejected}} · Gated {{gated}} · Rejected {{rejected}} · {{dynamic}}',
     gboardHideCommaEmoji: 'Hide comma long-press emoji shortcut',
     gboardHideCommaEmojiDesc:
       'Filters only the native comma long-press emoji action. Independent of clipboard enhancements; takes effect when the menu is reopened.',

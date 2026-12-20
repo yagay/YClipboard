@@ -109,6 +109,12 @@ export async function getDiagnosticSnapshot() {
                   symbolSwipeDispatched: hooks.symbolSwipeDispatched,
                   symbolSwipeRejected: hooks.symbolSwipeRejected,
                   symbolSwipeGated: hooks.symbolSwipeGated,
+                  symbolSwipeTouchRegistered: hooks.symbolSwipeTouchRegistered,
+                  symbolSwipeTouchDown: hooks.symbolSwipeTouchDown,
+                  symbolSwipeTouchCandidates: hooks.symbolSwipeTouchCandidates,
+                  symbolSwipeTouchUp: hooks.symbolSwipeTouchUp,
+                  symbolSwipeDirect: hooks.symbolSwipeDirect,
+                  symbolSwipeTouchRejected: hooks.symbolSwipeTouchRejected,
                 }
               : {}),
           }

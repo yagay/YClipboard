@@ -2,6 +2,7 @@ package expo.modules.shizukuclipboard.gboard
 
 import android.app.Application
 import android.view.View
+import android.view.MotionEvent
 import android.os.SystemClock
 import kotlin.math.abs
 import java.util.WeakHashMap
@@ -98,6 +99,17 @@ internal class GboardCommaEmoji(
     val symbolDispatched = AtomicInteger()
     val symbolRejected = AtomicInteger()
     val symbolGated = AtomicInteger()
+    val symbolTouchDown = AtomicInteger()
+    val symbolTouchUp = AtomicInteger()
+    val symbolTouchCandidates = AtomicInteger()
+    val symbolDirect = AtomicInteger()
+    val symbolTouchRejected = AtomicInteger()
+    val symbolTouchRegistered = AtomicInteger()
+    private val directDispatch = ThreadLocal<Boolean>()
+    private data class TouchStart(val view: View, val model: Any, val action: Any, val stamp: Long,
+                                  val x: Float, val y: Float, val time: Long, val pointer: Int, var disqualified: Boolean = false)
+    private val touchStarts = WeakHashMap<Any, TouchStart>()
+    @Volatile private var touchReady = false
     private data class Bound(val original: Any, val effective: Any, val stamp: Long, val symbol: Any?)
     private data class Start(val view: View, val x: Float, val y: Float, val time: Long)
     private val starts = WeakHashMap<Any, Start>()
@@ -123,7 +135,11 @@ internal class GboardCommaEmoji(
             }
             if (methods.size != 2) return@runCatching
             val gesture = methods.first().parameterTypes[0]
-            runCatching { registerSymbolMotion(loader.loadClass("agzc"), key, action, view, gesture, false) }
+            runCatching {
+                val controller = loader.loadClass("agzc")
+                registerSymbolMotion(controller, key, action, view, gesture, false)
+                registerSymbolTouch(loader.loadClass("agyt"), controller, key, action, view, false)
+            }
             methods.forEach { register(it, false, key) }
             view.declaredMethods.filter {
                 it.returnType == action && it.parameterTypes.contentEquals(arrayOf(gesture))
@@ -184,6 +200,19 @@ internal class GboardCommaEmoji(
                                             it.returnType == action && it.parameterCount == 1 && it.parameterTypes[0].isEnum
                                         }.parameterTypes[0]
                                         registerSymbolMotion(owner, key, action, view, gesture, true)
+                                    }
+                                }
+                                bridge.findMethod { matcher {
+                                    usingStrings("TouchActionBundle.handleActionUp")
+                                    paramCount(3)
+                                } }.forEach { hit ->
+                                    runCatching {
+                                        val method = hit.toDexMethod().getMethodInstance(app.classLoader)
+                                        val controller = method.parameterTypes.first()
+                                        val key = app.classLoader.loadClass(SOFT_KEY)
+                                        val action = app.classLoader.loadClass(ACTION)
+                                        val view = app.classLoader.loadClass(KEY_VIEW)
+                                        registerSymbolTouch(method.declaringClass, controller, key, action, view, true)
                                     }
                                 }
                                 bridge.findMethod { matcher {
@@ -315,7 +344,7 @@ internal class GboardCommaEmoji(
                                 }
                             }
                             var synthetic: Any? = null
-                            if (symbolCandidate && policy().symbolSwipe && motionReady) {
+                            if (symbolCandidate && policy().symbolSwipe && (motionReady || touchReady)) {
                                 try {
                                     val added = schema.addSymbol(replacement)
                                     if (added != null) {
@@ -394,6 +423,8 @@ internal class GboardCommaEmoji(
                         if (synchronized(bound) { bound[view]?.symbol } == null) return@intercept result
                         val down = synchronized(starts) { starts[controller] }
                         val p = policy()
+                        if (touchReady && synchronized(touchStarts) { touchStarts[controller] } != null)
+                            return@intercept press
                         if (!p.symbolSwipe || down == null || down.view !== view ||
                             !GboardSymbolSwipeRules.fast((chain.args[0] as Float) - down.x,
                                 (chain.args[1] as Float) - down.y, SystemClock.uptimeMillis() - down.time,
@@ -413,7 +444,7 @@ internal class GboardCommaEmoji(
                         synthetic != null && synthetic === chain.args.firstOrNull()
                     }.getOrDefault(false)
                     val result = chain.proceed()
-                    if (matched && !stopped) {
+                    if (matched && !stopped && directDispatch.get() != true) {
                         val count = symbolDispatched.incrementAndGet()
                         if (count == 1 || count % 50 == 0) log("symbol swipe native dispatch count=$count")
                     }
@@ -430,6 +461,157 @@ internal class GboardCommaEmoji(
         }.onFailure { symbolRejected.incrementAndGet(); log("symbol swipe motion schema unavailable") }
     }
 
+    /**
+     * APK 18.8.4: agyt.c(MotionEvent,boolean) returns the actual controller after
+     * hit testing; agyt.s(agzc,MotionEvent,int) is TouchActionBundle.handleActionUp.
+     * Stock directional recognition can return PRESS for every synthetic action
+     * despite the model being bound. Observe physical down/up at this native
+     * boundary and dispatch the selected native ActionDef exactly once, through
+     * agzc.s, then execute the same controller cleanup C as the original up.
+     */
+    @Synchronized private fun registerSymbolTouch(bundle: Class<*>, controller: Class<*>, key: Class<*>,
+                                                   action: Class<*>, viewType: Class<*>, dex: Boolean) {
+        if (stopped) return
+        runCatching {
+            val down = bundle.declaredMethods.single {
+                it.returnType == controller &&
+                    it.parameterTypes.contentEquals(arrayOf(MotionEvent::class.java, Boolean::class.javaPrimitiveType))
+            }
+            val up = bundle.declaredMethods.single {
+                Modifier.isStatic(it.modifiers) && it.returnType == Void.TYPE &&
+                    it.parameterTypes.contentEquals(arrayOf(controller, MotionEvent::class.java, Int::class.javaPrimitiveType))
+            }
+            val dispatch = controller.declaredMethods.single {
+                it.returnType == Void.TYPE && it.parameterTypes.contentEquals(arrayOf(action, key,
+                    Long::class.javaPrimitiveType, Boolean::class.javaPrimitiveType, Long::class.javaPrimitiveType,
+                    Int::class.javaPrimitiveType))
+            }.apply { isAccessible = true }
+            // Verified C(J,I) at the end of actual handleActionUp. t(J,I) is
+            // a different action method; do not select by parameter types alone.
+            val cleanup = controller.getDeclaredMethod("C", Long::class.javaPrimitiveType, Int::class.javaPrimitiveType)
+                .apply { isAccessible = true }
+            require(cleanup.returnType == Void.TYPE)
+            val viewField = controller.declaredFields.single { it.type == viewType }.apply { isAccessible = true }
+            val modelField = viewType.declaredFields.single { it.type == key }.apply { isAccessible = true }
+            val actionFields = action.getDeclaredField("f").apply { isAccessible = true }
+            val gesture = key.declaredMethods.first {
+                it.returnType == action && it.parameterCount == 1 && it.parameterTypes[0].isEnum
+            }.parameterTypes[0]
+            val schema = Schema(key, action, gesture)
+            if (down !in hooked) {
+                module.hook(down).intercept { chain ->
+                    val result = chain.proceed()
+                    if (!stopped && policy().symbolSwipe && result != null) runCatching {
+                        synchronized(touchStarts) { touchStarts.remove(result) }
+                        val event = chain.args.firstOrNull() as? MotionEvent ?: return@runCatching
+                        if (event.actionMasked != MotionEvent.ACTION_DOWN || event.pointerCount != 1) return@runCatching
+                        symbolTouchDown.incrementAndGet()
+                        val view = viewField.get(result) as? View ?: return@runCatching
+                        val actual = modelField.get(view) ?: return@runCatching
+                        val item = synchronized(bound) { bound[view] }
+                        // Prefer the exact bound action; if the binder has not
+                        // run, derive it from the actual live native definition.
+                        val synthetic = if (item != null && item.effective === actual) item.symbol else null
+                        val candidate = synthetic ?: schema.addSymbol(actual)?.second ?: return@runCatching
+                        // PRESS that commits on DOWN cannot be intercepted at UP.
+                        val pressAction = schema.press(actual) ?: return@runCatching
+                        if (actionFields.getBoolean(pressAction)) return@runCatching
+                        val stamp = if (item != null && item.effective === actual) item.stamp else
+                            viewType.getDeclaredField("f").apply { isAccessible = true }.getLong(view)
+                        synchronized(touchStarts) {
+                            touchStarts[result] = TouchStart(view, actual, candidate, stamp,
+                                event.x, event.y, event.eventTime, event.getPointerId(0))
+                        }
+                        symbolTouchCandidates.incrementAndGet()
+                    }.onFailure { symbolTouchRejected.incrementAndGet() }
+                    result
+                }
+                hooked.add(down); symbolTouchRegistered.incrementAndGet()
+            }
+            if (up !in hooked) {
+                module.hook(up).intercept { chain ->
+                    if (stopped) return@intercept chain.proceed()
+                    val target = chain.args.getOrNull(0) ?: return@intercept chain.proceed()
+                    val event = chain.args.getOrNull(1) as? MotionEvent ?: return@intercept chain.proceed()
+                    if (policy().symbolSwipe && event.actionMasked == MotionEvent.ACTION_UP) symbolTouchUp.incrementAndGet()
+                    val initial = synchronized(touchStarts) { touchStarts[target] }
+                        ?: return@intercept chain.proceed()
+                    fun passthrough(): Any? = try { chain.proceed() }
+                        finally { synchronized(touchStarts) { touchStarts.remove(target) } }
+                    val p = policy()
+                    val index = event.findPointerIndex(initial.pointer)
+                    if (!p.symbolSwipe || initial.disqualified || index < 0 || event.actionMasked != MotionEvent.ACTION_UP ||
+                        event.pointerCount != 1 || !initial.view.isAttachedToWindow ||
+                        !GboardSymbolSwipeRules.fast(event.getX(index) - initial.x,
+                            event.getY(index) - initial.y, event.eventTime - initial.time,
+                            p.symbolSwipeDistance * initial.view.resources.displayMetrics.density, p.symbolSwipeDuration)) {
+                        symbolGated.incrementAndGet()
+                        return@intercept passthrough()
+                    }
+                    val stillBound = runCatching {
+                        modelField.get(initial.view) === initial.model
+                    }.getOrDefault(false)
+                    if (!stillBound) {
+                        symbolTouchRejected.incrementAndGet()
+                        return@intercept passthrough()
+                    }
+                    // Never replay native UP as well: that would type the base
+                    // letter a second time. Cleanup always runs after dispatch.
+                    directDispatch.set(true)
+                    try {
+                        dispatch.invoke(target, initial.action, initial.model, initial.stamp,
+                            false, event.eventTime, event.deviceId)
+                        symbolDirect.incrementAndGet()
+                        val n = symbolDispatched.incrementAndGet()
+                        if (n == 1 || n % 50 == 0) log("symbol swipe direct native action count=$n")
+                    } catch (_: Throwable) {
+                        symbolTouchRejected.incrementAndGet()
+                        log("symbol swipe direct native dispatch rejected")
+                    } finally {
+                        synchronized(touchStarts) { touchStarts.remove(target) }
+                        directDispatch.remove()
+                        runCatching { cleanup.invoke(target, event.eventTime, event.deviceId) }
+                            .onFailure { symbolTouchRejected.incrementAndGet() }
+                    }
+                    null
+                }
+                hooked.add(up); symbolTouchRegistered.incrementAndGet()
+            }
+            // Optional APK 18.8.4 move handler: reject a gesture that has
+            // wandered sideways even if it ends vertically above the start.
+            runCatching {
+                val move = bundle.getDeclaredMethod("h", MotionEvent::class.java)
+                require(move.returnType == Void.TYPE)
+                if (move !in hooked) {
+                    module.hook(move).intercept { chain ->
+                        val event = chain.args.firstOrNull() as? MotionEvent
+                        if (event != null && !stopped) synchronized(touchStarts) {
+                            touchStarts.values.forEach { initial ->
+                                val i = event.findPointerIndex(initial.pointer)
+                                if (i < 0 || event.pointerCount != 1) initial.disqualified = true
+                                else {
+                                    val dx = abs(event.getX(i) - initial.x)
+                                    val dy = abs(event.getY(i) - initial.y)
+                                    val distance = policy().symbolSwipeDistance * initial.view.resources.displayMetrics.density
+                                    if (dx >= distance && dx * 1.5f > dy) initial.disqualified = true
+                                }
+                            }
+                        }
+                        chain.proceed()
+                    }
+                    hooked.add(move); symbolTouchRegistered.incrementAndGet()
+                }
+            }
+            val first = !touchReady
+            touchReady = true
+            if (dex) symbolDynamic.set(true)
+            if (first && policy().symbolSwipe) android.os.Handler(android.os.Looper.getMainLooper()).post {
+                if (!stopped) refreshBound()
+            }
+            log("symbol swipe native touch down/up registered")
+        }.onFailure { symbolTouchRejected.incrementAndGet(); log("symbol swipe native touch schema unavailable") }
+    }
+
     /** Called on main by preferences listener; restore the original key definition
      * on disable, and update existing views without waiting for a keyboard rebuild. */
     fun refreshBound() {
@@ -442,7 +624,7 @@ internal class GboardCommaEmoji(
     }
 
     fun isLoading(): Boolean = loading.get()
-    @Synchronized fun stop() { stopped = true; synchronized(bound) { bound.clear() }; synchronized(starts) { starts.clear() } }
+    @Synchronized fun stop() { stopped = true; synchronized(bound) { bound.clear() }; synchronized(starts) { starts.clear() }; synchronized(touchStarts) { touchStarts.clear() } }
 
     private data class Replacement(val changed: Boolean, val value: Any?)
 

@@ -412,6 +412,12 @@ export const GboardSettings = ({ showMessage }: SettingsModuleProps) => {
                       bound: diagnostics.symbolSwipeBound ?? 0,
                       dispatched: diagnostics.symbolSwipeDispatched ?? 0,
                       gated: diagnostics.symbolSwipeGated ?? 0,
+                      touchregistered: diagnostics.symbolSwipeTouchRegistered ?? 0,
+                      touchdown: diagnostics.symbolSwipeTouchDown ?? 0,
+                      touchcandidates: diagnostics.symbolSwipeTouchCandidates ?? 0,
+                      touchup: diagnostics.symbolSwipeTouchUp ?? 0,
+                      direct: diagnostics.symbolSwipeDirect ?? 0,
+                      touchrejected: diagnostics.symbolSwipeTouchRejected ?? 0,
                       rejected: diagnostics.symbolSwipeRejected ?? 0,
                       dynamic: diagnostics.symbolSwipeDynamic ? 'DexKit' : '—',
                     })

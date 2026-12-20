@@ -77,6 +77,12 @@ export type GboardDiagnostics = {
   symbolSwipeDispatched?: number;
   symbolSwipeRejected?: number;
   symbolSwipeGated?: number;
+  symbolSwipeTouchRegistered?: number;
+  symbolSwipeTouchDown?: number;
+  symbolSwipeTouchCandidates?: number;
+  symbolSwipeTouchUp?: number;
+  symbolSwipeDirect?: number;
+  symbolSwipeTouchRejected?: number;
   nativeRegistered?: boolean;
   nativeLoads?: number;
   nativeConverted?: number;
@@ -264,6 +270,12 @@ export async function probeGboardHooks(): Promise<GboardDiagnostics> {
     symbolSwipeDispatched: result.symbolSwipeDispatched,
     symbolSwipeRejected: result.symbolSwipeRejected,
     symbolSwipeGated: result.symbolSwipeGated,
+    symbolSwipeTouchRegistered: result.symbolSwipeTouchRegistered,
+    symbolSwipeTouchDown: result.symbolSwipeTouchDown,
+    symbolSwipeTouchCandidates: result.symbolSwipeTouchCandidates,
+    symbolSwipeTouchUp: result.symbolSwipeTouchUp,
+    symbolSwipeDirect: result.symbolSwipeDirect,
+    symbolSwipeTouchRejected: result.symbolSwipeTouchRejected,
     nativeRegistered: result.nativeRegistered,
     nativeLoads: result.nativeLoads,
     nativeConverted: result.nativeConverted,
