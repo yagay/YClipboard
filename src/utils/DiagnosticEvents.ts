@@ -141,6 +141,12 @@ export type DiagnosticDetails = {
   spaceSwipeNative?: number;
   spaceSwipeRejected?: number;
   spaceSwipeSameLanguage?: number;
+  mixedInput?: boolean;
+  mixedInputRegistered?: number;
+  mixedInputDynamic?: boolean;
+  mixedInputHandled?: number;
+  mixedInputRejected?: number;
+  mixedInputSwipe?: number;
   symbolSwipe?: boolean;
   symbolSwipeRegistered?: number;
   symbolSwipeDynamic?: boolean;
@@ -210,6 +216,10 @@ export function createDiagnosticRecord(
     'spaceSwipeNative',
     'spaceSwipeRejected',
     'spaceSwipeSameLanguage',
+    'mixedInputRegistered',
+    'mixedInputHandled',
+    'mixedInputRejected',
+    'mixedInputSwipe',
     'symbolSwipeRegistered',
     'symbolSwipeCandidates',
     'symbolSwipeBound',
@@ -259,6 +269,8 @@ export function createDiagnosticRecord(
     'commaEmojiDynamic',
     'spaceSwipe',
     'spaceSwipeDynamic',
+    'mixedInput',
+    'mixedInputDynamic',
     'symbolSwipe',
     'symbolSwipeDynamic',
     'nativeDiscovered',
