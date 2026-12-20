@@ -20,7 +20,12 @@ internal object MixedInputRules {
 
     // Both the keyboard XML text action and LatinIme's decoder text action.
     fun key(code: Int, payload: Any?): Char? {
-        val text = payload as? CharSequence ?: return null
+        val text = when (payload) {
+            is CharSequence -> payload
+            is Char -> payload.toString()
+            is Character -> payload.toString()
+            else -> return null
+        }
         if (text.length != 1 || !literal(text[0])) return null
         return text[0].takeIf {
             code == -10009 || code == -700005 || code in 29..54 || code in 7..16 ||
@@ -342,8 +347,14 @@ internal class GboardMixedInput(
                 count(seen, "upstream route seen")
                 val literal = runCatching {
                     val items = entries.get(chain.args.firstOrNull()) as? Array<*>
-                    val item = items?.singleOrNull() ?: return@runCatching null
-                    MixedInputRules.key(code.getInt(item), payload.get(item))
+                    // Gboard can attach auxiliary actions to a single physical key,
+                    // especially for long-press and Chinese layouts. Inspect all entries
+                    // rather than discarding the whole event when its array is not size 1.
+                    // Never guess when multiple distinct literal candidates are present.
+                    val candidates = items.orEmpty().filterNotNull().mapNotNull { item ->
+                        MixedInputRules.key(code.getInt(item), payload.get(item))
+                    }.distinct()
+                    candidates.singleOrNull()
                 }.getOrNull()
                 val ime = service.get()
                 if (literal == null) count(unsupported, "non-literal event")
