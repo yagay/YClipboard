@@ -17,6 +17,7 @@ import {
   type GboardDiagnostics,
   saveGboardSettings,
   saveHideCommaEmoji,
+  saveSpaceSwipe,
   unavailableGboardStatus,
   type GboardOptions,
 } from '@/services/gboard/GboardSettings';
@@ -101,6 +102,15 @@ export const GboardSettings = ({ showMessage }: SettingsModuleProps) => {
         setPreview([]);
         setSelection([]);
       }
+    });
+  };
+
+  const saveSwipe = (changes: Partial<GboardOptions>) => {
+    void perform(async () => {
+      const next = await saveSpaceSwipe({ ...status, ...changes });
+      if (!active.current) return;
+      setStatus(next);
+      setDiagnostics(next.running ? await probeGboardHooks() : { status: 'unavailable' });
     });
   };
 
@@ -294,6 +304,65 @@ export const GboardSettings = ({ showMessage }: SettingsModuleProps) => {
           disabled={busy || !status.connected || (!status.scoped && !status.enabled)}
           onChange={(enabled) => save({ enabled })}
         />
+        <SettingSwitch
+          label={t('settings.gboardSpaceSwipe')}
+          description={t('settings.gboardSpaceSwipeDesc')}
+          value={status.spaceSwipe}
+          disabled={busy || !status.connected || (!status.scoped && !status.spaceSwipe)}
+          onChange={(spaceSwipe) => saveSwipe({ spaceSwipe })}
+        />
+        {status.spaceSwipe && (
+          <>
+            <SettingDropdown
+              label={t('settings.gboardSpaceSwipeMode')}
+              value={status.spaceSwipeMode}
+              options={[
+                { label: t('settings.gboardSpaceSwipeDirection'), value: 'direction' },
+                { label: t('settings.gboardSpaceSwipeToggle'), value: 'toggle' },
+                { label: t('settings.gboardSpaceSwipeReverse'), value: 'reverse' },
+              ]}
+              disabled={busy || !status.connected}
+              onChange={(spaceSwipeMode) => saveSwipe({ spaceSwipeMode })}
+            />
+            <SettingDropdown
+              label={t('settings.gboardSpaceSwipeDistance')}
+              value={String(status.spaceSwipeDistance)}
+              options={[25, 35, 45, 60, 80, 100].map((value) => ({
+                label: `${value} dp`,
+                value: String(value),
+              }))}
+              disabled={busy || !status.connected}
+              onChange={(value) => saveSwipe({ spaceSwipeDistance: Number(value) })}
+            />
+            <SettingDropdown
+              label={t('settings.gboardSpaceSwipeDuration')}
+              value={String(status.spaceSwipeDuration)}
+              options={[120, 150, 180, 220, 250, 300].map((value) => ({
+                label: `${value} ms`,
+                value: String(value),
+              }))}
+              disabled={busy || !status.connected}
+              onChange={(value) => saveSwipe({ spaceSwipeDuration: Number(value) })}
+            />
+            <SettingItem
+              label={t('settings.gboardSpaceSwipeStatus')}
+              description={
+                diagnostics.status === 'ok'
+                  ? t('settings.gboardSpaceSwipeResult', {
+                      registered: diagnostics.spaceSwipeRegistered ?? 0,
+                      candidates: diagnostics.spaceSwipeCandidates ?? 0,
+                      switched: diagnostics.spaceSwipeSwitched ?? 0,
+                      confirmed: diagnostics.spaceSwipeConfirmed ?? 0,
+                      native: diagnostics.spaceSwipeNative ?? 0,
+                      rejected: diagnostics.spaceSwipeRejected ?? 0,
+                      same: diagnostics.spaceSwipeSameLanguage ?? 0,
+                      dynamic: diagnostics.spaceSwipeDynamic ? 'DexKit' : '—',
+                    })
+                  : t('settings.gboardHookUnavailable')
+              }
+            />
+          </>
+        )}
         <SettingSwitch
           label={t('settings.gboardHideCommaEmoji')}
           description={t('settings.gboardHideCommaEmojiDesc')}

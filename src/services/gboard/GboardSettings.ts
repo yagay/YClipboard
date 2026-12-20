@@ -12,6 +12,10 @@ export interface GboardOptions {
   mergeHistory: boolean;
   autoImport: boolean;
   hideCommaEmoji: boolean;
+  spaceSwipe: boolean;
+  spaceSwipeMode: string;
+  spaceSwipeDistance: number;
+  spaceSwipeDuration: number;
 }
 
 export interface GboardStatus extends GboardOptions {
@@ -53,6 +57,15 @@ export type GboardDiagnostics = {
   commaEmojiFiltered?: number;
   commaEmojiRejected?: number;
   commaEmojiDynamic?: boolean;
+  spaceSwipe?: boolean;
+  spaceSwipeRegistered?: number;
+  spaceSwipeDynamic?: boolean;
+  spaceSwipeCandidates?: number;
+  spaceSwipeSwitched?: number;
+  spaceSwipeConfirmed?: number;
+  spaceSwipeNative?: number;
+  spaceSwipeRejected?: number;
+  spaceSwipeSameLanguage?: number;
   nativeRegistered?: boolean;
   nativeLoads?: number;
   nativeConverted?: number;
@@ -75,6 +88,10 @@ export const unavailableGboardStatus: GboardStatus = {
   mergeHistory: false,
   autoImport: false,
   hideCommaEmoji: false,
+  spaceSwipe: false,
+  spaceSwipeMode: 'direction',
+  spaceSwipeDistance: 45,
+  spaceSwipeDuration: 180,
   installed: false,
   connected: false,
   scoped: false,
@@ -84,6 +101,12 @@ export const unavailableGboardStatus: GboardStatus = {
 interface NativeBridge {
   getStatus(): Promise<GboardStatus>;
   saveHideCommaEmoji(hide: boolean): Promise<GboardStatus>;
+  saveSpaceSwipe(
+    enabled: boolean,
+    mode: string,
+    distance: number,
+    duration: number
+  ): Promise<GboardStatus>;
   saveSettings(
     enabled: boolean,
     extendHistory: boolean,
@@ -151,6 +174,23 @@ export async function saveHideCommaEmoji(hide: boolean): Promise<GboardStatus> {
   });
 }
 
+export async function saveSpaceSwipe(options: GboardOptions): Promise<GboardStatus> {
+  const native = bridge();
+  if (!native) throw new Error('Gboard module unavailable');
+  return traceDiagnostic(
+    'gboard',
+    'settings',
+    () =>
+      native.saveSpaceSwipe(
+        options.spaceSwipe,
+        options.spaceSwipeMode,
+        options.spaceSwipeDistance,
+        options.spaceSwipeDuration
+      ),
+    { spaceSwipe: options.spaceSwipe }
+  );
+}
+
 export async function probeGboardHooks(): Promise<GboardDiagnostics> {
   const result = (await bridge()?.probeHooks()) ?? { status: 'unavailable' };
   recordDiagnostic('gboard', 'probe', result.status === 'ok' ? 'ok' : 'unavailable', {
@@ -176,6 +216,15 @@ export async function probeGboardHooks(): Promise<GboardDiagnostics> {
     commaEmojiFiltered: result.commaEmojiFiltered,
     commaEmojiRejected: result.commaEmojiRejected,
     commaEmojiDynamic: result.commaEmojiDynamic,
+    spaceSwipe: result.spaceSwipe,
+    spaceSwipeRegistered: result.spaceSwipeRegistered,
+    spaceSwipeDynamic: result.spaceSwipeDynamic,
+    spaceSwipeCandidates: result.spaceSwipeCandidates,
+    spaceSwipeSwitched: result.spaceSwipeSwitched,
+    spaceSwipeConfirmed: result.spaceSwipeConfirmed,
+    spaceSwipeNative: result.spaceSwipeNative,
+    spaceSwipeRejected: result.spaceSwipeRejected,
+    spaceSwipeSameLanguage: result.spaceSwipeSameLanguage,
     nativeRegistered: result.nativeRegistered,
     nativeLoads: result.nativeLoads,
     nativeConverted: result.nativeConverted,

@@ -88,6 +88,17 @@ class GboardSettingsModule : Module() {
             Log.i("YClipboardGboard", "configuration saved hideCommaEmoji=$hide")
             status()
         }
+        AsyncFunction("saveSpaceSwipe") { enabled: Boolean, mode: String, distance: Int, duration: Int ->
+            require(mode in GboardPolicy.SWIPE_MODES && distance in GboardPolicy.SWIPE_DISTANCES &&
+                duration in GboardPolicy.SWIPE_DURATIONS)
+            val prefs = preferences() ?: throw IllegalStateException("LSPosed API 102 service unavailable")
+            if (enabled && GboardFrameworkConnection.service?.scope?.contains(GboardPolicy.PACKAGE) != true)
+                throw IllegalStateException("Enable Gboard scope in LSPosed")
+            check(prefs.edit().putBoolean("spaceSwipe", enabled).putString("spaceSwipeMode", mode)
+                .putInt("spaceSwipeDistance", distance).putInt("spaceSwipeDuration", duration).commit())
+            Log.i("YClipboardGboard", "space swipe configuration saved enabled=$enabled mode=$mode")
+            status()
+        }
         AsyncFunction("restartGboard") { promise: Promise ->
             val context = appContext.reactContext
             val framework = GboardFrameworkConnection.service
@@ -152,6 +163,15 @@ class GboardSettingsModule : Module() {
                             "commaEmojiEmojiSeen" to data.getInt("commaEmojiEmojiSeen"),
                             "commaEmojiBoundFiltered" to data.getInt("commaEmojiBoundFiltered"),
                             "commaEmojiDynamic" to data.getBoolean("commaEmojiDynamic"),
+                            "spaceSwipeSameLanguage" to data.getInt("spaceSwipeSameLanguage"),
+                            "spaceSwipeRejected" to data.getInt("spaceSwipeRejected"),
+                            "spaceSwipeNative" to data.getInt("spaceSwipeNative"),
+                            "spaceSwipeSwitched" to data.getInt("spaceSwipeSwitched"),
+                            "spaceSwipeConfirmed" to data.getInt("spaceSwipeConfirmed"),
+                            "spaceSwipeCandidates" to data.getInt("spaceSwipeCandidates"),
+                            "spaceSwipeDynamic" to data.getBoolean("spaceSwipeDynamic"),
+                            "spaceSwipeRegistered" to data.getInt("spaceSwipeRegistered"),
+                            "spaceSwipe" to data.getBoolean("spaceSwipe"),
                             "nativeRegistered" to data.getBoolean("nativeRegistered"),
                             "nativeLoads" to data.getInt("nativeLoads"),
                             "nativeConverted" to data.getInt("nativeConverted"),

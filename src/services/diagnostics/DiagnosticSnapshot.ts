@@ -92,6 +92,15 @@ export async function getDiagnosticSnapshot() {
                   commaEmojiFiltered: hooks.commaEmojiFiltered,
                   commaEmojiRejected: hooks.commaEmojiRejected,
                   commaEmojiDynamic: hooks.commaEmojiDynamic,
+                  spaceSwipe: hooks.spaceSwipe,
+                  spaceSwipeRegistered: hooks.spaceSwipeRegistered,
+                  spaceSwipeDynamic: hooks.spaceSwipeDynamic,
+                  spaceSwipeCandidates: hooks.spaceSwipeCandidates,
+                  spaceSwipeSwitched: hooks.spaceSwipeSwitched,
+                  spaceSwipeConfirmed: hooks.spaceSwipeConfirmed,
+                  spaceSwipeNative: hooks.spaceSwipeNative,
+                  spaceSwipeRejected: hooks.spaceSwipeRejected,
+                  spaceSwipeSameLanguage: hooks.spaceSwipeSameLanguage,
                 }
               : {}),
           }

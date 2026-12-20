@@ -10,13 +10,20 @@ internal data class GboardPolicy(
     val allowImport: Boolean = false,
     val mergeHistory: Boolean = false,
     val autoImport: Boolean = false,
-    val hideCommaEmoji: Boolean = false
+    val hideCommaEmoji: Boolean = false,
+    val spaceSwipe: Boolean = false,
+    val spaceSwipeMode: String = "direction",
+    val spaceSwipeDistance: Int = 45,
+    val spaceSwipeDuration: Int = 180
 ) {
     companion object {
         const val PACKAGE = "com.google.android.inputmethod.latin"
         const val GROUP = "yclipboard_gboard_v1"
         val LIMITS = setOf(10, 25, 50, 100, 200, 500)
         val DAYS = setOf(1, 3, 7, 14, 30, 90)
+        val SWIPE_MODES = setOf("direction", "toggle", "reverse")
+        val SWIPE_DISTANCES = setOf(25, 35, 45, 60, 80, 100)
+        val SWIPE_DURATIONS = setOf(120, 150, 180, 220, 250, 300)
 
         fun from(values: Map<String, *>): GboardPolicy = GboardPolicy(
             enabled = values["enabled"] == true,
@@ -27,7 +34,11 @@ internal data class GboardPolicy(
             allowImport = values["allowImport"] == true,
             mergeHistory = values["mergeHistory"] == true,
             autoImport = values["autoImport"] == true,
-            hideCommaEmoji = values["hideCommaEmoji"] == true
+            hideCommaEmoji = values["hideCommaEmoji"] == true,
+            spaceSwipe = values["spaceSwipe"] == true,
+            spaceSwipeMode = (values["spaceSwipeMode"] as? String)?.takeIf { it in SWIPE_MODES } ?: "direction",
+            spaceSwipeDistance = (values["spaceSwipeDistance"] as? Int)?.takeIf { it in SWIPE_DISTANCES } ?: 45,
+            spaceSwipeDuration = (values["spaceSwipeDuration"] as? Int)?.takeIf { it in SWIPE_DURATIONS } ?: 180
         )
     }
 
@@ -35,7 +46,9 @@ internal data class GboardPolicy(
         "enabled" to enabled, "extendHistory" to extendHistory,
         "limit" to limit, "days" to days, "protectSensitive" to protectSensitive,
         "allowImport" to allowImport, "mergeHistory" to mergeHistory, "autoImport" to autoImport,
-        "hideCommaEmoji" to hideCommaEmoji
+        "hideCommaEmoji" to hideCommaEmoji, "spaceSwipe" to spaceSwipe,
+        "spaceSwipeMode" to spaceSwipeMode, "spaceSwipeDistance" to spaceSwipeDistance,
+        "spaceSwipeDuration" to spaceSwipeDuration
     )
 
     fun cutoff(now: Long): Long = (now - days * 86_400_000L).coerceAtLeast(0)

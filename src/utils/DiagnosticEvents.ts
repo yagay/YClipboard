@@ -132,6 +132,15 @@ export type DiagnosticDetails = {
   commaEmojiFiltered?: number;
   commaEmojiRejected?: number;
   commaEmojiDynamic?: boolean;
+  spaceSwipe?: boolean;
+  spaceSwipeRegistered?: number;
+  spaceSwipeDynamic?: boolean;
+  spaceSwipeCandidates?: number;
+  spaceSwipeSwitched?: number;
+  spaceSwipeConfirmed?: number;
+  spaceSwipeNative?: number;
+  spaceSwipeRejected?: number;
+  spaceSwipeSameLanguage?: number;
   nativeRegistered?: boolean;
   nativeLoads?: number;
   nativeConverted?: number;
@@ -180,6 +189,13 @@ export function createDiagnosticRecord(
     'schemaRejected',
     'merged',
     'commaEmojiRegistered',
+    'spaceSwipeRegistered',
+    'spaceSwipeCandidates',
+    'spaceSwipeSwitched',
+    'spaceSwipeConfirmed',
+    'spaceSwipeNative',
+    'spaceSwipeRejected',
+    'spaceSwipeSameLanguage',
     'commaEmojiBoundCalls',
     'commaEmojiLongPressCalls',
     'commaEmojiCandidates',
@@ -215,6 +231,8 @@ export function createDiagnosticRecord(
     'hideCommaEmoji',
     'commaEmojiDiscovered',
     'commaEmojiDynamic',
+    'spaceSwipe',
+    'spaceSwipeDynamic',
     'nativeDiscovered',
     'nativeRegistered',
   ] as const) {

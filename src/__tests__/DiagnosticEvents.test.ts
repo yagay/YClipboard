@@ -67,6 +67,30 @@ describe('structured diagnostics privacy', () => {
       commaEmojiDynamic: true,
     });
   });
+  it('exports spacebar recognition and native subtype confirmation separately', () => {
+    const result = createDiagnosticRecord('gboard', 'probe', 'ok', {
+      spaceSwipe: true,
+      spaceSwipeRegistered: 1,
+      spaceSwipeCandidates: 8,
+      spaceSwipeSwitched: 3,
+      spaceSwipeConfirmed: 2,
+      spaceSwipeNative: 4,
+      spaceSwipeRejected: 1,
+      spaceSwipeSameLanguage: 1,
+      spaceSwipeDynamic: true,
+    });
+    expect(result).toMatchObject({
+      spaceSwipe: true,
+      spaceSwipeRegistered: 1,
+      spaceSwipeCandidates: 8,
+      spaceSwipeSwitched: 3,
+      spaceSwipeConfirmed: 2,
+      spaceSwipeNative: 4,
+      spaceSwipeRejected: 1,
+      spaceSwipeSameLanguage: 1,
+      spaceSwipeDynamic: true,
+    });
+  });
   it('only exports structured diagnostic logs, not raw logs', () => {
     expect(isDiagnosticLogName('diagnostic_js_2026-12-19.txt')).toBe(true);
     expect(isDiagnosticLogName('diagnostic_native_2026-12-19.txt')).toBe(true);

@@ -357,6 +357,18 @@ const en: DeepString<typeof zh> = {
     gboardEnabled: 'Enable Gboard enhancement',
     gboardEnabledDesc:
       'Independent of clipboard access mode; affects only Gboard and restores native behavior when off.',
+    gboardSpaceSwipe: 'Quick spacebar swipe to switch Chinese/English',
+    gboardSpaceSwipeDesc:
+      'Quick swipes switch languages; slow swipes and holds retain native behavior. Enable Chinese and English Gboard keyboards.',
+    gboardSpaceSwipeMode: 'Swipe direction',
+    gboardSpaceSwipeDirection: 'Left Chinese, right English',
+    gboardSpaceSwipeToggle: 'Either direction toggles Chinese/English',
+    gboardSpaceSwipeReverse: 'Left English, right Chinese',
+    gboardSpaceSwipeDistance: 'Minimum swipe distance',
+    gboardSpaceSwipeDuration: 'Maximum quick swipe duration',
+    gboardSpaceSwipeStatus: 'Spacebar gesture diagnostics',
+    gboardSpaceSwipeResult:
+      'Registered {{registered}} · Candidates {{candidates}} · Switch requests {{switched}} · Confirmed {{confirmed}} · Native {{native}} · Rejected {{rejected}} · Already selected {{same}} · {{dynamic}}',
     gboardHideCommaEmoji: 'Hide comma long-press emoji shortcut',
     gboardHideCommaEmojiDesc:
       'Filters only the native comma long-press emoji action. Independent of clipboard enhancements; takes effect when the menu is reopened.',

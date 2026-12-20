@@ -97,6 +97,7 @@ internal class GboardHooks(private val module: XposedModule) {
         log("native list returned virtual entries count=$count")
     }, { schemaRejected.incrementAndGet(); log("native list validation rejected") }, ::log)
 
+    private val spaceSwipe = GboardSpaceSwipe(module, { policy }, nativeList::loadDexKit, ::log)
     private val commaEmoji = GboardCommaEmoji(module, { policy }, nativeList::loadDexKit, ::log)
 
     private fun log(message: String) {
@@ -129,6 +130,9 @@ internal class GboardHooks(private val module: XposedModule) {
                 if (policy.enabled && Application.getProcessName() == GboardPolicy.PACKAGE) {
                     application?.let { app -> main.post { if (!stopped) nativeList.start(app) } }
                 }
+                if (Application.getProcessName() == GboardPolicy.PACKAGE) {
+                    application?.let { app -> main.post { if (!stopped && policy.spaceSwipe) spaceSwipe.startDynamic(app) } }
+                }
                 if (policy.hideCommaEmoji && Application.getProcessName() == GboardPolicy.PACKAGE) {
                     application?.let { app -> main.post { if (!stopped) commaEmoji.startDynamic(app) } }
                 }
@@ -151,7 +155,10 @@ internal class GboardHooks(private val module: XposedModule) {
             }
         }.onFailure { log("application attach hook unavailable") }
 
-        if (Application.getProcessName() == GboardPolicy.PACKAGE) commaEmoji.installGeneric(classLoader)
+        if (Application.getProcessName() == GboardPolicy.PACKAGE) {
+            commaEmoji.installGeneric(classLoader)
+            spaceSwipe.installGeneric(classLoader)
+        }
         installResolverHooks()
         installProviderHooks(classLoader)
         installSensitiveHooks()
@@ -181,6 +188,7 @@ internal class GboardHooks(private val module: XposedModule) {
             if (!stopped) {
                 runCatching { registerReceiver(app) }.onFailure { log("history request receiver unavailable") }
                 if (policy.hideCommaEmoji) commaEmoji.startDynamic(app)
+                if (policy.spaceSwipe) spaceSwipe.startDynamic(app)
                 if (policy.enabled) nativeList.start(app)
             }
         }
@@ -477,7 +485,7 @@ internal class GboardHooks(private val module: XposedModule) {
                         reply.send(0, Bundle().apply {
                             putString("status", "ok")
                             putBoolean("enabled", policy.enabled)
-                            putInt("registered", registeredCount + nativeList.hookCount.get() + commaEmoji.registered.get())
+                            putInt("registered", registeredCount + nativeList.hookCount.get() + commaEmoji.registered.get() + spaceSwipe.registered.get())
                             putBoolean("commaEmojiDiscovered", commaEmoji.discovered.get())
                             putInt("commaEmojiRegistered", commaEmoji.registered.get())
                             putInt("commaEmojiFiltered", commaEmoji.filtered.get())
@@ -490,6 +498,15 @@ internal class GboardHooks(private val module: XposedModule) {
                             putInt("commaEmojiBoundFiltered", commaEmoji.boundFiltered.get())
                             putBoolean("commaEmojiDynamic", commaEmoji.dynamic.get())
                             putBoolean("hideCommaEmoji", policy.hideCommaEmoji)
+                            putInt("spaceSwipeSameLanguage", spaceSwipe.sameLanguage.get())
+                            putInt("spaceSwipeRejected", spaceSwipe.rejected.get())
+                            putInt("spaceSwipeNative", spaceSwipe.nativePassed.get())
+                            putInt("spaceSwipeSwitched", spaceSwipe.switched.get())
+                            putInt("spaceSwipeConfirmed", spaceSwipe.confirmed.get())
+                            putInt("spaceSwipeCandidates", spaceSwipe.candidates.get())
+                            putBoolean("spaceSwipeDynamic", spaceSwipe.dynamic.get())
+                            putInt("spaceSwipeRegistered", spaceSwipe.registered.get())
+                            putBoolean("spaceSwipe", policy.spaceSwipe)
                             putBoolean("queryMatched", queryMatched.get())
                             putBoolean("cleanupMatched", cleanupMatched.get())
                             putBoolean("sensitiveMatched", sensitiveMatched.get())
@@ -628,8 +645,9 @@ internal class GboardHooks(private val module: XposedModule) {
     /** Stop external callbacks before API 102 replaces this generation. */
     fun stop(): Boolean {
         // Reject hot reload while a bounded request is still running instead of retaining old code.
-        if (importing.get() || commaEmoji.isLoading() || !nativeList.stop()) return false
+        if (importing.get() || commaEmoji.isLoading() || spaceSwipe.isLoading() || !spaceSwipe.canStop() || !nativeList.stop()) return false
         commaEmoji.stop()
+        spaceSwipe.stop()
         stopped = true
         exported = emptyList()
         observedTexts = emptyList()

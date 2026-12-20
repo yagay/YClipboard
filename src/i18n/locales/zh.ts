@@ -331,6 +331,17 @@ const zh = {
     gboardNotRunning: '已授权作用域，但 Gboard 尚未注入。请重新打开键盘或重启 Gboard。',
     gboardEnabled: '启用 Gboard 增强',
     gboardEnabledDesc: '独立于剪贴板权限模式；只影响 Gboard，关闭后恢复原生行为。',
+    gboardSpaceSwipe: '空格键快滑切换中英文',
+    gboardSpaceSwipeDesc: '快滑切换语言，慢滑和长按保留原生行为。需启用 Gboard 的中文和英文键盘。',
+    gboardSpaceSwipeMode: '快滑方向',
+    gboardSpaceSwipeDirection: '左滑中文，右滑英文',
+    gboardSpaceSwipeToggle: '左右均切换中英文',
+    gboardSpaceSwipeReverse: '左滑英文，右滑中文',
+    gboardSpaceSwipeDistance: '最小滑动距离',
+    gboardSpaceSwipeDuration: '最长快滑时间',
+    gboardSpaceSwipeStatus: '空格键手势诊断',
+    gboardSpaceSwipeResult:
+      '注册 {{registered}} · 候选 {{candidates}} · 切换请求 {{switched}} · 确认 {{confirmed}} · 原生 {{native}} · 拒绝 {{rejected}} · 已是目标 {{same}} · {{dynamic}}',
     gboardHideCommaEmoji: '隐藏逗号键长按表情入口',
     gboardHideCommaEmojiDesc:
       '只过滤逗号键的原生长按表情动作，保留其他入口。独立于剪贴板增强，重新打开长按菜单生效。',
