@@ -99,7 +99,7 @@ internal class GboardHooks(private val module: XposedModule) {
 
     private val spaceSwipe = GboardSpaceSwipe(module, { policy }, nativeList::loadDexKit, ::log)
     private val mixedInput = GboardMixedInput(module, { policy }, nativeList::loadDexKit, ::log)
-    private val commaEmoji = GboardCommaEmoji(module, { policy }, nativeList::loadDexKit, ::log, mixedInput::insertSwipe)
+    private val commaEmoji = GboardCommaEmoji(module, { policy }, nativeList::loadDexKit, ::log, mixedInput::recordSwipe)
 
     private fun log(message: String) {
         // Never include clipboard content, SQL arguments, filenames or exception messages.
@@ -526,6 +526,13 @@ internal class GboardHooks(private val module: XposedModule) {
                             putInt("mixedInputHandled", mixedInput.handled.get())
                             putInt("mixedInputRejected", mixedInput.rejected.get())
                             putInt("mixedInputSwipe", mixedInput.swipe.get())
+                            putInt("mixedInputSeen", mixedInput.seen.get())
+                            putInt("mixedInputPassthrough", mixedInput.passthrough.get())
+                            putInt("mixedInputUnsupported", mixedInput.unsupported.get())
+                            putInt("mixedInputNoEditor", mixedInput.noEditor.get())
+                            putInt("mixedInputRuntimeUpdates", mixedInput.modeChanges.get())
+                            putInt("mixedInputBoundary", mixedInput.boundary.get())
+                            putInt("mixedInputAutoSpace", mixedInput.spaces.get())
                             putBoolean("symbolSwipe", policy.symbolSwipe)
                             putInt("symbolSwipeRegistered", commaEmoji.symbolRegistered.get())
                             putBoolean("symbolSwipeDynamic", commaEmoji.symbolDynamic.get())

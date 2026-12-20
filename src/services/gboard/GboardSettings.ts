@@ -76,6 +76,13 @@ export type GboardDiagnostics = {
   mixedInputHandled?: number;
   mixedInputRejected?: number;
   mixedInputSwipe?: number;
+  mixedInputSeen?: number;
+  mixedInputPassthrough?: number;
+  mixedInputUnsupported?: number;
+  mixedInputNoEditor?: number;
+  mixedInputRuntimeUpdates?: number;
+  mixedInputBoundary?: number;
+  mixedInputAutoSpace?: number;
   symbolSwipe?: boolean;
   symbolSwipeRegistered?: number;
   symbolSwipeDynamic?: boolean;
@@ -285,6 +292,13 @@ export async function probeGboardHooks(): Promise<GboardDiagnostics> {
     mixedInputHandled: result.mixedInputHandled,
     mixedInputRejected: result.mixedInputRejected,
     mixedInputSwipe: result.mixedInputSwipe,
+    mixedInputSeen: result.mixedInputSeen,
+    mixedInputPassthrough: result.mixedInputPassthrough,
+    mixedInputUnsupported: result.mixedInputUnsupported,
+    mixedInputNoEditor: result.mixedInputNoEditor,
+    mixedInputRuntimeUpdates: result.mixedInputRuntimeUpdates,
+    mixedInputBoundary: result.mixedInputBoundary,
+    mixedInputAutoSpace: result.mixedInputAutoSpace,
     symbolSwipe: result.symbolSwipe,
     symbolSwipeRegistered: result.symbolSwipeRegistered,
     symbolSwipeDynamic: result.symbolSwipeDynamic,

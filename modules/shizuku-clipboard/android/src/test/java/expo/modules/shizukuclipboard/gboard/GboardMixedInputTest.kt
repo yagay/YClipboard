@@ -14,6 +14,7 @@ class GboardMixedInputTest {
 
     @Test fun literalKeysExcludeCommandsAndMulticharacterMacros() {
         assertEquals('@', MixedInputRules.key(-10009, "@"))
+        assertEquals('@', MixedInputRules.key(-700005, "@"))
         assertEquals('A', MixedInputRules.key(29, "A"))
         assertEquals('8', MixedInputRules.key(15, "8"))
         assertNull(MixedInputRules.key(66, "@"))
@@ -30,6 +31,34 @@ class GboardMixedInputTest {
         assertFalse(MixedInputRules.starts("ordinary", '.'))
         assertFalse(MixedInputRules.starts("中文", '@'))
         assertFalse(MixedInputRules.starts("", '@'))
+    }
+
+    @Test fun structuredContinuationUsesActualCursorPrefix() {
+        assertTrue(MixedInputRules.structured("example", '@'))
+        assertTrue(MixedInputRules.structured("example@", 'g'))
+        assertTrue(MixedInputRules.structured("example@gmail", '.'))
+        assertTrue(MixedInputRules.structured("https:/", '/'))
+        assertTrue(MixedInputRules.structured("www.example", '.'))
+        assertTrue(MixedInputRules.structured("name_", '2'))
+        assertFalse(MixedInputRules.structured("example@gmail.com ", 'h'))
+        assertFalse(MixedInputRules.structured("ordinary", '.'))
+        assertFalse(MixedInputRules.structured("中文", '@'))
+        assertFalse(MixedInputRules.structured("name_", ' '))
+    }
+
+    @Test fun nativeUriModeChangesOnlyTextModeFlags() {
+        val type = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT or
+            InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        val uri = MixedInputRules.structuredType(type, InputType.TYPE_TEXT_VARIATION_URI)
+        assertEquals(InputType.TYPE_CLASS_TEXT, uri and InputType.TYPE_MASK_CLASS)
+        assertEquals(InputType.TYPE_TEXT_VARIATION_URI, uri and InputType.TYPE_MASK_VARIATION)
+        assertEquals(0, uri and InputType.TYPE_TEXT_FLAG_AUTO_CORRECT)
+        assertEquals(0, uri and InputType.TYPE_TEXT_FLAG_CAP_SENTENCES)
+        assertTrue(uri and InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0)
+        assertTrue(MixedInputRules.nativeStructured(uri))
+        assertEquals(InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS, MixedInputRules.variation("example", '@'))
+        assertEquals(InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS, MixedInputRules.variation("example@", 'g'))
+        assertEquals(InputType.TYPE_TEXT_VARIATION_URI, MixedInputRules.variation("https:/", '/'))
     }
 
     @Test fun excludeSensitiveEditors() {

@@ -147,6 +147,13 @@ export type DiagnosticDetails = {
   mixedInputHandled?: number;
   mixedInputRejected?: number;
   mixedInputSwipe?: number;
+  mixedInputSeen?: number;
+  mixedInputPassthrough?: number;
+  mixedInputUnsupported?: number;
+  mixedInputNoEditor?: number;
+  mixedInputRuntimeUpdates?: number;
+  mixedInputBoundary?: number;
+  mixedInputAutoSpace?: number;
   symbolSwipe?: boolean;
   symbolSwipeRegistered?: number;
   symbolSwipeDynamic?: boolean;
@@ -220,6 +227,13 @@ export function createDiagnosticRecord(
     'mixedInputHandled',
     'mixedInputRejected',
     'mixedInputSwipe',
+    'mixedInputSeen',
+    'mixedInputPassthrough',
+    'mixedInputUnsupported',
+    'mixedInputNoEditor',
+    'mixedInputRuntimeUpdates',
+    'mixedInputBoundary',
+    'mixedInputAutoSpace',
     'symbolSwipeRegistered',
     'symbolSwipeCandidates',
     'symbolSwipeBound',

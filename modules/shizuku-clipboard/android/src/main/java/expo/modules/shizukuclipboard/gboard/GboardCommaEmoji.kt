@@ -87,7 +87,7 @@ internal class GboardCommaEmoji(
     private val policy: () -> GboardPolicy,
     private val loadDexKit: (Application) -> Boolean,
     private val log: (String) -> Unit,
-    private val mixedInputSwipe: (InputMethodService?, String) -> Boolean = { _, _ -> false }
+    private val mixedInputSwipe: (InputMethodService?, String) -> Unit = { _, _ -> }
 ) {
     private companion object {
         const val SOFT_KEY = "com.google.android.libraries.inputmethod.metadata.SoftKeyDef"
@@ -752,17 +752,21 @@ internal class GboardCommaEmoji(
                 releaseChinese(keyboard, old, method, false)
                 symbolTouchUp.incrementAndGet()
                 // Chinese Pinyin can silently ignore the synthetic directional ActionDef.
-                // Use the shared literal session when enabled. Otherwise retain existing
-                // fallback behavior. In mixed mode never replace native Pinyin composition.
+                // The gesture owns the editor commit independently of mixed-input mode.
+                // Finalize existing editor composition before adding the literal symbol.
                 val symbol = runCatching { Schema.symbolText(initial.action) }.getOrNull()
                 val ime = generateSequence(keyboard.context) { context ->
                     (context as? ContextWrapper)?.baseContext?.takeIf { it !== context }
                 }.take(12).filterIsInstance<InputMethodService>().firstOrNull()
                 val committed = symbol != null && runCatching {
-                    if (p.mixedInput) mixedInputSwipe(ime, symbol)
-                    else ime?.currentInputConnection?.commitText(symbol, 1) == true
+                    val ic = ime?.currentInputConnection ?: return@runCatching false
+                    ic.beginBatchEdit()
+                    try {
+                        ic.finishComposingText() && ic.commitText(symbol, 1)
+                    } finally { runCatching { ic.endBatchEdit() } }
                 }.getOrDefault(false)
                 if (committed) {
+                    if (symbol != null) runCatching { mixedInputSwipe(ime, symbol) }
                     val n = chineseCommitted.incrementAndGet()
                     if (n == 1 || n % 50 == 0) log("symbol swipe Chinese editor commit count=$n")
                 } else {
