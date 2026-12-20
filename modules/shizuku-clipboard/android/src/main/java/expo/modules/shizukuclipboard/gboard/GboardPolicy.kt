@@ -14,7 +14,10 @@ internal data class GboardPolicy(
     val spaceSwipe: Boolean = false,
     val spaceSwipeMode: String = "direction",
     val spaceSwipeDistance: Int = 45,
-    val spaceSwipeDuration: Int = 180
+    val spaceSwipeDuration: Int = 180,
+    val symbolSwipe: Boolean = false,
+    val symbolSwipeDistance: Int = 25,
+    val symbolSwipeDuration: Int = 200
 ) {
     companion object {
         const val PACKAGE = "com.google.android.inputmethod.latin"
@@ -24,6 +27,8 @@ internal data class GboardPolicy(
         val SWIPE_MODES = setOf("direction", "toggle", "reverse")
         val SWIPE_DISTANCES = setOf(25, 35, 45, 60, 80, 100)
         val SWIPE_DURATIONS = setOf(120, 150, 180, 220, 250, 300)
+        val SYMBOL_DISTANCES = setOf(15, 25, 35, 45, 60)
+        val SYMBOL_DURATIONS = setOf(120, 160, 200, 250, 300)
 
         fun from(values: Map<String, *>): GboardPolicy = GboardPolicy(
             enabled = values["enabled"] == true,
@@ -38,7 +43,10 @@ internal data class GboardPolicy(
             spaceSwipe = values["spaceSwipe"] == true,
             spaceSwipeMode = (values["spaceSwipeMode"] as? String)?.takeIf { it in SWIPE_MODES } ?: "direction",
             spaceSwipeDistance = (values["spaceSwipeDistance"] as? Int)?.takeIf { it in SWIPE_DISTANCES } ?: 45,
-            spaceSwipeDuration = (values["spaceSwipeDuration"] as? Int)?.takeIf { it in SWIPE_DURATIONS } ?: 180
+            spaceSwipeDuration = (values["spaceSwipeDuration"] as? Int)?.takeIf { it in SWIPE_DURATIONS } ?: 180,
+            symbolSwipe = values["symbolSwipe"] == true,
+            symbolSwipeDistance = (values["symbolSwipeDistance"] as? Int)?.takeIf { it in SYMBOL_DISTANCES } ?: 25,
+            symbolSwipeDuration = (values["symbolSwipeDuration"] as? Int)?.takeIf { it in SYMBOL_DURATIONS } ?: 200
         )
     }
 
@@ -48,7 +56,8 @@ internal data class GboardPolicy(
         "allowImport" to allowImport, "mergeHistory" to mergeHistory, "autoImport" to autoImport,
         "hideCommaEmoji" to hideCommaEmoji, "spaceSwipe" to spaceSwipe,
         "spaceSwipeMode" to spaceSwipeMode, "spaceSwipeDistance" to spaceSwipeDistance,
-        "spaceSwipeDuration" to spaceSwipeDuration
+        "spaceSwipeDuration" to spaceSwipeDuration, "symbolSwipe" to symbolSwipe,
+        "symbolSwipeDistance" to symbolSwipeDistance, "symbolSwipeDuration" to symbolSwipeDuration
     )
 
     fun cutoff(now: Long): Long = (now - days * 86_400_000L).coerceAtLeast(0)

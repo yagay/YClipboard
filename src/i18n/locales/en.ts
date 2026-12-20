@@ -369,6 +369,14 @@ const en: DeepString<typeof zh> = {
     gboardSpaceSwipeStatus: 'Spacebar gesture diagnostics',
     gboardSpaceSwipeResult:
       'Registered {{registered}} · Candidates {{candidates}} · Switch requests {{switched}} · Confirmed {{confirmed}} · Native {{native}} · Rejected {{rejected}} · Already selected {{same}} · {{dynamic}}',
+    gboardSymbolSwipe: 'Swipe up on keys to enter symbols',
+    gboardSymbolSwipeDesc:
+      'Use native long-press digit or symbol candidates. Existing up swipes, long press and spacebar gestures remain intact.',
+    gboardSymbolSwipeDistance: 'Minimum up swipe distance (native threshold still applies)',
+    gboardSymbolSwipeDuration: 'Maximum up swipe duration',
+    gboardSymbolSwipeStatus: 'Symbol swipe diagnostics',
+    gboardSymbolSwipeResult:
+      'Registered {{registered}} · Candidates {{candidates}} · Bound {{bound}} · Native dispatch {{dispatched}} · Gated {{gated}} · Rejected {{rejected}} · {{dynamic}}',
     gboardHideCommaEmoji: 'Hide comma long-press emoji shortcut',
     gboardHideCommaEmojiDesc:
       'Filters only the native comma long-press emoji action. Independent of clipboard enhancements; takes effect when the menu is reopened.',

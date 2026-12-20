@@ -99,6 +99,16 @@ class GboardSettingsModule : Module() {
             Log.i("YClipboardGboard", "space swipe configuration saved enabled=$enabled mode=$mode")
             status()
         }
+        AsyncFunction("saveSymbolSwipe") { enabled: Boolean, distance: Int, duration: Int ->
+            require(distance in GboardPolicy.SYMBOL_DISTANCES && duration in GboardPolicy.SYMBOL_DURATIONS)
+            val prefs = preferences() ?: throw IllegalStateException("LSPosed API 102 service unavailable")
+            if (enabled && GboardFrameworkConnection.service?.scope?.contains(GboardPolicy.PACKAGE) != true)
+                throw IllegalStateException("Enable Gboard scope in LSPosed")
+            check(prefs.edit().putBoolean("symbolSwipe", enabled).putInt("symbolSwipeDistance", distance)
+                .putInt("symbolSwipeDuration", duration).commit())
+            Log.i("YClipboardGboard", "symbol swipe configuration saved enabled=$enabled")
+            status()
+        }
         AsyncFunction("restartGboard") { promise: Promise ->
             val context = appContext.reactContext
             val framework = GboardFrameworkConnection.service
@@ -172,6 +182,14 @@ class GboardSettingsModule : Module() {
                             "spaceSwipeDynamic" to data.getBoolean("spaceSwipeDynamic"),
                             "spaceSwipeRegistered" to data.getInt("spaceSwipeRegistered"),
                             "spaceSwipe" to data.getBoolean("spaceSwipe"),
+                            "symbolSwipe" to data.getBoolean("symbolSwipe"),
+                            "symbolSwipeRegistered" to data.getInt("symbolSwipeRegistered"),
+                            "symbolSwipeDynamic" to data.getBoolean("symbolSwipeDynamic"),
+                            "symbolSwipeCandidates" to data.getInt("symbolSwipeCandidates"),
+                            "symbolSwipeBound" to data.getInt("symbolSwipeBound"),
+                            "symbolSwipeDispatched" to data.getInt("symbolSwipeDispatched"),
+                            "symbolSwipeRejected" to data.getInt("symbolSwipeRejected"),
+                            "symbolSwipeGated" to data.getInt("symbolSwipeGated"),
                             "nativeRegistered" to data.getBoolean("nativeRegistered"),
                             "nativeLoads" to data.getInt("nativeLoads"),
                             "nativeConverted" to data.getInt("nativeConverted"),

@@ -2,6 +2,8 @@ package expo.modules.shizukuclipboard.gboard
 
 import android.app.Application
 import android.view.View
+import android.os.SystemClock
+import kotlin.math.abs
 import java.util.WeakHashMap
 import io.github.libxposed.api.XposedModule
 import org.luckypray.dexkit.DexKitBridge
@@ -42,6 +44,30 @@ internal object GboardCommaEmojiRules {
     }
 }
 
+/** Native text only: never turn a keyboard command, accented letter, emoji
+ * extension, or multi-character macro into a symbol swipe. */
+internal object GboardSymbolSwipeRules {
+    const val PLAIN_TEXT = -10009
+    fun symbol(code: Int, payload: Any?): Boolean {
+        val value = payload as? CharSequence ?: return false
+        val string = value.toString()
+        if (string.isEmpty() || Character.codePointCount(string, 0, string.length) != 1) return false
+        val cp = Character.codePointAt(string, 0)
+        if (code != PLAIN_TEXT && code !in 7..16 && code !in setOf(55, 56, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 81, 18)) return false
+        return Character.isDigit(cp) || (cp in 0x00a0..0x00ff && Character.getType(cp) == Character.OTHER_SYMBOL.toInt()) || Character.getType(cp) in setOf(
+            Character.CONNECTOR_PUNCTUATION.toInt(), Character.DASH_PUNCTUATION.toInt(),
+            Character.START_PUNCTUATION.toInt(), Character.END_PUNCTUATION.toInt(),
+            Character.INITIAL_QUOTE_PUNCTUATION.toInt(), Character.FINAL_QUOTE_PUNCTUATION.toInt(),
+            Character.OTHER_PUNCTUATION.toInt(), Character.MATH_SYMBOL.toInt(),
+            Character.CURRENCY_SYMBOL.toInt(), Character.MODIFIER_SYMBOL.toInt()
+        )
+    }
+    fun select(values: List<GboardCommaEmojiRules.Key>): Int =
+        values.indexOfFirst { symbol(it.code, it.data) }
+    fun fast(dx: Float, dy: Float, elapsed: Long, distance: Float, duration: Int): Boolean =
+        elapsed in 0L..duration.toLong() && -dy >= distance && -dy >= abs(dx) * 1.5f
+}
+
 internal class GboardCommaEmoji(
     private val module: XposedModule,
     private val policy: () -> GboardPolicy,
@@ -65,7 +91,17 @@ internal class GboardCommaEmoji(
     val commaSeen = AtomicInteger()
     val emojiSeen = AtomicInteger()
     val boundFiltered = AtomicInteger()
-    private data class Bound(val original: Any, val effective: Any, val stamp: Long)
+    val symbolRegistered = AtomicInteger()
+    val symbolDynamic = AtomicBoolean()
+    val symbolCandidates = AtomicInteger()
+    val symbolBound = AtomicInteger()
+    val symbolDispatched = AtomicInteger()
+    val symbolRejected = AtomicInteger()
+    val symbolGated = AtomicInteger()
+    private data class Bound(val original: Any, val effective: Any, val stamp: Long, val symbol: Any?)
+    private data class Start(val view: View, val x: Float, val y: Float, val time: Long)
+    private val starts = WeakHashMap<Any, Start>()
+    @Volatile private var motionReady = false
     private val bound = WeakHashMap<View, Bound>()
     @Volatile private var binding: Method? = null
     private val loading = AtomicBoolean()
@@ -87,6 +123,7 @@ internal class GboardCommaEmoji(
             }
             if (methods.size != 2) return@runCatching
             val gesture = methods.first().parameterTypes[0]
+            runCatching { registerSymbolMotion(loader.loadClass("agzc"), key, action, view, gesture, false) }
             methods.forEach { register(it, false, key) }
             view.declaredMethods.filter {
                 it.returnType == action && it.parameterTypes.contentEquals(arrayOf(gesture))
@@ -133,6 +170,21 @@ internal class GboardCommaEmoji(
                                     runCatching { hit.toDexMethod().getMethodInstance(app.classLoader) }
                                         .getOrNull()?.takeIf { it.parameterTypes.singleOrNull()?.isEnum == true }
                                         ?.let { methods.add(it) }
+                                }
+                                bridge.findMethod { matcher {
+                                    usingStrings("TouchActionBundle.updateTargetView")
+                                    paramCount(2)
+                                } }.forEach { hit ->
+                                    runCatching {
+                                        val owner = hit.toDexMethod().getMethodInstance(app.classLoader).declaringClass
+                                        val key = app.classLoader.loadClass(SOFT_KEY)
+                                        val action = app.classLoader.loadClass(ACTION)
+                                        val view = app.classLoader.loadClass(KEY_VIEW)
+                                        val gesture = key.declaredMethods.first {
+                                            it.returnType == action && it.parameterCount == 1 && it.parameterTypes[0].isEnum
+                                        }.parameterTypes[0]
+                                        registerSymbolMotion(owner, key, action, view, gesture, true)
+                                    }
                                 }
                                 bridge.findMethod { matcher {
                                     declaredClass(KEY_VIEW)
@@ -234,22 +286,48 @@ internal class GboardCommaEmoji(
                 val effective = try {
                     val previous = synchronized(bound) { bound[view] }
                     val original = if (previous != null && incoming === previous.effective) previous.original else incoming
-                    val comma = original != null && schema.isComma(original)
-                    val emoji = original != null && (comma || policy().hideCommaEmoji) && schema.hasEmoji(original)
-                    if (comma) commaSeen.incrementAndGet()
-                    if (emoji) emojiSeen.incrementAndGet()
-                    if (original == null || !comma || !emoji) {
+                    if (original == null) {
                         synchronized(bound) { bound.remove(view) }
                         incoming
                     } else {
-                        candidates.incrementAndGet()
-                        val replacement = if (policy().hideCommaEmoji) schema.filterModel(original) else original
-                        synchronized(bound) { bound[view] = Bound(original, replacement, stamp) }
-                        if (replacement !== original) {
-                            boundFiltered.incrementAndGet()
-                            filtered.incrementAndGet()
+                        val comma = schema.isComma(original)
+                        val emoji = (comma || policy().hideCommaEmoji) && schema.hasEmoji(original)
+                        if (comma) commaSeen.incrementAndGet()
+                        if (emoji) emojiSeen.incrementAndGet()
+                        val symbolCandidate = runCatching { schema.symbolIndex(original) >= 0 }.getOrElse {
+                            if (policy().symbolSwipe) symbolRejected.incrementAndGet()
+                            false
                         }
-                        replacement
+                        if (symbolCandidate) symbolCandidates.incrementAndGet()
+                        if (!symbolCandidate && !(comma && emoji)) {
+                            synchronized(bound) { bound.remove(view) }
+                            incoming
+                        } else {
+                            var replacement = original
+                            if (comma && emoji) {
+                                candidates.incrementAndGet()
+                                if (policy().hideCommaEmoji) {
+                                    replacement = schema.filterModel(original)
+                                    if (replacement !== original) {
+                                        boundFiltered.incrementAndGet()
+                                        filtered.incrementAndGet()
+                                    }
+                                }
+                            }
+                            var synthetic: Any? = null
+                            if (symbolCandidate && policy().symbolSwipe && motionReady) {
+                                try {
+                                    val added = schema.addSymbol(replacement)
+                                    if (added != null) {
+                                        replacement = added.first
+                                        synthetic = added.second
+                                        symbolBound.incrementAndGet()
+                                    }
+                                } catch (_: Throwable) { symbolRejected.incrementAndGet() }
+                            }
+                            synchronized(bound) { bound[view] = Bound(original, replacement, stamp, synthetic) }
+                            replacement
+                        }
                     }
                 } catch (_: Throwable) {
                     if (rejected.incrementAndGet() == 1) log("comma emoji binding schema rejected")
@@ -267,6 +345,91 @@ internal class GboardCommaEmoji(
         }.onFailure { rejected.incrementAndGet(); log("comma emoji native binding unavailable") }
     }
 
+    /** 18.8.4 TouchActionBundle controller: D binds the target and down position,
+     * i selects the native directional gesture, s actually emits the native ActionDef.
+     * Only gate our synthesized actions; pre-existing SLIDE_UP stays untouched. */
+    @Synchronized private fun registerSymbolMotion(owner: Class<*>, key: Class<*>, action: Class<*>,
+                                                    viewType: Class<*>, gesture: Class<*>, dex: Boolean) {
+        if (stopped) return
+        runCatching {
+            val start = owner.declaredMethods.single {
+                it.returnType == Void.TYPE && it.parameterTypes.contentEquals(arrayOf(viewType,
+                    Float::class.javaPrimitiveType, Float::class.javaPrimitiveType, Long::class.javaPrimitiveType,
+                    Int::class.javaPrimitiveType))
+            }
+            val direction = owner.declaredMethods.single {
+                it.returnType == gesture && it.parameterTypes.contentEquals(arrayOf(Float::class.javaPrimitiveType,
+                    Float::class.javaPrimitiveType, gesture))
+            }
+            val dispatch = owner.declaredMethods.single {
+                it.returnType == Void.TYPE && it.parameterTypes.contentEquals(arrayOf(action, key,
+                    Long::class.javaPrimitiveType, Boolean::class.javaPrimitiveType, Long::class.javaPrimitiveType,
+                    Int::class.javaPrimitiveType))
+            }
+            val viewField = owner.declaredFields.single { it.type == viewType }.apply { isAccessible = true }
+            val press = gesture.enumConstants.single { (it as Enum<*>).name == "PRESS" }
+            val up = gesture.enumConstants.single { (it as Enum<*>).name == "SLIDE_UP" }
+            if (start !in hooked) {
+                module.hook(start).intercept { chain ->
+                    val result = chain.proceed()
+                    if (!stopped && policy().symbolSwipe) runCatching {
+                        val controller = chain.thisObject ?: return@runCatching
+                        val view = chain.args[0] as? View ?: return@runCatching
+                        val x = chain.args[1] as Float
+                        val y = chain.args[2] as Float
+                        val time = chain.args[3] as Long
+                        synchronized(starts) { starts[controller] = Start(view, x, y, time) }
+                    }
+                    result
+                }
+                hooked.add(start); symbolRegistered.incrementAndGet()
+            }
+            if (direction !in hooked) {
+                module.hook(direction).intercept { chain ->
+                    val result = chain.proceed()
+                    if (stopped || result !== up) return@intercept result
+                    try {
+                        val controller = chain.thisObject ?: return@intercept result
+                        val view = viewField.get(controller) as? View ?: return@intercept result
+                        if (synchronized(bound) { bound[view]?.symbol } == null) return@intercept result
+                        val down = synchronized(starts) { starts[controller] }
+                        val p = policy()
+                        if (!p.symbolSwipe || down == null || down.view !== view ||
+                            !GboardSymbolSwipeRules.fast((chain.args[0] as Float) - down.x,
+                                (chain.args[1] as Float) - down.y, SystemClock.uptimeMillis() - down.time,
+                                p.symbolSwipeDistance * view.resources.displayMetrics.density, p.symbolSwipeDuration)) {
+                            symbolGated.incrementAndGet()
+                            press
+                        } else result
+                    } catch (_: Throwable) { symbolRejected.incrementAndGet(); result }
+                }
+                hooked.add(direction); symbolRegistered.incrementAndGet()
+            }
+            if (dispatch !in hooked) {
+                module.hook(dispatch).intercept { chain ->
+                    val matched = runCatching {
+                        val view = viewField.get(chain.thisObject) as? View ?: return@runCatching false
+                        val synthetic = synchronized(bound) { bound[view]?.symbol }
+                        synthetic != null && synthetic === chain.args.firstOrNull()
+                    }.getOrDefault(false)
+                    val result = chain.proceed()
+                    if (matched && !stopped) {
+                        val count = symbolDispatched.incrementAndGet()
+                        if (count == 1 || count % 50 == 0) log("symbol swipe native dispatch count=$count")
+                    }
+                    result
+                }
+                hooked.add(dispatch); symbolRegistered.incrementAndGet()
+            }
+            val wasReady = motionReady
+            motionReady = true
+            if (dex) symbolDynamic.set(true)
+            if (!wasReady && policy().symbolSwipe) android.os.Handler(android.os.Looper.getMainLooper()).post {
+                if (!stopped) refreshBound()
+            }
+        }.onFailure { symbolRejected.incrementAndGet(); log("symbol swipe motion schema unavailable") }
+    }
+
     /** Called on main by preferences listener; restore the original key definition
      * on disable, and update existing views without waiting for a keyboard rebuild. */
     fun refreshBound() {
@@ -279,7 +442,7 @@ internal class GboardCommaEmoji(
     }
 
     fun isLoading(): Boolean = loading.get()
-    @Synchronized fun stop() { stopped = true; synchronized(bound) { bound.clear() } }
+    @Synchronized fun stop() { stopped = true; synchronized(bound) { bound.clear() }; synchronized(starts) { starts.clear() } }
 
     private data class Replacement(val changed: Boolean, val value: Any?)
 
@@ -287,6 +450,7 @@ internal class GboardCommaEmoji(
      * keyData.d/f. Verify types at registration, parallel lengths at every filtering.
      * Getter b falls back to PRESS when LONG_PRESS is absent; preserve that contract. */
     private class Schema(private val keyType: Class<*>, private val actionType: Class<*>, gesture: Class<*>) {
+        private val slideUp = gesture.enumConstants.singleOrNull { (it as Enum<*>).name == "SLIDE_UP" }
         private val actionFields = ('d'..'q').map { name ->
             actionType.getDeclaredField(name.toString()).apply { isAccessible = true }
         }
@@ -324,6 +488,46 @@ internal class GboardCommaEmoji(
         fun isComma(key: Any): Boolean = press(key)?.let { GboardCommaEmojiRules.isComma(keys(data(it))) } == true
         fun hasEmoji(key: Any): Boolean = actions(key).any {
             type(it) == "LONG_PRESS" && keys(data(it)).any(GboardCommaEmojiRules::isEmoji)
+        }
+
+        fun symbolIndex(key: Any): Int {
+            if (slideUp == null) return -1
+            val existing = actions(key)
+            if (existing.any { type(it) == "SLIDE_UP" }) return -1
+            val primary = press(key) ?: return -1
+            val pressKey = keys(data(primary)).singleOrNull() ?: return -1
+            val primaryText = (pressKey.data as? CharSequence)?.toString()
+            val textual = primaryText != null && primaryText.isNotEmpty() &&
+                Character.codePointCount(primaryText, 0, primaryText.length) == 1 &&
+                Character.isLetterOrDigit(Character.codePointAt(primaryText, 0))
+            if (!textual && !(primaryText.isNullOrEmpty() && (pressKey.code in 29..54 || pressKey.code in 7..16)))
+                return -1
+            val longPress = existing.singleOrNull { type(it) == "LONG_PRESS" } ?: return -1
+            return GboardSymbolSwipeRules.select(keys(data(longPress)))
+        }
+
+        fun addSymbol(key: Any): Pair<Any, Any>? {
+            val index = symbolIndex(key)
+            if (index < 0) return null
+            val longPress = actions(key).single { type(it) == "LONG_PRESS" }
+            val values = data(longPress)
+            val labels = actionFields[11].get(longPress) as List<*>
+            val icons = actionFields[12].get(longPress) as IntArray
+            require((labels.isEmpty() || labels.size == values.size) && icons.size == values.size)
+            // Exact native ActionDef layout; keep the native KeyData (including
+            // decode/commit intention). One item only, so no secondary popup.
+            val args = actionFields.map { it.get(longPress) }.toTypedArray()
+            args[0] = slideUp
+            args[1] = copyList.invoke(null, listOf(values[index]))
+            args[2] = false // no action on down for synthetic direction
+            args[3] = false // no repeated trigger
+            args[5] = false // no forced popup
+            if (labels.isNotEmpty()) args[11] = copyList.invoke(null, listOf(labels[index]))
+            args[12] = intArrayOf(icons[index])
+            val synthetic = ctor.newInstance(*args)
+            val model = keyFields.map { it.get(key) }.toTypedArray()
+            model[2] = copyList.invoke(null, actions(key) + synthetic)
+            return keyCtor.newInstance(*model) to synthetic
         }
 
         fun filterModel(key: Any): Any {

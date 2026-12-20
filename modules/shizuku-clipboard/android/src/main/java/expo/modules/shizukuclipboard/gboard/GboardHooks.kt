@@ -112,8 +112,9 @@ internal class GboardHooks(private val module: XposedModule) {
             val prefs = module.getRemotePreferences(GboardPolicy.GROUP)
             val callback = SharedPreferences.OnSharedPreferenceChangeListener { sp, _ ->
                 val wasHidden = policy.hideCommaEmoji
+                val wasSymbol = policy.symbolSwipe
                 policy = runCatching { GboardPolicy.from(sp.all) }.getOrDefault(GboardPolicy())
-                if (wasHidden != policy.hideCommaEmoji && Application.getProcessName() == GboardPolicy.PACKAGE)
+                if ((wasHidden != policy.hideCommaEmoji || wasSymbol != policy.symbolSwipe) && Application.getProcessName() == GboardPolicy.PACKAGE)
                     main.post { if (!stopped) commaEmoji.refreshBound() }
                 if (!policy.enabled || !policy.allowImport) activeImport?.cancel()
                 if (!policy.enabled || !policy.mergeHistory) {
@@ -133,10 +134,10 @@ internal class GboardHooks(private val module: XposedModule) {
                 if (Application.getProcessName() == GboardPolicy.PACKAGE) {
                     application?.let { app -> main.post { if (!stopped && policy.spaceSwipe) spaceSwipe.startDynamic(app) } }
                 }
-                if (policy.hideCommaEmoji && Application.getProcessName() == GboardPolicy.PACKAGE) {
+                if ((policy.hideCommaEmoji || policy.symbolSwipe) && Application.getProcessName() == GboardPolicy.PACKAGE) {
                     application?.let { app -> main.post { if (!stopped) commaEmoji.startDynamic(app) } }
                 }
-                log("configuration changed enabled=${policy.enabled} hideCommaEmoji=${policy.hideCommaEmoji}")
+                log("configuration changed enabled=${policy.enabled} hideCommaEmoji=${policy.hideCommaEmoji} symbolSwipe=${policy.symbolSwipe}")
             }
             preferences = prefs
             listener = callback
@@ -187,7 +188,7 @@ internal class GboardHooks(private val module: XposedModule) {
         if (Application.getProcessName() == GboardPolicy.PACKAGE) main.post {
             if (!stopped) {
                 runCatching { registerReceiver(app) }.onFailure { log("history request receiver unavailable") }
-                if (policy.hideCommaEmoji) commaEmoji.startDynamic(app)
+                if (policy.hideCommaEmoji || policy.symbolSwipe) commaEmoji.startDynamic(app)
                 if (policy.spaceSwipe) spaceSwipe.startDynamic(app)
                 if (policy.enabled) nativeList.start(app)
             }
@@ -485,7 +486,7 @@ internal class GboardHooks(private val module: XposedModule) {
                         reply.send(0, Bundle().apply {
                             putString("status", "ok")
                             putBoolean("enabled", policy.enabled)
-                            putInt("registered", registeredCount + nativeList.hookCount.get() + commaEmoji.registered.get() + spaceSwipe.registered.get())
+                            putInt("registered", registeredCount + nativeList.hookCount.get() + commaEmoji.registered.get() + commaEmoji.symbolRegistered.get() + spaceSwipe.registered.get())
                             putBoolean("commaEmojiDiscovered", commaEmoji.discovered.get())
                             putInt("commaEmojiRegistered", commaEmoji.registered.get())
                             putInt("commaEmojiFiltered", commaEmoji.filtered.get())
@@ -507,6 +508,14 @@ internal class GboardHooks(private val module: XposedModule) {
                             putBoolean("spaceSwipeDynamic", spaceSwipe.dynamic.get())
                             putInt("spaceSwipeRegistered", spaceSwipe.registered.get())
                             putBoolean("spaceSwipe", policy.spaceSwipe)
+                            putBoolean("symbolSwipe", policy.symbolSwipe)
+                            putInt("symbolSwipeRegistered", commaEmoji.symbolRegistered.get())
+                            putBoolean("symbolSwipeDynamic", commaEmoji.symbolDynamic.get())
+                            putInt("symbolSwipeCandidates", commaEmoji.symbolCandidates.get())
+                            putInt("symbolSwipeBound", commaEmoji.symbolBound.get())
+                            putInt("symbolSwipeDispatched", commaEmoji.symbolDispatched.get())
+                            putInt("symbolSwipeRejected", commaEmoji.symbolRejected.get())
+                            putInt("symbolSwipeGated", commaEmoji.symbolGated.get())
                             putBoolean("queryMatched", queryMatched.get())
                             putBoolean("cleanupMatched", cleanupMatched.get())
                             putBoolean("sensitiveMatched", sensitiveMatched.get())

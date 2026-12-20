@@ -342,6 +342,13 @@ const zh = {
     gboardSpaceSwipeStatus: '空格键手势诊断',
     gboardSpaceSwipeResult:
       '注册 {{registered}} · 候选 {{candidates}} · 切换请求 {{switched}} · 确认 {{confirmed}} · 原生 {{native}} · 拒绝 {{rejected}} · 已是目标 {{same}} · {{dynamic}}',
+    gboardSymbolSwipe: '按键上滑输入符号',
+    gboardSymbolSwipeDesc: '使用原生长按数字或符号候选。保留已有上滑动作、长按及空格键手势。',
+    gboardSymbolSwipeDistance: '上滑最小距离（原生阈值仍适用）',
+    gboardSymbolSwipeDuration: '上滑最长时间',
+    gboardSymbolSwipeStatus: '上滑符号诊断',
+    gboardSymbolSwipeResult:
+      '注册 {{registered}} · 候选 {{candidates}} · 绑定 {{bound}} · 原生分发 {{dispatched}} · 阈值拦截 {{gated}} · 拒绝 {{rejected}} · {{dynamic}}',
     gboardHideCommaEmoji: '隐藏逗号键长按表情入口',
     gboardHideCommaEmojiDesc:
       '只过滤逗号键的原生长按表情动作，保留其他入口。独立于剪贴板增强，重新打开长按菜单生效。',

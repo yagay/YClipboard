@@ -91,6 +91,28 @@ describe('structured diagnostics privacy', () => {
       spaceSwipeDynamic: true,
     });
   });
+  it('keeps symbol swipe model binding separate from native dispatch', () => {
+    const result = createDiagnosticRecord('gboard', 'probe', 'ok', {
+      symbolSwipe: true,
+      symbolSwipeRegistered: 3,
+      symbolSwipeDynamic: true,
+      symbolSwipeCandidates: 26,
+      symbolSwipeBound: 10,
+      symbolSwipeDispatched: 2,
+      symbolSwipeGated: 3,
+      symbolSwipeRejected: 1,
+    });
+    expect(result).toMatchObject({
+      symbolSwipe: true,
+      symbolSwipeRegistered: 3,
+      symbolSwipeDynamic: true,
+      symbolSwipeCandidates: 26,
+      symbolSwipeBound: 10,
+      symbolSwipeDispatched: 2,
+      symbolSwipeGated: 3,
+      symbolSwipeRejected: 1,
+    });
+  });
   it('only exports structured diagnostic logs, not raw logs', () => {
     expect(isDiagnosticLogName('diagnostic_js_2026-12-19.txt')).toBe(true);
     expect(isDiagnosticLogName('diagnostic_native_2026-12-19.txt')).toBe(true);

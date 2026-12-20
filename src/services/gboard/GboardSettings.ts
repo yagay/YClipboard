@@ -16,6 +16,9 @@ export interface GboardOptions {
   spaceSwipeMode: string;
   spaceSwipeDistance: number;
   spaceSwipeDuration: number;
+  symbolSwipe: boolean;
+  symbolSwipeDistance: number;
+  symbolSwipeDuration: number;
 }
 
 export interface GboardStatus extends GboardOptions {
@@ -66,6 +69,14 @@ export type GboardDiagnostics = {
   spaceSwipeNative?: number;
   spaceSwipeRejected?: number;
   spaceSwipeSameLanguage?: number;
+  symbolSwipe?: boolean;
+  symbolSwipeRegistered?: number;
+  symbolSwipeDynamic?: boolean;
+  symbolSwipeCandidates?: number;
+  symbolSwipeBound?: number;
+  symbolSwipeDispatched?: number;
+  symbolSwipeRejected?: number;
+  symbolSwipeGated?: number;
   nativeRegistered?: boolean;
   nativeLoads?: number;
   nativeConverted?: number;
@@ -92,6 +103,9 @@ export const unavailableGboardStatus: GboardStatus = {
   spaceSwipeMode: 'direction',
   spaceSwipeDistance: 45,
   spaceSwipeDuration: 180,
+  symbolSwipe: false,
+  symbolSwipeDistance: 25,
+  symbolSwipeDuration: 200,
   installed: false,
   connected: false,
   scoped: false,
@@ -101,6 +115,7 @@ export const unavailableGboardStatus: GboardStatus = {
 interface NativeBridge {
   getStatus(): Promise<GboardStatus>;
   saveHideCommaEmoji(hide: boolean): Promise<GboardStatus>;
+  saveSymbolSwipe(enabled: boolean, distance: number, duration: number): Promise<GboardStatus>;
   saveSpaceSwipe(
     enabled: boolean,
     mode: string,
@@ -191,6 +206,22 @@ export async function saveSpaceSwipe(options: GboardOptions): Promise<GboardStat
   );
 }
 
+export async function saveSymbolSwipe(options: GboardOptions): Promise<GboardStatus> {
+  const native = bridge();
+  if (!native) throw new Error('Gboard module unavailable');
+  return traceDiagnostic(
+    'gboard',
+    'settings',
+    () =>
+      native.saveSymbolSwipe(
+        options.symbolSwipe,
+        options.symbolSwipeDistance,
+        options.symbolSwipeDuration
+      ),
+    { symbolSwipe: options.symbolSwipe }
+  );
+}
+
 export async function probeGboardHooks(): Promise<GboardDiagnostics> {
   const result = (await bridge()?.probeHooks()) ?? { status: 'unavailable' };
   recordDiagnostic('gboard', 'probe', result.status === 'ok' ? 'ok' : 'unavailable', {
@@ -225,6 +256,14 @@ export async function probeGboardHooks(): Promise<GboardDiagnostics> {
     spaceSwipeNative: result.spaceSwipeNative,
     spaceSwipeRejected: result.spaceSwipeRejected,
     spaceSwipeSameLanguage: result.spaceSwipeSameLanguage,
+    symbolSwipe: result.symbolSwipe,
+    symbolSwipeRegistered: result.symbolSwipeRegistered,
+    symbolSwipeDynamic: result.symbolSwipeDynamic,
+    symbolSwipeCandidates: result.symbolSwipeCandidates,
+    symbolSwipeBound: result.symbolSwipeBound,
+    symbolSwipeDispatched: result.symbolSwipeDispatched,
+    symbolSwipeRejected: result.symbolSwipeRejected,
+    symbolSwipeGated: result.symbolSwipeGated,
     nativeRegistered: result.nativeRegistered,
     nativeLoads: result.nativeLoads,
     nativeConverted: result.nativeConverted,

@@ -18,6 +18,7 @@ import {
   saveGboardSettings,
   saveHideCommaEmoji,
   saveSpaceSwipe,
+  saveSymbolSwipe,
   unavailableGboardStatus,
   type GboardOptions,
 } from '@/services/gboard/GboardSettings';
@@ -108,6 +109,15 @@ export const GboardSettings = ({ showMessage }: SettingsModuleProps) => {
   const saveSwipe = (changes: Partial<GboardOptions>) => {
     void perform(async () => {
       const next = await saveSpaceSwipe({ ...status, ...changes });
+      if (!active.current) return;
+      setStatus(next);
+      setDiagnostics(next.running ? await probeGboardHooks() : { status: 'unavailable' });
+    });
+  };
+
+  const saveSymbol = (changes: Partial<GboardOptions>) => {
+    void perform(async () => {
+      const next = await saveSymbolSwipe({ ...status, ...changes });
       if (!active.current) return;
       setStatus(next);
       setDiagnostics(next.running ? await probeGboardHooks() : { status: 'unavailable' });
@@ -357,6 +367,53 @@ export const GboardSettings = ({ showMessage }: SettingsModuleProps) => {
                       rejected: diagnostics.spaceSwipeRejected ?? 0,
                       same: diagnostics.spaceSwipeSameLanguage ?? 0,
                       dynamic: diagnostics.spaceSwipeDynamic ? 'DexKit' : '—',
+                    })
+                  : t('settings.gboardHookUnavailable')
+              }
+            />
+          </>
+        )}
+        <SettingSwitch
+          label={t('settings.gboardSymbolSwipe')}
+          description={t('settings.gboardSymbolSwipeDesc')}
+          value={status.symbolSwipe}
+          disabled={busy || !status.connected || (!status.scoped && !status.symbolSwipe)}
+          onChange={(symbolSwipe) => saveSymbol({ symbolSwipe })}
+        />
+        {status.symbolSwipe && (
+          <>
+            <SettingDropdown
+              label={t('settings.gboardSymbolSwipeDistance')}
+              value={String(status.symbolSwipeDistance)}
+              options={[15, 25, 35, 45, 60].map((value) => ({
+                label: `${value} dp`,
+                value: String(value),
+              }))}
+              disabled={busy || !status.connected}
+              onChange={(value) => saveSymbol({ symbolSwipeDistance: Number(value) })}
+            />
+            <SettingDropdown
+              label={t('settings.gboardSymbolSwipeDuration')}
+              value={String(status.symbolSwipeDuration)}
+              options={[120, 160, 200, 250, 300].map((value) => ({
+                label: `${value} ms`,
+                value: String(value),
+              }))}
+              disabled={busy || !status.connected}
+              onChange={(value) => saveSymbol({ symbolSwipeDuration: Number(value) })}
+            />
+            <SettingItem
+              label={t('settings.gboardSymbolSwipeStatus')}
+              description={
+                diagnostics.status === 'ok'
+                  ? t('settings.gboardSymbolSwipeResult', {
+                      registered: diagnostics.symbolSwipeRegistered ?? 0,
+                      candidates: diagnostics.symbolSwipeCandidates ?? 0,
+                      bound: diagnostics.symbolSwipeBound ?? 0,
+                      dispatched: diagnostics.symbolSwipeDispatched ?? 0,
+                      gated: diagnostics.symbolSwipeGated ?? 0,
+                      rejected: diagnostics.symbolSwipeRejected ?? 0,
+                      dynamic: diagnostics.symbolSwipeDynamic ? 'DexKit' : '—',
                     })
                   : t('settings.gboardHookUnavailable')
               }
