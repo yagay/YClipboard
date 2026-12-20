@@ -117,7 +117,7 @@ internal class GboardCommaEmoji(
                                   val x: Float, val y: Float, val time: Long, val pointer: Int, var disqualified: Boolean = false)
     private val touchStarts = WeakHashMap<Any, TouchStart>()
     private data class ChineseTouch(val controller: Any, val initial: TouchStart, val dispatch: Method,
-                                    val modelField: java.lang.reflect.Field,
+                                    val modelField: java.lang.reflect.Field, val cleanup: Method,
                                     val pending: MutableList<MotionEvent> = ArrayList(), var timeout: Runnable? = null)
     // Confined to the keyboard UI thread; pending MotionEvents are owned copies.
     private val chineseTouches = WeakHashMap<View, ChineseTouch>()
@@ -579,7 +579,7 @@ internal class GboardCommaEmoji(
                             if (nativeMethod != null) {
                                 chineseTouches[keyboard]?.let { releaseChinese(keyboard, it, nativeMethod, true) }
                                 val gestureStart = ChineseTouch(result, initial.copy(x = frame.x, y = frame.y,
-                                    time = frame.time, pointer = frame.pointer), dispatch, modelField)
+                                    time = frame.time, pointer = frame.pointer), dispatch, modelField, cleanup)
                                 chineseTouches[keyboard] = gestureStart
                                 val timeout = Runnable {
                                     if (chineseTouches[keyboard] === gestureStart)
@@ -758,6 +758,8 @@ internal class GboardCommaEmoji(
                     log("symbol swipe Chinese native dispatch rejected")
                 } finally {
                     directDispatch.remove()
+                    runCatching { old.cleanup.invoke(old.controller, event.eventTime, event.deviceId) }
+                        .onFailure { symbolTouchRejected.incrementAndGet(); log("symbol swipe Chinese cleanup rejected") }
                     val cancel = MotionEvent.obtain(event)
                     try { cancel.action = MotionEvent.ACTION_CANCEL; chain.proceed(arrayOf<Any?>(cancel)) }
                     finally { cancel.recycle() }
