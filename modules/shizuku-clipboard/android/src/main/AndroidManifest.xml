@@ -4,4 +4,11 @@
     <queries>
         <package android:name="com.google.android.inputmethod.latin" />
     </queries>
+    <application>
+        <provider
+            android:name="expo.modules.shizukuclipboard.gboard.GboardImageProvider"
+            android:authorities="com.yagay.yclipboard.gboard.images"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+    </application>
 </manifest>
