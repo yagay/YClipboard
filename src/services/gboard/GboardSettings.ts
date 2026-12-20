@@ -16,6 +16,7 @@ export interface GboardOptions {
   spaceSwipeMode: string;
   spaceSwipeDistance: number;
   spaceSwipeDuration: number;
+  mixedInput: boolean;
   symbolSwipe: boolean;
   symbolSwipeDistance: number;
   symbolSwipeDuration: number;
@@ -69,6 +70,12 @@ export type GboardDiagnostics = {
   spaceSwipeNative?: number;
   spaceSwipeRejected?: number;
   spaceSwipeSameLanguage?: number;
+  mixedInput?: boolean;
+  mixedInputRegistered?: number;
+  mixedInputDynamic?: boolean;
+  mixedInputHandled?: number;
+  mixedInputRejected?: number;
+  mixedInputSwipe?: number;
   symbolSwipe?: boolean;
   symbolSwipeRegistered?: number;
   symbolSwipeDynamic?: boolean;
@@ -109,6 +116,7 @@ export const unavailableGboardStatus: GboardStatus = {
   spaceSwipeMode: 'direction',
   spaceSwipeDistance: 45,
   spaceSwipeDuration: 180,
+  mixedInput: false,
   symbolSwipe: false,
   symbolSwipeDistance: 25,
   symbolSwipeDuration: 200,
@@ -121,6 +129,7 @@ export const unavailableGboardStatus: GboardStatus = {
 interface NativeBridge {
   getStatus(): Promise<GboardStatus>;
   saveHideCommaEmoji(hide: boolean): Promise<GboardStatus>;
+  saveMixedInput(enabled: boolean): Promise<GboardStatus>;
   saveSymbolSwipe(enabled: boolean, distance: number, duration: number): Promise<GboardStatus>;
   saveSpaceSwipe(
     enabled: boolean,
@@ -212,6 +221,14 @@ export async function saveSpaceSwipe(options: GboardOptions): Promise<GboardStat
   );
 }
 
+export async function saveMixedInput(enabled: boolean): Promise<GboardStatus> {
+  const native = bridge();
+  if (!native) throw new Error('Gboard module unavailable');
+  return traceDiagnostic('gboard', 'settings', () => native.saveMixedInput(enabled), {
+    mixedInput: enabled,
+  });
+}
+
 export async function saveSymbolSwipe(options: GboardOptions): Promise<GboardStatus> {
   const native = bridge();
   if (!native) throw new Error('Gboard module unavailable');
@@ -262,6 +279,12 @@ export async function probeGboardHooks(): Promise<GboardDiagnostics> {
     spaceSwipeNative: result.spaceSwipeNative,
     spaceSwipeRejected: result.spaceSwipeRejected,
     spaceSwipeSameLanguage: result.spaceSwipeSameLanguage,
+    mixedInput: result.mixedInput,
+    mixedInputRegistered: result.mixedInputRegistered,
+    mixedInputDynamic: result.mixedInputDynamic,
+    mixedInputHandled: result.mixedInputHandled,
+    mixedInputRejected: result.mixedInputRejected,
+    mixedInputSwipe: result.mixedInputSwipe,
     symbolSwipe: result.symbolSwipe,
     symbolSwipeRegistered: result.symbolSwipeRegistered,
     symbolSwipeDynamic: result.symbolSwipeDynamic,

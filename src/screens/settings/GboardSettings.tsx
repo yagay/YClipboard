@@ -19,6 +19,7 @@ import {
   saveHideCommaEmoji,
   saveSpaceSwipe,
   saveSymbolSwipe,
+  saveMixedInput,
   unavailableGboardStatus,
   type GboardOptions,
 } from '@/services/gboard/GboardSettings';
@@ -372,6 +373,36 @@ export const GboardSettings = ({ showMessage }: SettingsModuleProps) => {
               }
             />
           </>
+        )}
+        <SettingSwitch
+          label={t('settings.gboardMixedInput')}
+          description={t('settings.gboardMixedInputDesc')}
+          value={status.mixedInput}
+          disabled={busy || !status.connected || (!status.scoped && !status.mixedInput)}
+          onChange={(enabled) =>
+            void perform(async () => {
+              const next = await saveMixedInput(enabled);
+              if (!active.current) return;
+              setStatus(next);
+              setDiagnostics(next.running ? await probeGboardHooks() : { status: 'unavailable' });
+            })
+          }
+        />
+        {status.mixedInput && (
+          <SettingItem
+            label={t('settings.gboardMixedInputStatus')}
+            description={
+              diagnostics.status === 'ok'
+                ? t('settings.gboardMixedInputResult', {
+                    registered: diagnostics.mixedInputRegistered ?? 0,
+                    handled: diagnostics.mixedInputHandled ?? 0,
+                    rejected: diagnostics.mixedInputRejected ?? 0,
+                    swipe: diagnostics.mixedInputSwipe ?? 0,
+                    dynamic: diagnostics.mixedInputDynamic ? 'DexKit' : '—',
+                  })
+                : t('settings.gboardHookUnavailable')
+            }
+          />
         )}
         <SettingSwitch
           label={t('settings.gboardSymbolSwipe')}

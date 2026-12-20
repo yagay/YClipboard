@@ -17,7 +17,8 @@ internal data class GboardPolicy(
     val spaceSwipeDuration: Int = 180,
     val symbolSwipe: Boolean = false,
     val symbolSwipeDistance: Int = 25,
-    val symbolSwipeDuration: Int = 200
+    val symbolSwipeDuration: Int = 200,
+    val mixedInput: Boolean = false
 ) {
     companion object {
         const val PACKAGE = "com.google.android.inputmethod.latin"
@@ -46,7 +47,8 @@ internal data class GboardPolicy(
             spaceSwipeDuration = (values["spaceSwipeDuration"] as? Int)?.takeIf { it in SWIPE_DURATIONS } ?: 180,
             symbolSwipe = values["symbolSwipe"] == true,
             symbolSwipeDistance = (values["symbolSwipeDistance"] as? Int)?.takeIf { it in SYMBOL_DISTANCES } ?: 25,
-            symbolSwipeDuration = (values["symbolSwipeDuration"] as? Int)?.takeIf { it in SYMBOL_DURATIONS } ?: 200
+            symbolSwipeDuration = (values["symbolSwipeDuration"] as? Int)?.takeIf { it in SYMBOL_DURATIONS } ?: 200,
+            mixedInput = values["mixedInput"] == true
         )
     }
 
@@ -57,7 +59,8 @@ internal data class GboardPolicy(
         "hideCommaEmoji" to hideCommaEmoji, "spaceSwipe" to spaceSwipe,
         "spaceSwipeMode" to spaceSwipeMode, "spaceSwipeDistance" to spaceSwipeDistance,
         "spaceSwipeDuration" to spaceSwipeDuration, "symbolSwipe" to symbolSwipe,
-        "symbolSwipeDistance" to symbolSwipeDistance, "symbolSwipeDuration" to symbolSwipeDuration
+        "symbolSwipeDistance" to symbolSwipeDistance, "symbolSwipeDuration" to symbolSwipeDuration,
+        "mixedInput" to mixedInput
     )
 
     fun cutoff(now: Long): Long = (now - days * 86_400_000L).coerceAtLeast(0)
@@ -131,4 +134,3 @@ internal object GboardHistoryRules {
     fun isGboardProcess(name: String): Boolean = name == GboardPolicy.PACKAGE ||
         name.startsWith(GboardPolicy.PACKAGE + ":")
 }
-

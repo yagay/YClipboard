@@ -98,7 +98,8 @@ internal class GboardHooks(private val module: XposedModule) {
     }, { schemaRejected.incrementAndGet(); log("native list validation rejected") }, ::log)
 
     private val spaceSwipe = GboardSpaceSwipe(module, { policy }, nativeList::loadDexKit, ::log)
-    private val commaEmoji = GboardCommaEmoji(module, { policy }, nativeList::loadDexKit, ::log)
+    private val mixedInput = GboardMixedInput(module, { policy }, nativeList::loadDexKit, ::log)
+    private val commaEmoji = GboardCommaEmoji(module, { policy }, nativeList::loadDexKit, ::log, mixedInput::insertSwipe)
 
     private fun log(message: String) {
         // Never include clipboard content, SQL arguments, filenames or exception messages.
@@ -113,7 +114,16 @@ internal class GboardHooks(private val module: XposedModule) {
             val callback = SharedPreferences.OnSharedPreferenceChangeListener { sp, _ ->
                 val wasHidden = policy.hideCommaEmoji
                 val wasSymbol = policy.symbolSwipe
+                val wasMixed = policy.mixedInput
                 policy = runCatching { GboardPolicy.from(sp.all) }.getOrDefault(GboardPolicy())
+                if (wasMixed != policy.mixedInput && Application.getProcessName() == GboardPolicy.PACKAGE) {
+                    main.post {
+                        if (!stopped) {
+                            mixedInput.refresh()
+                            if (policy.mixedInput) application?.let(mixedInput::startDynamic)
+                        }
+                    }
+                }
                 if ((wasHidden != policy.hideCommaEmoji || wasSymbol != policy.symbolSwipe) && Application.getProcessName() == GboardPolicy.PACKAGE)
                     main.post { if (!stopped) commaEmoji.refreshBound() }
                 if (!policy.enabled || !policy.allowImport) activeImport?.cancel()
@@ -159,6 +169,7 @@ internal class GboardHooks(private val module: XposedModule) {
         if (Application.getProcessName() == GboardPolicy.PACKAGE) {
             commaEmoji.installGeneric(classLoader)
             spaceSwipe.installGeneric(classLoader)
+            mixedInput.installGeneric(classLoader)
         }
         installResolverHooks()
         installProviderHooks(classLoader)
@@ -190,6 +201,7 @@ internal class GboardHooks(private val module: XposedModule) {
                 runCatching { registerReceiver(app) }.onFailure { log("history request receiver unavailable") }
                 if (policy.hideCommaEmoji || policy.symbolSwipe) commaEmoji.startDynamic(app)
                 if (policy.spaceSwipe) spaceSwipe.startDynamic(app)
+                if (policy.mixedInput) mixedInput.startDynamic(app)
                 if (policy.enabled) nativeList.start(app)
             }
         }
@@ -508,6 +520,12 @@ internal class GboardHooks(private val module: XposedModule) {
                             putBoolean("spaceSwipeDynamic", spaceSwipe.dynamic.get())
                             putInt("spaceSwipeRegistered", spaceSwipe.registered.get())
                             putBoolean("spaceSwipe", policy.spaceSwipe)
+                            putBoolean("mixedInput", policy.mixedInput)
+                            putInt("mixedInputRegistered", mixedInput.registered.get())
+                            putBoolean("mixedInputDynamic", mixedInput.dynamic.get())
+                            putInt("mixedInputHandled", mixedInput.handled.get())
+                            putInt("mixedInputRejected", mixedInput.rejected.get())
+                            putInt("mixedInputSwipe", mixedInput.swipe.get())
                             putBoolean("symbolSwipe", policy.symbolSwipe)
                             putInt("symbolSwipeRegistered", commaEmoji.symbolRegistered.get())
                             putBoolean("symbolSwipeDynamic", commaEmoji.symbolDynamic.get())
@@ -660,9 +678,10 @@ internal class GboardHooks(private val module: XposedModule) {
     /** Stop external callbacks before API 102 replaces this generation. */
     fun stop(): Boolean {
         // Reject hot reload while a bounded request is still running instead of retaining old code.
-        if (importing.get() || commaEmoji.isLoading() || spaceSwipe.isLoading() || !spaceSwipe.canStop() || !nativeList.stop()) return false
+        if (importing.get() || commaEmoji.isLoading() || spaceSwipe.isLoading() || mixedInput.isLoading() || !spaceSwipe.canStop() || !nativeList.stop()) return false
         commaEmoji.stop()
         spaceSwipe.stop()
+        mixedInput.stop()
         stopped = true
         exported = emptyList()
         observedTexts = emptyList()
@@ -683,4 +702,3 @@ internal class GboardHooks(private val module: XposedModule) {
         return true
     }
 }
-

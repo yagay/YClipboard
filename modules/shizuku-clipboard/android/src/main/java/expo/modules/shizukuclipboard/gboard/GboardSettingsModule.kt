@@ -99,6 +99,14 @@ class GboardSettingsModule : Module() {
             Log.i("YClipboardGboard", "space swipe configuration saved enabled=$enabled mode=$mode")
             status()
         }
+        AsyncFunction("saveMixedInput") { enabled: Boolean ->
+            val prefs = preferences() ?: throw IllegalStateException("LSPosed API 102 service unavailable")
+            if (enabled && GboardFrameworkConnection.service?.scope?.contains(GboardPolicy.PACKAGE) != true)
+                throw IllegalStateException("Enable Gboard scope in LSPosed")
+            check(prefs.edit().putBoolean("mixedInput", enabled).commit()) { "Remote preference write failed" }
+            Log.i("YClipboardGboard", "mixed input configuration saved enabled=$enabled")
+            status()
+        }
         AsyncFunction("saveSymbolSwipe") { enabled: Boolean, distance: Int, duration: Int ->
             require(distance in GboardPolicy.SYMBOL_DISTANCES && duration in GboardPolicy.SYMBOL_DURATIONS)
             val prefs = preferences() ?: throw IllegalStateException("LSPosed API 102 service unavailable")
@@ -182,6 +190,12 @@ class GboardSettingsModule : Module() {
                             "spaceSwipeDynamic" to data.getBoolean("spaceSwipeDynamic"),
                             "spaceSwipeRegistered" to data.getInt("spaceSwipeRegistered"),
                             "spaceSwipe" to data.getBoolean("spaceSwipe"),
+                            "mixedInput" to data.getBoolean("mixedInput"),
+                            "mixedInputRegistered" to data.getInt("mixedInputRegistered"),
+                            "mixedInputDynamic" to data.getBoolean("mixedInputDynamic"),
+                            "mixedInputHandled" to data.getInt("mixedInputHandled"),
+                            "mixedInputRejected" to data.getInt("mixedInputRejected"),
+                            "mixedInputSwipe" to data.getInt("mixedInputSwipe"),
                             "symbolSwipe" to data.getBoolean("symbolSwipe"),
                             "symbolSwipeRegistered" to data.getInt("symbolSwipeRegistered"),
                             "symbolSwipeDynamic" to data.getBoolean("symbolSwipeDynamic"),
@@ -288,4 +302,3 @@ class GboardSettingsModule : Module() {
         }
     }
 }
-

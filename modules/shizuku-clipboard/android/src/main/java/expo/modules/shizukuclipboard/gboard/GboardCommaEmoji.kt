@@ -86,7 +86,8 @@ internal class GboardCommaEmoji(
     private val module: XposedModule,
     private val policy: () -> GboardPolicy,
     private val loadDexKit: (Application) -> Boolean,
-    private val log: (String) -> Unit
+    private val log: (String) -> Unit,
+    private val mixedInputSwipe: (InputMethodService?, String) -> Boolean = { _, _ -> false }
 ) {
     private companion object {
         const val SOFT_KEY = "com.google.android.libraries.inputmethod.metadata.SoftKeyDef"
@@ -751,14 +752,15 @@ internal class GboardCommaEmoji(
                 releaseChinese(keyboard, old, method, false)
                 symbolTouchUp.incrementAndGet()
                 // Chinese Pinyin can silently ignore the synthetic directional ActionDef.
-                // Prefer a single-character editor commit, without committing or clearing
-                // the Pinyin composing region. Fall back to the native action if unavailable.
+                // Use the shared literal session when enabled. Otherwise retain existing
+                // fallback behavior. In mixed mode never replace native Pinyin composition.
                 val symbol = runCatching { Schema.symbolText(initial.action) }.getOrNull()
                 val ime = generateSequence(keyboard.context) { context ->
                     (context as? ContextWrapper)?.baseContext?.takeIf { it !== context }
                 }.take(12).filterIsInstance<InputMethodService>().firstOrNull()
                 val committed = symbol != null && runCatching {
-                    ime?.currentInputConnection?.commitText(symbol, 1) == true
+                    if (p.mixedInput) mixedInputSwipe(ime, symbol)
+                    else ime?.currentInputConnection?.commitText(symbol, 1) == true
                 }.getOrDefault(false)
                 if (committed) {
                     val n = chineseCommitted.incrementAndGet()
