@@ -135,6 +135,7 @@ internal class GboardMixedInput(
     private class Runtime(owner: Any, val method: Method, val editor: EditorInfo, val variant: Any) {
         val owner = WeakReference(owner)
         var modified = false
+        var variation = InputType.TYPE_TEXT_VARIATION_URI
     }
 
     fun isLoading(): Boolean = loading.get()
@@ -300,7 +301,7 @@ internal class GboardMixedInput(
         a.packageName == b.packageName && a.fieldId == b.fieldId && a.inputType == b.inputType && a.imeOptions == b.imeOptions
 
     private fun applyRuntime(state: Runtime, modified: Boolean, variation: Int = InputType.TYPE_TEXT_VARIATION_URI): Boolean {
-        if (state.modified == modified) return true
+        if (state.modified == modified && (!modified || state.variation == variation)) return true
         val owner = state.owner.get() ?: return false
         updating.set(true)
         return try {
@@ -310,6 +311,7 @@ internal class GboardMixedInput(
             if (modified) state.modified = true
             state.method.invoke(owner, descriptor, state.variant)
             state.modified = modified
+            if (modified) state.variation = variation
             count(modeChanges, "decoder runtime update")
             true
         } catch (_: Throwable) {
@@ -435,7 +437,7 @@ internal class GboardMixedInput(
             try {
                 count(spaces, "auto-space scoped bypass")
                 chain.proceed()
-            } finally { runCatching { field.setBoolean(instance, true) } }
+            } finally { runCatching { field.setBoolean(instance, previous) } }
         }
         support.add(method)
         log("mixed input native auto-space processor registered")
