@@ -61,6 +61,13 @@ class GboardSettingsModule : Module() {
         Name("YClipboardGboard")
         OnCreate { GboardFrameworkConnection.service }
         AsyncFunction("getStatus") { status() }
+        AsyncFunction("stageImage") { sourceUri: String, mimeType: String ->
+            val context = appContext.reactContext
+                ?: throw IllegalStateException("App context unavailable")
+            // Staging alone does not grant access or inject into Gboard.
+            GboardImageStaging.stage(context, sourceUri, mimeType).toString()
+        }
+
         AsyncFunction("saveSettings") { enabled: Boolean, extendHistory: Boolean, limit: Int, days: Int, protectSensitive: Boolean, allowImport: Boolean, mergeHistory: Boolean, autoImport: Boolean ->
             require(limit in GboardPolicy.LIMITS && days in GboardPolicy.DAYS)
             val prefs = preferences() ?: throw IllegalStateException("LSPosed API 102 service unavailable")
