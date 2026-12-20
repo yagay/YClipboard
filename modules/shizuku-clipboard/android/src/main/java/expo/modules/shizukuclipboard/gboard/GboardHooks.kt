@@ -110,7 +110,10 @@ internal class GboardHooks(private val module: XposedModule) {
         runCatching {
             val prefs = module.getRemotePreferences(GboardPolicy.GROUP)
             val callback = SharedPreferences.OnSharedPreferenceChangeListener { sp, _ ->
+                val wasHidden = policy.hideCommaEmoji
                 policy = runCatching { GboardPolicy.from(sp.all) }.getOrDefault(GboardPolicy())
+                if (wasHidden != policy.hideCommaEmoji && Application.getProcessName() == GboardPolicy.PACKAGE)
+                    main.post { if (!stopped) commaEmoji.refreshBound() }
                 if (!policy.enabled || !policy.allowImport) activeImport?.cancel()
                 if (!policy.enabled || !policy.mergeHistory) {
                     val hadItems = exported.isNotEmpty()
@@ -479,6 +482,12 @@ internal class GboardHooks(private val module: XposedModule) {
                             putInt("commaEmojiRegistered", commaEmoji.registered.get())
                             putInt("commaEmojiFiltered", commaEmoji.filtered.get())
                             putInt("commaEmojiRejected", commaEmoji.rejected.get())
+                            putInt("commaEmojiBoundCalls", commaEmoji.boundCalls.get())
+                            putInt("commaEmojiLongPressCalls", commaEmoji.longPressCalls.get())
+                            putInt("commaEmojiCandidates", commaEmoji.candidates.get())
+                            putInt("commaEmojiCommaSeen", commaEmoji.commaSeen.get())
+                            putInt("commaEmojiEmojiSeen", commaEmoji.emojiSeen.get())
+                            putInt("commaEmojiBoundFiltered", commaEmoji.boundFiltered.get())
                             putBoolean("commaEmojiDynamic", commaEmoji.dynamic.get())
                             putBoolean("hideCommaEmoji", policy.hideCommaEmoji)
                             putBoolean("queryMatched", queryMatched.get())

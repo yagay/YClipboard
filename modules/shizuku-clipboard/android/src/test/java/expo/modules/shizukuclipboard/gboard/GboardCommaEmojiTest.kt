@@ -19,7 +19,16 @@ class GboardCommaEmojiTest {
 
     @Test fun removesOnlyEmojiAndPreservesOrder() {
         assertEquals(listOf(0, 2), GboardCommaEmojiRules.retained(comma, listOf(settings, emoji, other), 3, 3))
+        assertEquals(listOf(0), GboardCommaEmojiRules.retained(comma, listOf(settings, emoji), 0, 2))
         assertEquals(emptyList<Int>(), GboardCommaEmojiRules.retained(comma, listOf(emoji), 1, 1))
+    }
+
+    @Test fun acceptsNativeCommaVariants() {
+        for (key in listOf(GboardCommaEmojiRules.Key(55, null), GboardCommaEmojiRules.Key(-1, ","),
+            GboardCommaEmojiRules.Key(55, "，"))) {
+            assertEquals(listOf(1), GboardCommaEmojiRules.retained(listOf(key), listOf(emoji, settings), 2, 2))
+        }
+        assertFalse(GboardCommaEmojiRules.isComma(listOf(GboardCommaEmojiRules.Key(55, "."))))
     }
 
     @Test fun unrelatedAndUnknownModelsFailOpen() {

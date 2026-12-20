@@ -315,6 +315,9 @@ export const GboardSettings = ({ showMessage }: SettingsModuleProps) => {
               diagnostics.status === 'ok'
                 ? t('settings.gboardCommaEmojiResult', {
                     registered: diagnostics.commaEmojiRegistered ?? 0,
+                    bound: diagnostics.commaEmojiBoundCalls ?? 0,
+                    candidates: diagnostics.commaEmojiCandidates ?? 0,
+                    longPress: diagnostics.commaEmojiLongPressCalls ?? 0,
                     filtered: diagnostics.commaEmojiFiltered ?? 0,
                     rejected: diagnostics.commaEmojiRejected ?? 0,
                     dynamic: diagnostics.commaEmojiDynamic ? 'DexKit' : '—',

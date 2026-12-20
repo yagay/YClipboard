@@ -362,7 +362,7 @@ const en: DeepString<typeof zh> = {
       'Filters only the native comma long-press emoji action. Independent of clipboard enhancements; takes effect when the menu is reopened.',
     gboardCommaEmojiStatus: 'Comma emoji hook status',
     gboardCommaEmojiResult:
-      'Registered {{registered}}; filtered {{filtered}}; rejected {{rejected}}; dynamic {{dynamic}}',
+      'Registered {{registered}}; bindings {{bound}}; candidates {{candidates}}; long press {{longPress}}; filtered {{filtered}}; rejected {{rejected}}; dynamic {{dynamic}}',
     gboardExtend: 'Extend native history retention',
     gboardExtendDesc:
       'Only changes recognized unpinned history queries and age-based cleanup. Internal display caps vary by version.',

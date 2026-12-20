@@ -123,6 +123,12 @@ export type DiagnosticDetails = {
   hideCommaEmoji?: boolean;
   commaEmojiDiscovered?: boolean;
   commaEmojiRegistered?: number;
+  commaEmojiBoundCalls?: number;
+  commaEmojiLongPressCalls?: number;
+  commaEmojiCandidates?: number;
+  commaEmojiCommaSeen?: number;
+  commaEmojiEmojiSeen?: number;
+  commaEmojiBoundFiltered?: number;
   commaEmojiFiltered?: number;
   commaEmojiRejected?: number;
   commaEmojiDynamic?: boolean;
@@ -174,6 +180,12 @@ export function createDiagnosticRecord(
     'schemaRejected',
     'merged',
     'commaEmojiRegistered',
+    'commaEmojiBoundCalls',
+    'commaEmojiLongPressCalls',
+    'commaEmojiCandidates',
+    'commaEmojiCommaSeen',
+    'commaEmojiEmojiSeen',
+    'commaEmojiBoundFiltered',
     'commaEmojiFiltered',
     'commaEmojiRejected',
     'nativeLoads',

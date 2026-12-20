@@ -336,7 +336,7 @@ const zh = {
       '只过滤逗号键的原生长按表情动作，保留其他入口。独立于剪贴板增强，重新打开长按菜单生效。',
     gboardCommaEmojiStatus: '逗号键表情 Hook 状态',
     gboardCommaEmojiResult:
-      '已注册 {{registered}}；过滤 {{filtered}} 次；拒绝 {{rejected}}；动态定位 {{dynamic}}',
+      '已注册 {{registered}}；键位绑定 {{bound}}；候选 {{candidates}}；长按 {{longPress}}；过滤 {{filtered}}；拒绝 {{rejected}}；动态定位 {{dynamic}}',
     gboardExtend: '扩展原生历史保留',
     gboardExtendDesc: '仅调整匹配的未置顶剪贴板查询及过期清理。键盘内部显示上限可能因版本而异。',
     gboardLimit: '历史查询条数',

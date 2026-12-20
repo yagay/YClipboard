@@ -44,6 +44,12 @@ export type GboardDiagnostics = {
   hideCommaEmoji?: boolean;
   commaEmojiDiscovered?: boolean;
   commaEmojiRegistered?: number;
+  commaEmojiBoundCalls?: number;
+  commaEmojiLongPressCalls?: number;
+  commaEmojiCandidates?: number;
+  commaEmojiCommaSeen?: number;
+  commaEmojiEmojiSeen?: number;
+  commaEmojiBoundFiltered?: number;
   commaEmojiFiltered?: number;
   commaEmojiRejected?: number;
   commaEmojiDynamic?: boolean;
@@ -161,6 +167,12 @@ export async function probeGboardHooks(): Promise<GboardDiagnostics> {
     hideCommaEmoji: result.hideCommaEmoji,
     commaEmojiDiscovered: result.commaEmojiDiscovered,
     commaEmojiRegistered: result.commaEmojiRegistered,
+    commaEmojiBoundCalls: result.commaEmojiBoundCalls,
+    commaEmojiLongPressCalls: result.commaEmojiLongPressCalls,
+    commaEmojiCandidates: result.commaEmojiCandidates,
+    commaEmojiCommaSeen: result.commaEmojiCommaSeen,
+    commaEmojiEmojiSeen: result.commaEmojiEmojiSeen,
+    commaEmojiBoundFiltered: result.commaEmojiBoundFiltered,
     commaEmojiFiltered: result.commaEmojiFiltered,
     commaEmojiRejected: result.commaEmojiRejected,
     commaEmojiDynamic: result.commaEmojiDynamic,
