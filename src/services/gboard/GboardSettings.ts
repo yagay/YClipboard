@@ -188,5 +188,5 @@ export async function exchangeGboardHistory(entries: GboardHistoryEntry[]) {
 export async function stageGboardImage(sourceUri: string, mimeType: string): Promise<string> {
   const native = bridge();
   if (!native) throw new Error('Gboard module unavailable');
-  return traceDiagnostic('gboard', 'image-stage', () => native.stageImage(sourceUri, mimeType));
+  return traceDiagnostic('gboard', 'image', () => native.stageImage(sourceUri, mimeType));
 }
