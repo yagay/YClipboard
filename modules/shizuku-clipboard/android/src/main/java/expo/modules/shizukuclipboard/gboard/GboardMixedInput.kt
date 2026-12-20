@@ -19,11 +19,13 @@ internal object MixedInputRules {
     private fun ascii(c: Char): Boolean = c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9'
 
     // Both the keyboard XML text action and LatinIme's decoder text action.
+    // A long-press or swipe event may carry multiple actions. Only accept a
+    // single unambiguous printable payload; never synthesize a character from
+    // the Android keycode (which can represent a command or a composing key).
     fun key(code: Int, payload: Any?): Char? {
         val text = when (payload) {
             is CharSequence -> payload
             is Char -> payload.toString()
-            is Character -> payload.toString()
             else -> return null
         }
         if (text.length != 1 || !literal(text[0])) return null
@@ -32,6 +34,10 @@ internal object MixedInputRules {
                 code in setOf(55, 56, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 81, 18)
         }
     }
+
+    fun event(candidates: Iterable<Char?>): Char? =
+        candidates.filterNotNull().distinct().singleOrNull()
+
 
     fun eligible(type: Int, options: Int): Boolean {
         if (type and InputType.TYPE_MASK_CLASS != InputType.TYPE_CLASS_TEXT ||
@@ -146,6 +152,14 @@ internal class GboardMixedInput(
     }
 
     private fun enabled(): Boolean = !stopped && policy().mixedInput
+
+    // The native editor can be recreated during language/layout switches.
+    // Only a matching live runtime is eligible for a temporary decoder swap.
+    private fun liveRuntime(owner: Any?, info: EditorInfo?): Runtime? =
+        runtime?.takeIf { state ->
+            owner != null && info != null && state.owner.get() === owner &&
+                sameEditor(state.editor, info)
+        }
 
     fun installGeneric(loader: ClassLoader) {
         runCatching {
@@ -353,10 +367,9 @@ internal class GboardMixedInput(
                     // especially for long-press and Chinese layouts. Inspect all entries
                     // rather than discarding the whole event when its array is not size 1.
                     // Never guess when multiple distinct literal candidates are present.
-                    val candidates = items.orEmpty().filterNotNull().mapNotNull { item ->
+                    MixedInputRules.event(items.orEmpty().filterNotNull().map { item ->
                         MixedInputRules.key(code.getInt(item), payload.get(item))
-                    }.distinct()
-                    candidates.singleOrNull()
+                    })
                 }.getOrNull()
                 val ime = service.get()
                 if (literal == null) count(unsupported, "non-literal event")
@@ -364,16 +377,15 @@ internal class GboardMixedInput(
                 val variation = literal?.let { runCatching { structuredVariation(ime, it) }.getOrNull() }
                 val structured = variation != null
                 val latin = method.declaringClass.name == LATIN
-                val state = runtime
                 val info = ime?.currentInputEditorInfo
+                val state = if (latin) liveRuntime(chain.thisObject, info) else null
                 // Native mode changes are scoped to one synchronous upstream key. No stale
                 // classifier or fake editor type survives a cursor move, language switch or crash.
-                if (latin && state?.modified == true) applyRuntime(state, false)
-                if (latin && structured && state != null && state.owner.get() === chain.thisObject &&
-                    info != null && sameEditor(state.editor, info) && !MixedInputRules.nativeStructured(info.inputType)) {
+                if (latin && runtime?.modified == true) restoreRuntime()
+                if (latin && structured && state != null && info != null &&
+                    !MixedInputRules.nativeStructured(info.inputType)) {
                     applyRuntime(state, true, variation!!)
-                } else if (latin && structured && (state == null || info == null ||
-                    state.owner.get() !== chain.thisObject || !sameEditor(state.editor, info))) {
+                } else if (latin && structured && state == null) {
                     count(rejected, "decoder context unavailable")
                 }
                 if (!structured) {
@@ -388,7 +400,7 @@ internal class GboardMixedInput(
                     result
                 } finally {
                     activeKey.remove()
-                    if (latin && state?.modified == true) applyRuntime(state, false)
+                    if (latin && runtime?.modified == true) restoreRuntime()
                 }
             }
             routes.add(method)
