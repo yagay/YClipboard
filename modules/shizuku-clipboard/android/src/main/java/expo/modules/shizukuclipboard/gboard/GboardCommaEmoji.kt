@@ -46,6 +46,7 @@ internal class GboardCommaEmoji(
     val rejected = AtomicInteger()
     val dynamic = AtomicBoolean()
     private val loading = AtomicBoolean()
+    private val attempted = AtomicBoolean()
     private val hooked = HashSet<Method>()
     @Volatile private var stopped = false
 
@@ -64,8 +65,9 @@ internal class GboardCommaEmoji(
 
     /** DexKit independently verifies the native getter by its iteration over ActionDef.
      * On changed builds, only the verified model shape is accepted; fail open. */
-    fun startDynamic(app: Application) {
-        if (stopped || !loading.compareAndSet(false, true)) return
+    @Synchronized fun startDynamic(app: Application) {
+        if (stopped || !attempted.compareAndSet(false, true)) return
+        loading.set(true)
         Thread({
             try {
                 if (!loadDexKit(app)) {

@@ -48,7 +48,10 @@ export async function getDiagnosticSnapshot() {
   try {
     const status = await getGboardStatus();
     const hooks =
-      status.enabled && status.connected && status.scoped && status.running > 0
+      (status.enabled || status.hideCommaEmoji) &&
+      status.connected &&
+      status.scoped &&
+      status.running > 0
         ? await probeGboardHooks().catch(() => ({ status: 'unavailable' as const }))
         : null;
     gboard = {
@@ -64,6 +67,7 @@ export async function getDiagnosticSnapshot() {
       allowImport: status.allowImport,
       mergeHistory: status.mergeHistory,
       autoImport: status.autoImport,
+      hideCommaEmoji: status.hideCommaEmoji,
       hooks: hooks
         ? {
             status: hooks.status === 'ok' ? 'ok' : 'unavailable',
@@ -77,6 +81,11 @@ export async function getDiagnosticSnapshot() {
                   observed: hooks.observed,
                   schemaRejected: hooks.schemaRejected,
                   merged: hooks.merged,
+                  commaEmojiDiscovered: hooks.commaEmojiDiscovered,
+                  commaEmojiRegistered: hooks.commaEmojiRegistered,
+                  commaEmojiFiltered: hooks.commaEmojiFiltered,
+                  commaEmojiRejected: hooks.commaEmojiRejected,
+                  commaEmojiDynamic: hooks.commaEmojiDynamic,
                 }
               : {}),
           }

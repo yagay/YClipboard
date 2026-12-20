@@ -126,6 +126,9 @@ internal class GboardHooks(private val module: XposedModule) {
                 if (policy.enabled && Application.getProcessName() == GboardPolicy.PACKAGE) {
                     application?.let { app -> main.post { if (!stopped) nativeList.start(app) } }
                 }
+                if (policy.hideCommaEmoji && Application.getProcessName() == GboardPolicy.PACKAGE) {
+                    application?.let { app -> main.post { if (!stopped) commaEmoji.startDynamic(app) } }
+                }
                 log("configuration changed enabled=${policy.enabled} hideCommaEmoji=${policy.hideCommaEmoji}")
             }
             preferences = prefs
@@ -174,7 +177,7 @@ internal class GboardHooks(private val module: XposedModule) {
         if (Application.getProcessName() == GboardPolicy.PACKAGE) main.post {
             if (!stopped) {
                 runCatching { registerReceiver(app) }.onFailure { log("history request receiver unavailable") }
-                commaEmoji.startDynamic(app)
+                if (policy.hideCommaEmoji) commaEmoji.startDynamic(app)
                 if (policy.enabled) nativeList.start(app)
             }
         }

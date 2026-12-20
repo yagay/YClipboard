@@ -49,6 +49,24 @@ describe('structured diagnostics privacy', () => {
       accepted: 5,
     });
   });
+  it('exports comma emoji hook state and counts without payloads', () => {
+    const result = createDiagnosticRecord('gboard', 'probe', 'ok', {
+      hideCommaEmoji: true,
+      commaEmojiDiscovered: true,
+      commaEmojiRegistered: 2,
+      commaEmojiFiltered: 3,
+      commaEmojiRejected: 0,
+      commaEmojiDynamic: true,
+    });
+    expect(result).toMatchObject({
+      hideCommaEmoji: true,
+      commaEmojiDiscovered: true,
+      commaEmojiRegistered: 2,
+      commaEmojiFiltered: 3,
+      commaEmojiRejected: 0,
+      commaEmojiDynamic: true,
+    });
+  });
   it('only exports structured diagnostic logs, not raw logs', () => {
     expect(isDiagnosticLogName('diagnostic_js_2026-12-19.txt')).toBe(true);
     expect(isDiagnosticLogName('diagnostic_native_2026-12-19.txt')).toBe(true);
