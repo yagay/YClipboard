@@ -23,6 +23,31 @@ class GboardMixedInputTest {
         assertNull(MixedInputRules.key(-10009, " "))
     }
 
+    @Test fun nativeWorkerUsesOnlyActionOrCommitPayload() {
+        assertEquals('@', ChineseMixedInputEvent.literal(4, '@', "ignored"))
+        assertEquals('/', ChineseMixedInputEvent.literal(11, null, "/"))
+        assertNull(ChineseMixedInputEvent.literal(5, null, "@"))
+        assertNull(ChineseMixedInputEvent.literal(11, null, " "))
+        assertNull(ChineseMixedInputEvent.literal(11, null, "你好"))
+        assertNull(ChineseMixedInputEvent.literal(11, null, "ab"))
+        assertNull(ChineseMixedInputEvent.literal(4, null, "@"))
+        assertNull(ChineseMixedInputEvent.literal(2, '@', "@"))
+    }
+
+    @Test fun workerOriginDoesNotGuessFromTextOrKeyCode() {
+        assertEquals(ChineseMixedInputEvent.Origin.PRESS, ChineseMixedInputEvent.origin(4, "PRESS"))
+        assertEquals(ChineseMixedInputEvent.Origin.LONG_PRESS, ChineseMixedInputEvent.origin(4, "LONG_PRESS"))
+        assertEquals(ChineseMixedInputEvent.Origin.SWIPE_UP, ChineseMixedInputEvent.origin(4, "SLIDE_UP"))
+        assertEquals(ChineseMixedInputEvent.Origin.COMMIT, ChineseMixedInputEvent.origin(11, null))
+        assertEquals(ChineseMixedInputEvent.Origin.UNKNOWN, ChineseMixedInputEvent.origin(4, "DOWN"))
+    }
+
+    @Test fun chineseWorkerMustBelongToCurrentEditor() {
+        assertFalse(ChineseMixedInputEvent.sameSession(1L, 2L))
+        assertFalse(ChineseMixedInputEvent.sameSession(null, 2L))
+        assertTrue(ChineseMixedInputEvent.sameSession(2L, 2L))
+    }
+
     @Test fun ordinaryProseIsNotAUsernameOrUrl() {
         assertTrue(MixedInputRules.starts("hello user", '@'))
         assertTrue(MixedInputRules.starts("user", '_'))

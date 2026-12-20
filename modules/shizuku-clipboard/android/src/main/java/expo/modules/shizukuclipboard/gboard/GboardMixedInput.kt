@@ -11,6 +11,7 @@ import java.lang.ref.WeakReference
 import java.lang.reflect.Method
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import java.util.zip.ZipFile
 
 internal object MixedInputRules {
@@ -123,6 +124,7 @@ internal class GboardMixedInput(
         const val PROCESSOR = "com.google.android.libraries.inputmethod.ime.processor.ProcessorBasedIme"
         const val CHINESE = "com.google.android.apps.inputmethod.libs.chinese.ime.AsyncChineseProcessorBasedIme"
         const val SPACE = "com.google.android.libraries.inputmethod.ime.processor.AbstractAutoSpaceProcessor"
+        const val CHINESE_SPACE = "com.google.android.apps.inputmethod.libs.chinese.ime.hmm.ChineseAutoSpaceProcessor"
         val OWNERS = listOf(LATIN, PROCESSOR, CHINESE)
     }
 
@@ -138,6 +140,12 @@ internal class GboardMixedInput(
     val modeChanges = AtomicInteger()
     val spaces = AtomicInteger()
     val boundary = AtomicInteger()
+    private val workerEvents = AtomicInteger()
+    private val workerOrigins = Array(ChineseMixedInputEvent.Origin.entries.size) { AtomicInteger() }
+    private val workerLiteral = AtomicInteger()
+    private val workerEditorMiss = AtomicInteger()
+    private val editorEpoch = AtomicLong()
+    private val processorEpoch = java.util.WeakHashMap<Any, Long>()
     private val loading = AtomicBoolean()
     private val attempted = AtomicBoolean()
     private val routes = HashSet<Method>()
@@ -183,12 +191,14 @@ internal class GboardMixedInput(
                 .intercept { chain ->
                     restoreRuntime()
                     runtime = null
+                    editorEpoch.incrementAndGet()
                     (chain.thisObject as? InputMethodService)?.let { service = WeakReference(it) }
                     chain.proceed()
                 }
             module.hook(lifecycle("onFinishInput")).intercept { chain ->
                 restoreRuntime()
                 runtime = null
+                editorEpoch.incrementAndGet()
                 chain.proceed()
             }
             module.hook(lifecycle("onCreate")).intercept { chain ->
@@ -221,6 +231,7 @@ internal class GboardMixedInput(
                 if (!loadDexKit(app)) return@Thread
                 val hits = linkedSetOf<Method>()
                 val contextHits = linkedSetOf<Method>()
+                val spaceHits = linkedSetOf<Method>()
                 val owners = OWNERS.mapNotNull { runCatching { app.classLoader.loadClass(it) }.getOrNull() }
                 (listOf(app.applicationInfo.sourceDir) + app.applicationInfo.splitSourceDirs.orEmpty())
                     .distinct().filter { runCatching { ZipFile(it).use { z -> z.getEntry("classes.dex") != null } }.getOrDefault(false) }
@@ -246,6 +257,15 @@ internal class GboardMixedInput(
                                     runCatching { hit.toDexMethod().getMethodInstance(app.classLoader) }
                                         .getOrNull()?.takeIf(::runtimeSchema)?.let { contextHits.add(it) }
                                 }
+                                bridge.findMethod { matcher {
+                                    declaredClass(SPACE)
+                                    paramCount(1)
+                                    returnType("boolean")
+                                    usingStrings(" ")
+                                } }.forEach { hit ->
+                                    runCatching { hit.toDexMethod().getMethodInstance(app.classLoader) }
+                                        .getOrNull()?.takeIf { spaceSchema(it) != null }?.let { spaceHits.add(it) }
+                                }
                             }
                         }
                     }
@@ -256,6 +276,8 @@ internal class GboardMixedInput(
                 }
                 if (contextHits.size == 1) installRuntimeMethod(contextHits.single(), true)
                 else log("mixed input DexKit runtime context ambiguous or absent")
+                if (spaceHits.size == 1) installSpaceMethod(spaceHits.single(), true)
+                else log("mixed input DexKit auto-space route ambiguous or absent")
             } catch (_: Throwable) {
                 log("mixed input dynamic discovery unavailable")
             } finally { loading.set(false) }
@@ -372,6 +394,9 @@ internal class GboardMixedInput(
             module.hook(method).intercept { chain ->
                 if (!enabled() || activeKey.get() != null) return@intercept chain.proceed()
                 count(seen, "upstream route seen")
+                // This is queue acceptance, not a worker commit. Do not carry a
+                // key or read editor text in the asynchronous producer.
+                if (method.declaringClass.name == CHINESE) return@intercept chain.proceed()
                 val literal = runCatching {
                     val items = entries.get(chain.args.firstOrNull()) as? Array<*>
                     // Gboard can attach auxiliary actions to a single physical key,
@@ -447,22 +472,105 @@ internal class GboardMixedInput(
         log("mixed input scoped punctuation classifier registered")
     }
 
-    @Synchronized private fun installSpace(owner: Class<*>) {
-        val method = owner.declaredMethods.single { it.name == "cx" && it.parameterCount == 1 && it.returnType == Boolean::class.javaPrimitiveType }
-        val field = owner.getDeclaredField("f").apply { isAccessible = true }
-        require(field.type == Boolean::class.javaPrimitiveType)
-        if (method in support) return
+    // The ASYNC producer wraps the press in a queue message. Its thread-local
+    // scope cannot reach the worker; classify the worker's actual processor event.
+    private class SpaceSchema(method: Method) {
+        val flag = method.declaringClass.getDeclaredField("f").apply { isAccessible = true }
+        private val event = method.parameterTypes.single()
+        val kind = event.getDeclaredField("B").apply { isAccessible = true }
+        val payload = event.getDeclaredField("p").apply { isAccessible = true }
+        val editor = event.getDeclaredField("b").apply { isAccessible = true }
+        val key = event.getDeclaredField("i").apply { isAccessible = true }
+        private val action = key.type.getDeclaredField("b").type.componentType!!
+        private val primary = key.type.getDeclaredMethod("g").apply { isAccessible = true }
+        private val gesture = key.type.getDeclaredField("a").apply { isAccessible = true }
+        private val code = action.getDeclaredField("d").apply { isAccessible = true }
+        private val value = action.getDeclaredField("f").apply { isAccessible = true }
+        init {
+            require(method.declaringClass.name == SPACE &&
+                method.returnType == Boolean::class.javaPrimitiveType &&
+                flag.type == Boolean::class.javaPrimitiveType &&
+                kind.type == Int::class.javaPrimitiveType &&
+                editor.type == EditorInfo::class.java && payload.type == CharSequence::class.java &&
+                primary.returnType == action && gesture.type.isEnum &&
+                gesture.type.enumConstants.map { (it as Enum<*>).name }.containsAll(listOf("PRESS", "LONG_PRESS", "SLIDE_UP")) &&
+                code.type == Int::class.javaPrimitiveType &&
+                value.type == Any::class.java)
+        }
+        fun origin(kind: Int, message: Any): ChineseMixedInputEvent.Origin =
+            ChineseMixedInputEvent.origin(kind,
+                if (kind == ChineseMixedInputEvent.NATIVE_KEY)
+                    key.get(message)?.let { (gesture.get(it) as? Enum<*>)?.name } else null)
+
+        fun primaryKey(message: Any): Char? {
+            val source = key.get(message) ?: return null
+            val entry = primary.invoke(source) ?: return null
+            return MixedInputRules.key(code.getInt(entry), value.get(entry))
+        }
+    }
+
+    private fun spaceSchema(method: Method): SpaceSchema? = runCatching { SpaceSchema(method) }.getOrNull()
+
+    private fun installSpace(owner: Class<*>) {
+        val method = owner.declaredMethods.single { it.name == "cx" && spaceSchema(it) != null }
+        installSpaceMethod(method, false)
+    }
+
+    @Synchronized private fun installSpaceMethod(method: Method, dex: Boolean) {
+        if (stopped) return
+        if (method in support) { if (dex) dynamic.set(true); return }
+        val schema = spaceSchema(method) ?: return
+        method.isAccessible = true
         module.hook(method).intercept { chain ->
-            if (!enabled() || activeKey.get() == null) return@intercept chain.proceed()
             val instance = chain.thisObject ?: return@intercept chain.proceed()
+            val message = chain.args.firstOrNull() ?: return@intercept chain.proceed()
+            val chinese = generateSequence(instance.javaClass as Class<*>) { it.superclass }
+                .any { it.name == CHINESE_SPACE }
+            val local = if (chinese) runCatching {
+                val kind = schema.kind.getInt(message)
+                val epoch = editorEpoch.get()
+                val ime = service.get()
+                val current = ime?.currentInputEditorInfo
+                if (kind == ChineseMixedInputEvent.START_EDITOR) {
+                    val native = schema.editor.get(message) as? EditorInfo
+                    synchronized(processorEpoch) {
+                        if (native != null && current != null && !current.packageName.isNullOrBlank() && sameEditor(native, current)) {
+                            processorEpoch[instance] = epoch
+                        } else processorEpoch.remove(instance)
+                    }
+                    false
+                } else if (enabled() && ChineseMixedInputEvent.supports(kind)) {
+                    count(workerEvents, "Chinese worker event")
+                    val origin = schema.origin(kind, message)
+                    count(workerOrigins[origin.ordinal], "Chinese worker ${origin.diagnostic}")
+                    val ownerEpoch = synchronized(processorEpoch) { processorEpoch[instance] }
+                    if (!ChineseMixedInputEvent.sameSession(ownerEpoch, epoch) || current == null ||
+                        !MixedInputRules.eligible(current.inputType, current.imeOptions)) {
+                        count(workerEditorMiss, "Chinese worker editor unavailable")
+                        false
+                    } else {
+                        val literal = ChineseMixedInputEvent.literal(kind,
+                            if (kind == ChineseMixedInputEvent.NATIVE_KEY) schema.primaryKey(message) else null,
+                            if (kind == ChineseMixedInputEvent.NATIVE_COMMIT) schema.payload.get(message) as? CharSequence else null)
+                        if (literal == null) false else {
+                            count(workerLiteral, "Chinese worker literal")
+                            structuredVariation(ime, literal) != null && editorEpoch.get() == epoch &&
+                                ime?.currentInputEditorInfo === current
+                        }
+                    }
+                } else false
+            }.getOrDefault(false) else enabled() && activeKey.get() != null
+            if (!local || !enabled()) return@intercept chain.proceed()
+            val field = schema.flag
             val previous = runCatching { field.getBoolean(instance) }.getOrNull()
             if (previous != true || !runCatching { field.setBoolean(instance, false) }.isSuccess) return@intercept chain.proceed()
             try {
-                count(spaces, "auto-space scoped bypass")
+                count(spaces, if (chinese) "Chinese worker auto-space scoped bypass" else "auto-space scoped bypass")
                 chain.proceed()
             } finally { runCatching { field.setBoolean(instance, previous) } }
         }
         support.add(method)
+        if (dex) dynamic.set(true)
         log("mixed input native auto-space processor registered")
     }
 
@@ -480,5 +588,7 @@ internal class GboardMixedInput(
         stopped = true
         runtime = null
         service.clear()
+        editorEpoch.incrementAndGet()
+        synchronized(processorEpoch) { processorEpoch.clear() }
     }
 }
