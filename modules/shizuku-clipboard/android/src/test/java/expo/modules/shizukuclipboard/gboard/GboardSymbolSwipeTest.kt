@@ -12,6 +12,13 @@ class GboardSymbolSwipeTest {
         assertEquals(-1, GboardSymbolSwipeRules.select(listOf(key("é"), key("ab"), key("😊"),
             key("@", -10058), key(" "), key("\n"))))
     }
+    @Test fun nativeChineseDirectionalActionMustBeSingleSymbol() {
+        assertTrue(GboardSymbolSwipeRules.singleSymbol(listOf(key("！"))))
+        assertTrue(GboardSymbolSwipeRules.singleSymbol(listOf(key("1"))))
+        assertFalse(GboardSymbolSwipeRules.singleSymbol(listOf(key("a"))))
+        assertFalse(GboardSymbolSwipeRules.singleSymbol(listOf(key("@"), key("#"))))
+        assertFalse(GboardSymbolSwipeRules.singleSymbol(listOf(key("@", -10058))))
+    }
     @Test fun rejectsNonVerticalAndSlowGestures() {
         assertTrue(GboardSymbolSwipeRules.fast(3f, -35f, 150, 25f, 200))
         assertFalse(GboardSymbolSwipeRules.fast(35f, -30f, 150, 25f, 200))

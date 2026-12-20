@@ -4,6 +4,8 @@ import android.app.Application
 import android.view.View
 import android.view.MotionEvent
 import android.os.SystemClock
+import android.os.Handler
+import android.os.Looper
 import kotlin.math.abs
 import java.util.WeakHashMap
 import io.github.libxposed.api.XposedModule
@@ -65,6 +67,11 @@ internal object GboardSymbolSwipeRules {
     }
     fun select(values: List<GboardCommaEmojiRules.Key>): Int =
         values.indexOfFirst { symbol(it.code, it.data) }
+    // Native directional actions may already be present on Chinese layouts.
+    // Only a single non-command symbol is safe to dispatch without a popup.
+    fun singleSymbol(values: List<GboardCommaEmojiRules.Key>): Boolean =
+        values.size == 1 && symbol(values[0].code, values[0].data)
+
     fun fast(dx: Float, dy: Float, elapsed: Long, distance: Float, duration: Int): Boolean =
         elapsed in 0L..duration.toLong() && -dy >= distance && -dy >= abs(dx) * 1.5f
 }
@@ -109,6 +116,18 @@ internal class GboardCommaEmoji(
     private data class TouchStart(val view: View, val model: Any, val action: Any, val stamp: Long,
                                   val x: Float, val y: Float, val time: Long, val pointer: Int, var disqualified: Boolean = false)
     private val touchStarts = WeakHashMap<Any, TouchStart>()
+    private data class ChineseTouch(val controller: Any, val initial: TouchStart, val dispatch: Method,
+                                    val modelField: java.lang.reflect.Field,
+                                    val pending: MutableList<MotionEvent> = ArrayList(), var timeout: Runnable? = null)
+    // Confined to the keyboard UI thread; pending MotionEvents are owned copies.
+    private val chineseTouches = WeakHashMap<View, ChineseTouch>()
+    private val chineseReplay = ThreadLocal<Boolean>()
+    private data class KeyboardDown(val view: View, val x: Float, val y: Float, val time: Long, val pointer: Int)
+    private val chineseFrame = ThreadLocal<KeyboardDown>()
+    private val uiHandler = Handler(Looper.getMainLooper())
+    private val chineseDispatched = AtomicInteger()
+    private val chineseCandidates = AtomicInteger()
+    @Volatile private var chineseReady = false
     @Volatile private var touchReady = false
     private data class Bound(val original: Any, val effective: Any, val stamp: Long, val symbol: Any?)
     private data class Start(val view: View, val x: Float, val y: Float, val time: Long)
@@ -139,6 +158,8 @@ internal class GboardCommaEmoji(
                 val controller = loader.loadClass("agzc")
                 registerSymbolMotion(controller, key, action, view, gesture, false)
                 registerSymbolTouch(loader.loadClass("agyt"), controller, key, action, view, false)
+                val keyboard = loader.loadClass("com.google.android.libraries.inputmethod.widgets.SoftKeyboardView")
+                registerChineseTouch(keyboard.getDeclaredMethod("dispatchTouchEvent", MotionEvent::class.java), false)
             }
             methods.forEach { register(it, false, key) }
             view.declaredMethods.filter {
@@ -214,6 +235,14 @@ internal class GboardCommaEmoji(
                                         val view = app.classLoader.loadClass(KEY_VIEW)
                                         registerSymbolTouch(method.declaringClass, controller, key, action, view, true)
                                     }
+                                }
+                                bridge.findMethod { matcher {
+                                    declaredClass("com.google.android.libraries.inputmethod.widgets.SoftKeyboardView")
+                                    usingStrings("SoftKeyboardView.dispatchTouchEvent")
+                                    paramCount(1)
+                                    returnType("boolean")
+                                } }.forEach { hit ->
+                                    runCatching { registerChineseTouch(hit.toDexMethod().getMethodInstance(app.classLoader), true) }
                                 }
                                 bridge.findMethod { matcher {
                                     declaredClass(KEY_VIEW)
@@ -498,6 +527,22 @@ internal class GboardCommaEmoji(
                 it.returnType == action && it.parameterCount == 1 && it.parameterTypes[0].isEnum
             }.parameterTypes[0]
             val schema = Schema(key, action, gesture)
+            val chineseContext = runCatching {
+                val context = bundle.getDeclaredField("d").apply { isAccessible = true }
+                val ime = context.type.declaredMethods.single {
+                    it.parameterCount == 0 && it.returnType.name == "com.google.android.libraries.inputmethod.metadata.ImeDef"
+                }.apply { isAccessible = true }
+                val language = ime.returnType.getDeclaredField("f").apply { isAccessible = true }
+                val keyboard = bundle.declaredFields.single {
+                    it.type.name == "com.google.android.libraries.inputmethod.widgets.SoftKeyboardView"
+                }.apply { isAccessible = true }
+                val lookup: (Any) -> View? = { receiver ->
+                    val lang = language.get(ime.invoke(context.get(receiver))) as? String
+                    if (lang == "zh" || lang?.startsWith("zh-") == true || lang?.startsWith("zh_") == true)
+                        keyboard.get(receiver) as? View else null
+                }
+                lookup
+            }.getOrNull()
             if (down !in hooked) {
                 module.hook(down).intercept { chain ->
                     val result = chain.proceed()
@@ -512,16 +557,42 @@ internal class GboardCommaEmoji(
                         // Prefer the exact bound action; if the binder has not
                         // run, derive it from the actual live native definition.
                         val synthetic = if (item != null && item.effective === actual) item.symbol else null
-                        val candidate = synthetic ?: schema.addSymbol(actual)?.second ?: return@runCatching
+                        val keyboard = if (chineseReady && Looper.myLooper() == Looper.getMainLooper())
+                            chain.thisObject?.let { receiver -> runCatching { chineseContext?.invoke(receiver) }.getOrNull() }
+                        else null
+                        val frame = chineseFrame.get()?.takeIf { it.view === keyboard }
+                        val candidate = if (frame != null)
+                            schema.nativeDirectional(if (item != null && item.effective === actual) item.original else actual) ?: synthetic ?: schema.addSymbol(actual)?.second
+                        else synthetic ?: schema.addSymbol(actual)?.second
+                        if (candidate == null) return@runCatching
                         // PRESS that commits on DOWN cannot be intercepted at UP.
                         val pressAction = schema.press(actual) ?: return@runCatching
                         if (actionFields.getBoolean(pressAction)) return@runCatching
                         val stamp = if (item != null && item.effective === actual) item.stamp else
                             viewType.getDeclaredField("f").apply { isAccessible = true }.getLong(view)
-                        synchronized(touchStarts) {
-                            touchStarts[result] = TouchStart(view, actual, candidate, stamp,
-                                event.x, event.y, event.eventTime, event.getPointerId(0))
+                        val initial = TouchStart(view, actual, candidate, stamp,
+                            event.x, event.y, event.eventTime, event.getPointerId(0))
+                        // Chinese Pinyin gesture handler can consume MOVE before the
+                        // TouchActionBundle sees UP. Reserve only eligible symbol gestures.
+                        if (keyboard != null && frame != null) {
+                            val nativeMethod = chineseDispatchMethod
+                            if (nativeMethod != null) {
+                                chineseTouches[keyboard]?.let { releaseChinese(keyboard, it, nativeMethod, true) }
+                                val gestureStart = ChineseTouch(result, initial.copy(x = frame.x, y = frame.y,
+                                    time = frame.time, pointer = frame.pointer), dispatch, modelField)
+                                chineseTouches[keyboard] = gestureStart
+                                val timeout = Runnable {
+                                    if (chineseTouches[keyboard] === gestureStart)
+                                        releaseChinese(keyboard, gestureStart, nativeMethod, true)
+                                }
+                                gestureStart.timeout = timeout
+                                uiHandler.postDelayed(timeout, (policy().symbolSwipeDuration -
+                                    (SystemClock.uptimeMillis() - initial.time)).coerceAtLeast(0L))
+                                val n = chineseCandidates.incrementAndGet()
+                                if (n == 1 || n % 50 == 0) log("symbol swipe Chinese native candidate count=$n")
+                            }
                         }
+                        synchronized(touchStarts) { touchStarts[result] = initial }
                         symbolTouchCandidates.incrementAndGet()
                     }.onFailure { symbolTouchRejected.incrementAndGet() }
                     result
@@ -612,6 +683,112 @@ internal class GboardCommaEmoji(
         }.onFailure { symbolTouchRejected.incrementAndGet(); log("symbol swipe native touch schema unavailable") }
     }
 
+    @Volatile private var chineseDispatchMethod: Method? = null
+
+    @Synchronized private fun registerChineseTouch(method: Method, dex: Boolean) {
+        if (stopped) return
+        if (method in hooked) { if (dex) symbolDynamic.set(true); return }
+        runCatching {
+            require(method.returnType == Boolean::class.javaPrimitiveType &&
+                method.parameterTypes.contentEquals(arrayOf(MotionEvent::class.java)))
+            method.isAccessible = true
+            module.hook(method).intercept { chain ->
+                val keyboard = chain.thisObject as? View ?: return@intercept chain.proceed()
+                val event = chain.args.firstOrNull() as? MotionEvent ?: return@intercept chain.proceed()
+                if (chineseReplay.get() == true || Looper.myLooper() != Looper.getMainLooper())
+                    return@intercept chain.proceed()
+                val old = chineseTouches[keyboard]
+                if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                    if (old != null) releaseChinese(keyboard, old, method, false)
+                    if (stopped || !policy().symbolSwipe || event.pointerCount != 1)
+                        return@intercept chain.proceed()
+                    chineseFrame.set(KeyboardDown(keyboard, event.x, event.y, event.eventTime, event.getPointerId(0)))
+                    return@intercept try { chain.proceed() } finally { chineseFrame.remove() }
+                }
+                if (old == null) return@intercept chain.proceed()
+                val initial = old.initial
+                if (event.actionMasked == MotionEvent.ACTION_CANCEL) {
+                    releaseChinese(keyboard, old, method, false)
+                    return@intercept chain.proceed()
+                }
+                val p = policy()
+                val i = event.findPointerIndex(initial.pointer)
+                val elapsed = event.eventTime - initial.time
+                if (stopped || !p.symbolSwipe || i < 0 || event.pointerCount != 1 ||
+                    elapsed !in 0L..p.symbolSwipeDuration.toLong() || old.pending.size >= 32 ||
+                    event.actionMasked !in setOf(MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP)) {
+                    releaseChinese(keyboard, old, method, true)
+                    return@intercept chain.proceed()
+                }
+                val dx = event.getX(i) - initial.x
+                val dy = event.getY(i) - initial.y
+                val distance = p.symbolSwipeDistance * initial.view.resources.displayMetrics.density
+                // Hand the stream straight back to native for horizontal or down gestures.
+                if (dy > distance / 2 || (abs(dx) >= distance / 2 && abs(dx) * 1.5f > -dy)) {
+                    releaseChinese(keyboard, old, method, true)
+                    return@intercept chain.proceed()
+                }
+                if (event.actionMasked == MotionEvent.ACTION_MOVE) {
+                    old.pending.add(MotionEvent.obtain(event))
+                    return@intercept true
+                }
+                val sameModel = runCatching {
+                    initial.view.isAttachedToWindow &&
+                        old.modelField.get(initial.view) === initial.model
+                }.getOrDefault(false)
+                if (!sameModel || !GboardSymbolSwipeRules.fast(dx, dy, elapsed, distance, p.symbolSwipeDuration)) {
+                    releaseChinese(keyboard, old, method, true)
+                    return@intercept chain.proceed()
+                }
+                releaseChinese(keyboard, old, method, false)
+                symbolTouchUp.incrementAndGet()
+                // Emit through the original native controller (Chinese COMMIT
+                // intention is retained), then CANCEL the original touch stream.
+                // Do not forward UP as it could select a pinyin candidate or letter.
+                directDispatch.set(true)
+                try {
+                    old.dispatch.invoke(old.controller, initial.action, initial.model, initial.stamp,
+                        false, event.eventTime, event.deviceId)
+                    symbolDirect.incrementAndGet()
+                    symbolDispatched.incrementAndGet()
+                    val n = chineseDispatched.incrementAndGet()
+                    if (n == 1 || n % 50 == 0) log("symbol swipe Chinese native dispatch count=$n")
+                } catch (_: Throwable) {
+                    symbolTouchRejected.incrementAndGet()
+                    log("symbol swipe Chinese native dispatch rejected")
+                } finally {
+                    directDispatch.remove()
+                    val cancel = MotionEvent.obtain(event)
+                    try { cancel.action = MotionEvent.ACTION_CANCEL; chain.proceed(arrayOf<Any?>(cancel)) }
+                    finally { cancel.recycle() }
+                }
+                true
+            }
+            chineseDispatchMethod = method
+            hooked.add(method)
+            chineseReady = true
+            symbolTouchRegistered.incrementAndGet()
+            if (dex) symbolDynamic.set(true)
+            log("symbol swipe Chinese upstream dispatch registered")
+        }.onFailure { log("symbol swipe Chinese upstream dispatch unavailable") }
+    }
+
+    private fun releaseChinese(keyboard: View, item: ChineseTouch, method: Method, replay: Boolean) {
+        if (chineseTouches[keyboard] === item) chineseTouches.remove(keyboard)
+        item.timeout?.let(uiHandler::removeCallbacks)
+        synchronized(touchStarts) { touchStarts.remove(item.controller) }
+        chineseReplay.set(true)
+        try {
+            if (replay && keyboard.isAttachedToWindow) item.pending.forEach { event ->
+                runCatching { method.invoke(keyboard, event) }.onFailure { symbolTouchRejected.incrementAndGet() }
+            }
+        } finally {
+            chineseReplay.remove()
+            item.pending.forEach(MotionEvent::recycle)
+            item.pending.clear()
+        }
+    }
+
     /** Called on main by preferences listener; restore the original key definition
      * on disable, and update existing views without waiting for a keyboard rebuild. */
     fun refreshBound() {
@@ -624,7 +801,9 @@ internal class GboardCommaEmoji(
     }
 
     fun isLoading(): Boolean = loading.get()
-    @Synchronized fun stop() { stopped = true; synchronized(bound) { bound.clear() }; synchronized(starts) { starts.clear() }; synchronized(touchStarts) { touchStarts.clear() } }
+    @Synchronized fun stop() { stopped = true; synchronized(bound) { bound.clear() }; synchronized(starts) { starts.clear() }; synchronized(touchStarts) { touchStarts.clear() }; uiHandler.post {
+        chineseDispatchMethod?.let { method -> chineseTouches.entries.toList().forEach { releaseChinese(it.key, it.value, method, true) } }
+    } }
 
     private data class Replacement(val changed: Boolean, val value: Any?)
 
@@ -670,6 +849,20 @@ internal class GboardCommaEmoji(
         fun isComma(key: Any): Boolean = press(key)?.let { GboardCommaEmojiRules.isComma(keys(data(it))) } == true
         fun hasEmoji(key: Any): Boolean = actions(key).any {
             type(it) == "LONG_PRESS" && keys(data(it)).any(GboardCommaEmojiRules::isEmoji)
+        }
+
+        fun nativeDirectional(key: Any): Any? {
+            val primary = press(key) ?: return null
+            val value = keys(data(primary)).singleOrNull() ?: return null
+            if (value.code !in 29..54 && value.code !in 7..16 &&
+                (value.data as? CharSequence)?.let { it.length == 1 && Character.isLetterOrDigit(it[0]) } != true) return null
+            val existing = actions(key)
+            fun safe(action: Any): Boolean = GboardSymbolSwipeRules.singleSymbol(keys(data(action))) &&
+                !actionFields[2].getBoolean(action) && !actionFields[3].getBoolean(action)
+            // Preserve an unrelated existing upper action, even if DOWN is text.
+            val up = existing.filter { type(it) == "SLIDE_UP" }
+            if (up.isNotEmpty()) return up.singleOrNull()?.takeIf(::safe)
+            return existing.singleOrNull { type(it) == "SLIDE_DOWN" }?.takeIf(::safe)
         }
 
         fun symbolIndex(key: Any): Int {
