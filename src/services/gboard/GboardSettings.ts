@@ -87,6 +87,7 @@ interface NativeBridge {
   previewHistory(): Promise<GboardPreview>;
   probeHooks(): Promise<GboardDiagnostics>;
   restartGboard(): Promise<{ status: string }>;
+  stageImage(sourceUri: string, mimeType: string): Promise<string>;
 }
 
 function bridge() {
@@ -179,4 +180,13 @@ export async function exchangeGboardHistory(entries: GboardHistoryEntry[]) {
     count: result?.published,
   });
   return result;
+}
+
+/** Prepare an app-owned image for a future native Gboard image model hook.
+ * Does not publish or grant URI access by itself.
+ */
+export async function stageGboardImage(sourceUri: string, mimeType: string): Promise<string> {
+  const native = bridge();
+  if (!native) throw new Error('Gboard module unavailable');
+  return traceDiagnostic('gboard', 'image-stage', () => native.stageImage(sourceUri, mimeType));
 }
