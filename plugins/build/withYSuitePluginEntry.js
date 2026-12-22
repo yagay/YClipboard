@@ -22,32 +22,51 @@ function addYSuitePluginEntry(androidManifest) {
         ['YPluginRuntimeProvider', 'ycommon.runtime', 'false'],
         ['YPluginStatusProvider', 'ycommon.plugin.status', 'true'],
         ['YPluginEventProvider', 'ycommon.plugin.events', 'true'],
-    ].map(([name, suffix, exported]) => ({ $: {
-            'android:name': sdk + name, 'android:authorities': '${applicationId}.' + suffix,
-            'android:exported': exported, 'android:grantUriPermissions': 'false',
-        } }));
-    app.provider = [...(app.provider ?? []).filter(p => !providers.some(n => n.$['android:name'] === p.$['android:name'])), ...providers];
-    if (!app.activity?.some(a => a.$['android:name'] === sdk + 'YPluginSettingsActivity')) {
-        app.activity = [...(app.activity ?? []), { $: {
-                    'android:name': sdk + 'YPluginSettingsActivity', 'android:exported': 'true',
-                    'android:label': '@string/yc_settings', 'android:theme': '@android:style/Theme.DeviceDefault',
-                } }];
+    ].map(([name, suffix, exported]) => ({
+        $: {
+            'android:name': sdk + name,
+            'android:authorities': '${applicationId}.' + suffix,
+            'android:exported': exported,
+            'android:grantUriPermissions': 'false',
+        },
+    }));
+    app.provider = [
+        ...(app.provider ?? []).filter((p) => !providers.some((n) => n.$['android:name'] === p.$['android:name'])),
+        ...providers,
+    ];
+    if (!app.activity?.some((a) => a.$['android:name'] === sdk + 'YPluginSettingsActivity')) {
+        app.activity = [
+            ...(app.activity ?? []),
+            {
+                $: {
+                    'android:name': sdk + 'YPluginSettingsActivity',
+                    'android:exported': 'true',
+                    'android:label': '@string/yc_settings',
+                    'android:theme': '@android:style/Theme.DeviceDefault',
+                },
+            },
+        ];
     }
     const manifest = androidManifest.manifest;
     if (!manifest.queries?.length)
         manifest.queries = [{}];
     const queries = manifest.queries[0];
     for (const pkg of ['com.yagay.YSuite', 'com.yagay.YSuite.plugins']) {
-        if (!manifest.queries.some(q => q.package?.some(p => p.$['android:name'] === pkg))) {
+        if (!manifest.queries.some((q) => q.package?.some((p) => p.$['android:name'] === pkg))) {
             queries.package = [...(queries.package ?? []), attr(pkg)];
         }
     }
     entry['meta-data'] = [
-        ...(entry['meta-data'] ?? []).filter((m) => ![ID, PROTOCOL, "com.yagay.ycommon.SDK_VERSION", "com.yagay.ycommon.CAPABILITIES"].includes(m.$['android:name'])),
+        ...(entry['meta-data'] ?? []).filter((m) => ![ID, PROTOCOL, 'com.yagay.ycommon.SDK_VERSION', 'com.yagay.ycommon.CAPABILITIES'].includes(m.$['android:name'])),
         { $: { 'android:name': ID, 'android:value': 'yclipboard' } },
         { $: { 'android:name': PROTOCOL, 'android:value': '1' } },
         { $: { 'android:name': 'com.yagay.ycommon.SDK_VERSION', 'android:value': '0.8.0' } },
-        { $: { 'android:name': 'com.yagay.ycommon.CAPABILITIES', 'android:value': 'sdk-status,locale,events' } },
+        {
+            $: {
+                'android:name': 'com.yagay.ycommon.CAPABILITIES',
+                'android:value': 'sdk-status,locale,events',
+            },
+        },
     ];
     entry['intent-filter'] = [
         ...(entry['intent-filter'] ?? []).filter((filter) => !filter.action?.some((action) => action.$['android:name'] === ACTION)),
