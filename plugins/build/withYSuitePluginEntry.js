@@ -6,7 +6,7 @@ const ACTION = 'com.yagay.ycommon.PLUGIN_ENTRY';
 const ID = 'com.yagay.ycommon.PLUGIN_ID';
 const PROTOCOL = 'com.yagay.ycommon.PLUGIN_PROTOCOL';
 const attr = (name) => ({ $: { 'android:name': name } });
-/** Adds discovery metadata to the existing exported launcher, without changing native runtime. */
+/** Adds the shared runtime to the existing launcher; clipboard data paths remain unchanged. */
 function addYSuitePluginEntry(androidManifest) {
     const activities = (androidManifest.manifest.application?.[0]?.activity ??
         []);
@@ -16,10 +16,38 @@ function addYSuitePluginEntry(androidManifest) {
         throw new Error('YSuite entry requires exactly one existing exported launcher Activity');
     }
     const entry = entries[0];
+    const app = androidManifest.manifest.application[0];
+    const sdk = 'com.yagay.common.sdk.plugin.';
+    const providers = [
+        ['YPluginRuntimeProvider', 'ycommon.runtime', 'false'],
+        ['YPluginStatusProvider', 'ycommon.plugin.status', 'true'],
+        ['YPluginEventProvider', 'ycommon.plugin.events', 'true'],
+    ].map(([name, suffix, exported]) => ({ $: {
+            'android:name': sdk + name, 'android:authorities': '${applicationId}.' + suffix,
+            'android:exported': exported, 'android:grantUriPermissions': 'false',
+        } }));
+    app.provider = [...(app.provider ?? []).filter(p => !providers.some(n => n.$['android:name'] === p.$['android:name'])), ...providers];
+    if (!app.activity?.some(a => a.$['android:name'] === sdk + 'YPluginSettingsActivity')) {
+        app.activity = [...(app.activity ?? []), { $: {
+                    'android:name': sdk + 'YPluginSettingsActivity', 'android:exported': 'true',
+                    'android:label': 'YCommon', 'android:theme': '@android:style/Theme.DeviceDefault',
+                } }];
+    }
+    const manifest = androidManifest.manifest;
+    if (!manifest.queries?.length)
+        manifest.queries = [{}];
+    const queries = manifest.queries[0];
+    for (const pkg of ['com.yagay.YSuite', 'com.yagay.YSuite.plugins']) {
+        if (!manifest.queries.some(q => q.package?.some(p => p.$['android:name'] === pkg))) {
+            queries.package = [...(queries.package ?? []), attr(pkg)];
+        }
+    }
     entry['meta-data'] = [
-        ...(entry['meta-data'] ?? []).filter((m) => ![ID, PROTOCOL].includes(m.$['android:name'])),
+        ...(entry['meta-data'] ?? []).filter((m) => ![ID, PROTOCOL, "com.yagay.ycommon.SDK_VERSION", "com.yagay.ycommon.CAPABILITIES"].includes(m.$['android:name'])),
         { $: { 'android:name': ID, 'android:value': 'yclipboard' } },
         { $: { 'android:name': PROTOCOL, 'android:value': '1' } },
+        { $: { 'android:name': 'com.yagay.ycommon.SDK_VERSION', 'android:value': '0.8.0' } },
+        { $: { 'android:name': 'com.yagay.ycommon.CAPABILITIES', 'android:value': 'sdk-status,locale,events' } },
     ];
     entry['intent-filter'] = [
         ...(entry['intent-filter'] ?? []).filter((filter) => !filter.action?.some((action) => action.$['android:name'] === ACTION)),
@@ -27,8 +55,28 @@ function addYSuitePluginEntry(androidManifest) {
     ];
     return androidManifest;
 }
-const withYSuitePluginEntry = (config) => (0, config_plugins_1.withAndroidManifest)(config, (config) => {
-    config.modResults = addYSuitePluginEntry(config.modResults);
-    return config;
-});
-exports.default = (0, config_plugins_1.createRunOncePlugin)(withYSuitePluginEntry, 'withYSuitePluginEntry', '1.0.0');
+const withYSuitePluginEntry = (config) => {
+    config = (0, config_plugins_1.withAndroidManifest)(config, (config) => {
+        config.modResults = addYSuitePluginEntry(config.modResults);
+        return config;
+    });
+    config = (0, config_plugins_1.withAppBuildGradle)(config, (config) => {
+        const line = "apply from: rootProject.file('../gradle/ycommon-runtime.gradle')";
+        if (config.modResults.language !== 'groovy')
+            throw new Error('YCommon requires Expo Groovy app build');
+        if (!config.modResults.contents.includes(line))
+            config.modResults.contents += '\n' + line + '\n';
+        return config;
+    });
+    return (0, config_plugins_1.withMainActivity)(config, (config) => {
+        const contents = config.modResults.contents;
+        if (config.modResults.language === 'kt' && !contents.includes('attachBaseContext(')) {
+            const match = /class MainActivity\s*:[^{]+\{/;
+            if (!match.test(contents))
+                throw new Error('YCommon could not find Expo MainActivity');
+            config.modResults.contents = contents.replace(match, '$&\n  override fun attachBaseContext(base: android.content.Context) {\n    super.attachBaseContext(com.yagay.common.sdk.plugin.YPluginRuntime.wrap(base))\n  }\n');
+        }
+        return config;
+    });
+};
+exports.default = (0, config_plugins_1.createRunOncePlugin)(withYSuitePluginEntry, 'withYSuitePluginEntry', '1.1.0');

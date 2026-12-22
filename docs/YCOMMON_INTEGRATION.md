@@ -1,0 +1,1 @@
+Pinned YCommon 0.8 runtime is applied by Expo prebuild; the existing clipboard and Gboard data flows are unchanged. Shared settings opt in to language synchronization and same-signed event peers. JS business strings retain their current localization.
