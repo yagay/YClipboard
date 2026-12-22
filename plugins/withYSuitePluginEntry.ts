@@ -55,7 +55,7 @@ export function addYSuitePluginEntry(androidManifest: AndroidConfig.Manifest.And
   if (!app.activity?.some(a => a.$['android:name'] === sdk + 'YPluginSettingsActivity')) {
     app.activity = [...(app.activity ?? []), { $: {
       'android:name': sdk + 'YPluginSettingsActivity', 'android:exported': 'true',
-      'android:label': 'YCommon', 'android:theme': '@android:style/Theme.DeviceDefault',
+      'android:label': '@string/yc_settings', 'android:theme': '@android:style/Theme.DeviceDefault',
     }}];
   }
   const manifest = androidManifest.manifest as unknown as {
