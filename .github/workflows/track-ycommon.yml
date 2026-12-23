@@ -1,0 +1,17 @@
+name: Verify and advance YCommon pin
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '41 4 * * *'
+  push:
+    branches: [main, hardening/track-ycommon]
+    paths: ['.github/workflows/track-ycommon.yml']
+concurrency:
+  group: ycommon-pin-tracking
+  cancel-in-progress: false
+permissions: {}
+jobs:
+  verify:
+    permissions:
+      contents: write
+    uses: yagay/YCommon/.github/workflows/track-consumer.yml@12cff6c6eabce97a4d01b096ad4ae6f6cd57f07f
