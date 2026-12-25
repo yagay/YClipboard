@@ -189,16 +189,18 @@ internal class GboardSpaceSwipe(
                 val old = active[view]
                 if (event.actionMasked == MotionEvent.ACTION_DOWN) {
                     if (old != null) release(view, old, method, false)
-                    val result = chain.proceed()
+                    // Hit-test before native DOWN mutates key state. Never consume DOWN:
+                    // Gboard must still receive it for long press and cursor movement.
                     val p = policy()
-                    if (p.spaceSwipe && event.pointerCount == 1 && result == true) {
+                    val spaceDown = p.spaceSwipe && event.pointerCount == 1 &&
+                        runCatching { isSpace(view, event) }.getOrDefault(false)
+                    val result = chain.proceed()
+                    if (spaceDown && result == true) {
                         runCatching {
-                            if (isSpace(view, event)) {
-                                candidates.incrementAndGet()
-                                if (plan(view, p.spaceSwipeMode, -1f) == null) {
-                                    if (rejected.incrementAndGet() == 1) log("space swipe Chinese/English subtype unavailable; original gesture retained")
-                                    return@runCatching
-                                }
+                            candidates.incrementAndGet()
+                            if (plan(view, p.spaceSwipeMode, -1f) == null) {
+                                if (rejected.incrementAndGet() == 1) log("space swipe Chinese/English subtype unavailable; original gesture retained")
+                                return@runCatching
                                 val item = Gesture(event.x, event.y, event.eventTime, event.getPointerId(0),
                                     p.spaceSwipeDistance * view.resources.displayMetrics.density,
                                     p.spaceSwipeDuration, p.spaceSwipeMode)
@@ -295,13 +297,17 @@ internal class GboardSpaceSwipe(
         if (service.packageName != GboardPolicy.PACKAGE) return null
         val manager = service.getSystemService(InputMethodManager::class.java) ?: return null
         val ime = manager.enabledInputMethodList.singleOrNull { it.packageName == GboardPolicy.PACKAGE } ?: return null
+        val subtypes = manager.getEnabledInputMethodSubtypeList(ime, true)
+            .filter { it.mode.equals("keyboard", ignoreCase = true) && !it.isAuxiliary }
+        // Some Gboard builds return a null/stale current subtype while the
+        // service already has the active subtype. Never guess between layouts.
         val current = manager.currentInputMethodSubtype ?: return null
         val lang = language(current)
         val target = SpaceSwipeRules.target(mode, lang, dx) ?: return null
-        val subtypes = manager.getEnabledInputMethodSubtypeList(ime, true).filter { it.mode == "keyboard" && !it.isAuxiliary }
-        // Never switch to another IME or guess an unconfigured language/layout.
-        if (subtypes.none { language(it) == "zh" } || subtypes.none { language(it) == "en" }) return null
-        val subtype = if (target == lang) current else subtypes.firstOrNull { language(it) == target } ?: return null
+        // Only require the target subtype. Requiring both languages in the
+        // enabled list rejects valid transitions on some Gboard configurations.
+        val subtype = if (target == lang) current else
+            subtypes.firstOrNull { language(it) == target } ?: return null
         return Plan(service, ime.id, subtype, target == lang)
     }
 
