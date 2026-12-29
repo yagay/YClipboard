@@ -1,36 +1,39 @@
-import { recordDiagnostic } from '@/utils/DiagnosticEvents';
 /**
  * Clipboard Monitor
  * 剪贴板监听器 - 监听剪贴板内容变化
  */
 
+import { compareHash } from '@/utils/clipboard/profileId';
+import { waitAsync } from '@/utils/async';
+import { ClipboardReadEvents } from './ClipboardReadEvents';
 import { AppState, Platform } from 'react-native';
 import { LocalClipboard } from './LocalClipboard';
 import { ClipboardContent, ClipboardChangeCallback, ClipboardMonitorOptions } from '@/types';
 import { setTimer, clearTimer } from 'native-timer';
-import { subscribeToPrimaryClipChanges } from 'shizuku-clipboard';
-import { requestedEventProvider } from '@/utils/clipboardProxy';
-import { subscribePrivilegedEvents, type PrivilegedClipboardEvent } from './PrivilegedClipboard';
+import { subscribeToPrimaryClipChanges as subscribeToShizukuClipChanges } from 'shizuku-clipboard';
+import {
+  subscribeToPrimaryClipChanges as subscribeToXposedClipChanges,
+  isXposedModuleActive,
+  isXposedModuleSupported,
+} from 'xposed-clipboard';
+import { isShizukuClipboardRequested, isXposedClipboardRequested } from '@/utils/clipboardProxy';
 import { logStartupPoint, measureStartup } from '@/services/StartupTiming';
+import { recordDiagnostic } from '@/utils/DiagnosticEvents';
 
-const FOREGROUND_VERIFY_MS = 5000;
+type NativeClipboardEventSource = 'xposed' | 'shizuku';
 
 /**
  * 剪贴板监听器类
  */
 export class ClipboardMonitor {
+  readonly reads = new ClipboardReadEvents();
   private clipboardManager: LocalClipboard;
   private callbacks: Set<ClipboardChangeCallback> = new Set();
   private isMonitoring: boolean = false;
   private pollingTimerTag: string | null = null;
   private nativeClipboardListenerCleanup: (() => Promise<void>) | null = null;
+  private nativeClipboardListenerSource: NativeClipboardEventSource | null = null;
   private nativeClipboardListenerReady = false;
-  private foregroundVerificationTimer: ReturnType<typeof setInterval> | null = null;
-  private foregroundSuspended = false;
-  private nativeChangeSequence = 0;
-  private pendingNativeCapture?: PrivilegedClipboardEvent;
-  private eventProvider: 'root' | 'lsposed' | 'shizuku' | null = null;
-  private transportPaused = false;
   private nativeClipboardListenerGeneration = 0;
   private nativeClipboardListenerOperation: Promise<unknown> = Promise.resolve();
   private monitoringGeneration = 0;
@@ -45,12 +48,15 @@ export class ClipboardMonitor {
 
   // 配置选项
   private options: Required<ClipboardMonitorOptions> = {
-    pollingInterval: 1000, // iOS 默认 1 秒轮询
+    pollingInterval: 1000,
   };
 
-  private isChecking: boolean = false;
-  private recheckAfterReconnect = false;
+  // iOS 的自动读取只在真正进入前台时发起一次，系统粘贴授权可能异步返回。
+  private readonly readOncePerForeground = Platform.OS === 'ios';
+  private activeRead?: AbortSignal;
+  private recheckPending = false;
   private checkGeneration: number = 0;
+  private notifiedWhileStopped?: WeakSet<ClipboardChangeCallback>;
 
   constructor(clipboardManager: LocalClipboard, options?: ClipboardMonitorOptions) {
     this.clipboardManager = clipboardManager;
@@ -58,7 +64,7 @@ export class ClipboardMonitor {
     // 注册复制生命周期回调，避免循环引用
     clipboardManager.registerCopyLifecycleCallbacks({
       onBeforeCopy: () => this.pauseMonitoring(),
-      onAfterCopy: () => this.resumeMonitoring(),
+      onAfterCopy: (written) => this.resumeMonitoring(written),
     });
 
     if (options) {
@@ -79,6 +85,10 @@ export class ClipboardMonitor {
     this._bgRunningCheckers.delete(fn);
   }
 
+  private isPausedInBackground(): boolean {
+    return AppState.currentState === 'background' && !this._isBgRunningEnabled();
+  }
+
   /**
    * 开始剪贴板监控。
    */
@@ -89,9 +99,10 @@ export class ClipboardMonitor {
     }
 
     this.isMonitoring = true;
-    await this.startMonitoring();
+    if (!this.readOncePerForeground) {
+      await this.startMonitoring();
+    }
 
-    recordDiagnostic('clipboard', 'start', 'ok');
     console.log('[ClipboardMonitor] Started monitoring');
   }
 
@@ -99,7 +110,9 @@ export class ClipboardMonitor {
    * 启动或恢复剪贴板监控传输层，不检查当前是否已处于监控状态。
    */
   async startMonitoring(): Promise<void> {
-    this.transportPaused = false;
+    if (this.isPausedInBackground()) {
+      return;
+    }
     const generation = ++this.monitoringGeneration;
     // 事件监听在非 Android 平台会直接返回 false，统一回退至轮询。
     const eventListening = await measureStartup('local.installListener', () =>
@@ -124,14 +137,12 @@ export class ClipboardMonitor {
     // 停止轮询
     await this.stopMonitoring();
 
-    recordDiagnostic('clipboard', 'stop', 'ok');
     console.log('[ClipboardMonitor] Stopped monitoring');
   }
 
   async stopMonitoring(): Promise<void> {
-    this.transportPaused = true;
     this.monitoringGeneration++;
-    this.recheckAfterReconnect = false;
+    this.recheckPending = false;
     // 停止轮询与事件监听
     this.checkGeneration++;
     this.stopPolling();
@@ -171,7 +182,6 @@ export class ClipboardMonitor {
    */
   private startPolling(): void {
     this.stopPolling(); // 先停止现有轮询
-    recordDiagnostic('listener', 'poll', 'started');
     console.log('[ClipboardMonitor] Using polling mode');
 
     this.pollingTimerTag = setTimer(
@@ -203,41 +213,63 @@ export class ClipboardMonitor {
     return this.queueNativeListenerOperation(() => this.installNativeClipboardListener(generation));
   }
 
+  /**
+   * 选择原生剪贴板事件来源：优先使用已启用的 Xposed 模块；模块未激活时若同时启用了
+   * Shizuku 则先用 Shizuku，否则保留 Xposed 订阅等待模块恢复，期间由轮询兜底。
+   */
+  private async resolveNativeClipboardEventSource(): Promise<NativeClipboardEventSource | null> {
+    const wantsXposed = await isXposedClipboardRequested();
+    const wantsShizuku = await isShizukuClipboardRequested();
+    if (wantsXposed && isXposedModuleSupported()) {
+      if (wantsShizuku && !(await isXposedModuleActive())) return 'shizuku';
+      return 'xposed';
+    }
+    return wantsShizuku ? 'shizuku' : null;
+  }
+
   private async installNativeClipboardListener(generation: number): Promise<boolean> {
     if (Platform.OS !== 'android') return false;
     const isCurrent = () =>
-      this.isMonitoring &&
-      !this.transportPaused &&
-      generation === this.nativeClipboardListenerGeneration;
+      this.isMonitoring && generation === this.nativeClipboardListenerGeneration;
 
     if (!isCurrent()) return false;
-    if (this.nativeClipboardListenerCleanup) return this.nativeClipboardListenerReady;
-    try {
-      const provider = await requestedEventProvider();
-      if (!provider) return false;
+    const source = await this.resolveNativeClipboardEventSource();
+    if (!isCurrent()) return false;
+    if (!source) return false;
+
+    if (this.nativeClipboardListenerCleanup) {
+      if (this.nativeClipboardListenerSource === source) {
+        return this.nativeClipboardListenerReady;
+      }
+      // 配置在事件源之间切换：先释放旧来源订阅，再订阅新来源。
+      const previousCleanup = this.nativeClipboardListenerCleanup;
+      this.nativeClipboardListenerCleanup = null;
+      this.nativeClipboardListenerSource = null;
+      this.nativeClipboardListenerReady = false;
+      try {
+        await previousCleanup();
+      } catch (e) {
+        console.warn('[ClipboardMonitor] Failed to stop previous event listener:', e);
+      }
       if (!isCurrent()) return false;
-      const subscribe =
-        provider === 'shizuku'
-          ? subscribeToPrimaryClipChanges
-          : (
-              change: (capture?: PrivilegedClipboardEvent) => void,
-              unavailable: () => void,
-              available: () => void
-            ) => subscribePrivilegedEvents(provider, change, unavailable, available);
+    }
+
+    const sourceLabel = source === 'xposed' ? 'Xposed' : 'Shizuku';
+    const provider = source === 'xposed' ? 'lsposed' : 'shizuku';
+    const subscribe =
+      source === 'xposed' ? subscribeToXposedClipChanges : subscribeToShizukuClipChanges;
+    try {
       const cleanup = await subscribe(
-        (capture?: PrivilegedClipboardEvent) => {
+        () => {
           if (!isCurrent()) return;
-          this.nativeChangeSequence++;
-          this.pendingNativeCapture = capture;
-          recordDiagnostic('listener', 'signal', 'changed', { provider });
-          console.log('[ClipboardMonitor] Native primary-clip event:', provider);
-          if (this.isChecking) this.recheckAfterReconnect = true;
-          // Old providers signal only; an authenticated snapshot skips a second read.
+          console.log(`[ClipboardMonitor] ${sourceLabel} primary-clip event received`);
+          // 事件模式没有轮询兜底，异步计算摘要期间的连续变化合并为一次补读。
+          this.recheckPending = true;
           void this.checkClipboard();
         },
         () => {
           if (isCurrent()) {
-            recordDiagnostic('listener', 'subscribe', 'unavailable', { provider });
+            recordDiagnostic('listener', 'subscribe', 'disconnected', { provider });
             this.fallbackToPollingAfterNativeListenerLoss();
           }
         },
@@ -245,11 +277,10 @@ export class ClipboardMonitor {
           if (!isCurrent()) return;
           this.nativeClipboardListenerReady = true;
           this.stopPolling();
-          this.startForegroundVerification(provider);
           recordDiagnostic('listener', 'subscribe', 'connected', { provider });
-          console.log('[ClipboardMonitor] Native primary-clip event listener restored:', provider);
+          console.log(`[ClipboardMonitor] ${sourceLabel} primary-clip event listener restored`);
           // 重新注册不会补发断线期间的事件；已有读取在途时，结束后补读。
-          this.recheckAfterReconnect = true;
+          this.recheckPending = true;
           void this.checkClipboard();
         }
       );
@@ -260,25 +291,29 @@ export class ClipboardMonitor {
         await cleanup();
         return false;
       }
-      this.eventProvider = provider;
       this.nativeClipboardListenerCleanup = cleanup;
+      this.nativeClipboardListenerSource = source;
+      recordDiagnostic(
+        'listener',
+        'subscribe',
+        this.nativeClipboardListenerReady ? 'ok' : 'unavailable',
+        { provider }
+      );
       return this.nativeClipboardListenerReady;
     } catch (e) {
-      recordDiagnostic('listener', 'subscribe', 'failed');
-      console.warn('[ClipboardMonitor] Failed to start native event listener:', e);
+      recordDiagnostic('listener', 'subscribe', 'failed', { provider });
+      console.warn(`[ClipboardMonitor] Failed to start ${sourceLabel} event listener:`, e);
       return false;
     }
   }
 
   private stopNativeClipboardListener(): Promise<void> {
     this.nativeClipboardListenerGeneration++;
-    this.pendingNativeCapture = undefined;
     this.nativeClipboardListenerReady = false;
-    this.stopForegroundVerification();
     return this.queueNativeListenerOperation(async () => {
       const cleanup = this.nativeClipboardListenerCleanup;
       this.nativeClipboardListenerCleanup = null;
-      this.eventProvider = null;
+      this.nativeClipboardListenerSource = null;
       if (!cleanup) return;
       try {
         await cleanup();
@@ -291,55 +326,28 @@ export class ClipboardMonitor {
   private fallbackToPollingAfterNativeListenerLoss(): void {
     // 保留订阅和原生连接需求；只有停止监控或关闭获取开关才注销。
     this.nativeClipboardListenerReady = false;
-    this.pendingNativeCapture = undefined;
-    this.stopForegroundVerification();
     if (this.isMonitoring && !this.pollingTimerTag) {
-      recordDiagnostic('listener', 'poll', 'fallback');
       console.warn('[ClipboardMonitor] Native listener unavailable; falling back to polling');
       this.startPolling();
     }
   }
 
-  private startForegroundVerification(provider: ClipboardMonitor['eventProvider']): void {
-    if (
-      this.foregroundVerificationTimer !== null ||
-      this.foregroundSuspended ||
-      AppState.currentState !== 'active' ||
-      (provider !== 'root' && provider !== 'lsposed')
-    )
-      return;
-    // A connected transport is not proof of event delivery. Verify only in the
-    // foreground, using the configured reader and its existing access policy.
-    this.foregroundVerificationTimer = setInterval(() => {
-      if (
-        !this.foregroundSuspended &&
-        AppState.currentState === 'active' &&
-        this.nativeClipboardListenerReady
-      )
-        void this.checkClipboard(provider);
-    }, FOREGROUND_VERIFY_MS);
-  }
-
-  private stopForegroundVerification(): void {
-    if (this.foregroundVerificationTimer === null) return;
-    clearInterval(this.foregroundVerificationTimer);
-    this.foregroundVerificationTimer = null;
-  }
-
-  /** 配置或 Shizuku 授权变化后，切换事件模式与轮询兜底。 */
+  /** 配置、授权或模块状态变化后，切换事件模式与轮询兜底。 */
   async refreshListeningMode(): Promise<void> {
-    if (!this.isMonitoring || this.transportPaused || Platform.OS !== 'android') return;
+    if (!this.isMonitoring || Platform.OS !== 'android') return;
+    if (this.isPausedInBackground()) {
+      await this.stopMonitoring();
+      return;
+    }
 
     const generation = this.monitoringGeneration;
-    const provider = await requestedEventProvider();
+    const source = await this.resolveNativeClipboardEventSource();
     if (!this.isMonitoring || generation !== this.monitoringGeneration) return;
-    if (provider !== this.eventProvider) {
-      this.checkGeneration++;
+    if (source) {
+      if (await this.startNativeClipboardListener()) return;
+    } else {
       await this.stopNativeClipboardListener();
     }
-    if (!this.isMonitoring || this.transportPaused || generation !== this.monitoringGeneration)
-      return;
-    if (provider && (await this.startNativeClipboardListener())) return;
 
     if (this.isMonitoring && generation === this.monitoringGeneration && !this.pollingTimerTag) {
       this.startPolling();
@@ -349,65 +357,52 @@ export class ClipboardMonitor {
   /**
    * 检查剪贴板内容
    */
-  private async checkClipboard(verificationProvider?: 'root' | 'lsposed'): Promise<void> {
-    if (!this.isMonitoring || this.transportPaused) return;
+  private async checkClipboard(): Promise<void> {
+    if (!this.isMonitoring) return;
     // 互斥锁：如果上一次检查还在进行中（大图片 hash 计算耗时），跳过本次
-    if (this.isChecking) return;
-    this.isChecking = true;
-    this.recheckAfterReconnect = false;
+    if (this.activeRead) {
+      return;
+    }
+    const signal = this.reads.signal;
+    this.activeRead = signal;
+    this.recheckPending = false;
     const gen = this.checkGeneration;
-    const changeSequence = this.nativeChangeSequence;
-    const capture = this.pendingNativeCapture;
-    this.pendingNativeCapture = undefined;
     try {
-      if (capture?.kind === 'blocked') {
-        recordDiagnostic('clipboard', 'detect', 'blocked');
-        return;
-      }
-      if (capture?.kind === 'empty') {
-        // A callback's empty snapshot is not authoritative: the Root listener
-        // may have observed a change before the content snapshot was readable.
-        // Re-read through the configured providers rather than dropping the event.
-        recordDiagnostic('clipboard', 'detect', 'fallback');
-      }
-      const content = await measureStartup('local.readContent', () =>
-        capture?.kind === 'text'
-          ? this.clipboardManager.getTextContentFromString(capture.text)
-          : this.clipboardManager.getClipboardContent(true)
+      const content = await waitAsync(
+        measureStartup('local.readContent', () =>
+          this.clipboardManager.getClipboardContent(signal)
+        ),
+        signal
       );
 
       // 如果在 getClipboardContent 期间 setLastContent 被调用，丢弃本次结果
-      if (
-        gen !== this.checkGeneration ||
-        (capture !== undefined && changeSequence !== this.nativeChangeSequence) ||
-        (verificationProvider && (this.foregroundSuspended || AppState.currentState !== 'active'))
-      )
+      if (gen !== this.checkGeneration || signal.aborted) {
         return;
+      }
 
+      this.reads.publish(content);
       if (!content) {
-        recordDiagnostic('clipboard', 'detect', 'empty');
         return;
       }
 
       // 检查内容是否发生变化
       if (this.hasContentChanged(content)) {
         logStartupPoint('local.firstContent', { type: content.type, hasData: content.hasData });
-        if (verificationProvider && changeSequence === this.nativeChangeSequence) {
-          recordDiagnostic('listener', 'signal', 'silent', { provider: verificationProvider });
-        }
-        recordDiagnostic('clipboard', 'detect', 'changed', { type: content.type });
         this.lastContent = content;
         this.notifyCallbacks(content);
-      } else {
-        recordDiagnostic('clipboard', 'detect', 'unchanged', { type: content.type });
+      } else if (this.notifiedWhileStopped) {
+        this.notifyCallbacks(content, this.notifiedWhileStopped);
       }
+      this.notifiedWhileStopped = undefined;
     } catch (error) {
-      recordDiagnostic('clipboard', 'read', 'failed');
+      if (signal.aborted) {
+        return;
+      }
       console.error('[ClipboardMonitor] Failed to check clipboard:', error);
     } finally {
-      this.isChecking = false;
-      if (this.recheckAfterReconnect) {
-        this.recheckAfterReconnect = false;
+      this.activeRead = undefined;
+      if (this.recheckPending) {
+        this.recheckPending = false;
         void this.checkClipboard();
       }
     }
@@ -423,12 +418,12 @@ export class ClipboardMonitor {
 
     // 优先使用 localClipboardHash 比较（用于本地变化检测）
     if (newContent.localClipboardHash && this.lastContent.localClipboardHash) {
-      return newContent.localClipboardHash !== this.lastContent.localClipboardHash;
+      return !compareHash(newContent.localClipboardHash, this.lastContent.localClipboardHash);
     }
 
     // 回退到 profileHash 比较
     if (newContent.profileHash && this.lastContent.profileHash) {
-      return newContent.profileHash !== this.lastContent.profileHash;
+      return !compareHash(newContent.profileHash, this.lastContent.profileHash);
     }
 
     // 比较类型和文本
@@ -447,8 +442,12 @@ export class ClipboardMonitor {
    * 通知所有回调（带防抖）
    * 使用 native-timer 替代 JS setTimeout，确保 Android 后台也能可靠触发
    */
-  private notifyCallbacks(content: ClipboardContent): void {
+  private notifyCallbacks(
+    content: ClipboardContent,
+    alreadyNotified?: WeakSet<ClipboardChangeCallback>
+  ): void {
     this.callbacks.forEach((callback) => {
+      if (alreadyNotified?.has(callback)) return;
       try {
         callback(content);
       } catch (error) {
@@ -466,8 +465,6 @@ export class ClipboardMonitor {
    * 若后台上传未启用，暂停轮询以节省资源。
    */
   async handleBackground(): Promise<void> {
-    this.foregroundSuspended = true;
-    this.stopForegroundVerification();
     if (!this._isBgRunningEnabled()) {
       console.log('[ClipboardMonitor] Background upload disabled, pausing monitoring');
       await this.stopMonitoring();
@@ -479,21 +476,17 @@ export class ClipboardMonitor {
    * 立即触发一次检查；只有轮询计时器和事件监听都不存在时才恢复监控。
    */
   handleForeground(): void {
-    this.foregroundSuspended = false;
-    if (this.isMonitoring) {
-      if (this.nativeClipboardListenerReady) this.startForegroundVerification(this.eventProvider);
-      if (!this.transportPaused) {
-        if (this.isChecking) this.recheckAfterReconnect = true;
-        const provider = this.eventProvider;
-        void this.checkClipboard(
-          this.nativeClipboardListenerReady && (provider === 'root' || provider === 'lsposed')
-            ? provider
-            : undefined
-        );
-      }
-      if (!this.pollingTimerTag && !this.nativeClipboardListenerCleanup) {
-        void this.startMonitoring();
-      }
+    if (!this.isMonitoring) return;
+    if (this.activeRead && (this.readOncePerForeground || this.activeRead.aborted)) {
+      this.recheckPending = true;
+    }
+    void this.checkClipboard();
+    if (
+      !this.readOncePerForeground &&
+      !this.pollingTimerTag &&
+      !this.nativeClipboardListenerCleanup
+    ) {
+      void this.startMonitoring();
     }
   }
 
@@ -515,7 +508,6 @@ export class ClipboardMonitor {
    * 手动更新上次已知内容，防止监听器将外部设置的剪贴板内容误判为用户新复制
    */
   async setLastContent(content: ClipboardContent): Promise<void> {
-    this.pendingNativeCapture = undefined;
     this.checkGeneration++; // 使正在进行的 checkClipboard 结果失效
     this.lastContent = content;
   }
@@ -534,18 +526,27 @@ export class ClipboardMonitor {
    * 同时立即触发一次检查，不必等待下一个周期。
    * 后台且后台上传未启用时，不恢复监控（避免后台写入剪贴板后误重启）。
    */
-  async resumeMonitoring(): Promise<void> {
-    if (!this.isMonitoring) return;
-
+  async resumeMonitoring(written?: ClipboardContent): Promise<void> {
     // 后台且后台上传未启用时，不恢复任何监控。
     const currentState = AppState.currentState;
-    if (
-      (currentState === 'background' || currentState === 'inactive') &&
-      !this._isBgRunningEnabled()
-    ) {
+    const pausedInBackground =
+      (currentState === 'background' ||
+        (currentState === 'inactive' && !this.readOncePerForeground)) &&
+      !this._isBgRunningEnabled();
+    if (this.isMonitoring && pausedInBackground && !this.readOncePerForeground) {
       return;
     }
 
+    if (written) {
+      this.reads.publish(written);
+    }
+    if (written && this.hasContentChanged(written)) {
+      await this.setLastContent(written);
+      this.notifiedWhileStopped =
+        this.isMonitoring && !pausedInBackground ? undefined : new WeakSet(this.callbacks);
+      this.notifyCallbacks(written);
+    }
+    if (!this.isMonitoring || this.readOncePerForeground) return;
     await this.startMonitoring();
   }
 

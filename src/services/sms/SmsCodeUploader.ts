@@ -43,6 +43,8 @@ export interface SmsCodeUploaderDependencies {
   calculateHash(text: string): string;
   updateNotification(text: string): void;
   notifyUploadSucceeded(code: string): void;
+  /** 可选：通过 SystemUI 引擎上传（返回是否已受理）。选中引擎实现时不再执行应用内上传。 */
+  uploadViaEngine?: (code: string) => Promise<boolean>;
 }
 
 interface ErrorDetails {
@@ -158,6 +160,34 @@ async function executeSmsCodeUpload(
     if (!config.enableSmsForwarding) {
       log('info', 'skipped reason=sms-forwarding-disabled');
       return { status: 'skipped', reason: 'disabled' };
+    }
+
+    // 不同实现通过选项切换：选中 SystemUI 引擎时只走引擎，不再同时执行应用内上传。
+    if (config.smsUploadImplementation === 'engine') {
+      if (!deps.uploadViaEngine) {
+        log('error', 'engine upload implementation unavailable');
+        return { status: 'failed', stage: 'upload', error: 'engine_unavailable' };
+      }
+      try {
+        updateNotification(`正在上传验证码：${code}`);
+        const accepted = await deps.uploadViaEngine(code);
+        if (!accepted) {
+          log('error', 'engine upload not accepted');
+          updateNotification(`验证码上传失败: ${code}\nSystemUI 引擎不可用`);
+          return { status: 'failed', stage: 'upload', error: 'engine_unavailable' };
+        }
+        log('info', 'uploaded via SystemUI engine');
+        try {
+          deps.notifyUploadSucceeded(code);
+        } catch (error) {
+          log('warn', `success notification failed error=${formatError(error)}`, error);
+        }
+        return { status: 'uploaded', attempts: 1 };
+      } catch (error) {
+        const errorText = formatError(error);
+        log('error', `engine upload failed error=${errorText}`, error);
+        return { status: 'failed', stage: 'upload', error: errorText };
+      }
     }
 
     const profile: ProfileDto = {

@@ -1,11 +1,7 @@
-import { recordDiagnostic } from '@/utils/DiagnosticEvents';
 import { AppState, Platform } from 'react-native';
 import * as overlayModule from 'clipboard-overlay';
 import { setTimer, clearTimer } from 'native-timer';
 import { configService } from '../ConfigService';
-import { providerOrder } from '../clipboard/ProviderPolicy';
-import { runtimePolicy } from '../BackgroundRuntimePolicy';
-import type { AppConfig } from '@/types/storage';
 import { OverlayLifecycle } from './overlayLifecycle';
 
 const IDLE_TIMER_TAG = 'clipboard_overlay_idle';
@@ -24,16 +20,6 @@ const lifecycle = new OverlayLifecycle({
   onError: (error) => console.warn('[OverlayManager] Failed to update overlay:', error),
 });
 
-function effectiveOverlayConfig(config: AppConfig) {
-  const runtime = runtimePolicy(config);
-  return {
-    ...config,
-    enableClipboardOverlay: providerOrder(config).includes('overlay'),
-    enableOverlayKeepAlive: runtime.overlayKeepAlive,
-    enableStartupOverlay: runtime.startupOverlay,
-  };
-}
-
 let configRevision = 0;
 let initialized: Promise<void> | null = null;
 
@@ -41,7 +27,7 @@ if (Platform.OS === 'android') {
   void lifecycle.setForeground(AppState.currentState === 'active');
   configService.subscribe((config) => {
     configRevision += 1;
-    void lifecycle.updateConfig(effectiveOverlayConfig(config));
+    void lifecycle.updateConfig(config);
   });
   AppState.addEventListener('change', (state) => {
     void lifecycle.setForeground(state === 'active');
@@ -55,8 +41,7 @@ async function initialize(): Promise<void> {
       .getConfig()
       .then(async (config) => {
         // 不让较早的异步读取覆盖配置订阅已收到的新值。
-        if (revision === configRevision)
-          await lifecycle.updateConfig(effectiveOverlayConfig(config));
+        if (revision === configRevision) await lifecycle.updateConfig(config);
       })
       .catch((error) => {
         initialized = null;
@@ -81,11 +66,8 @@ export async function acquireClipboardOverlay(): Promise<(() => Promise<void>) |
   if (Platform.OS !== 'android') return null;
   try {
     await initialize();
-    const result = await lifecycle.acquireClipboard();
-    recordDiagnostic('overlay', 'read', result ? 'ok' : 'unavailable', { provider: 'overlay' });
-    return result;
+    return await lifecycle.acquireClipboard();
   } catch (error) {
-    recordDiagnostic('overlay', 'read', 'failed', { provider: 'overlay' });
     console.warn('[OverlayManager] Failed to acquire clipboard overlay:', error);
     return null;
   }
@@ -95,9 +77,7 @@ export async function acquireClipboardOverlay(): Promise<(() => Promise<void>) |
 export async function acquireStartupOverlay(): Promise<(() => Promise<void>) | null> {
   if (Platform.OS !== 'android') return null;
   await initialize();
-  const release = await lifecycle.acquireStartup();
-  recordDiagnostic('overlay', 'start', release ? 'ok' : 'unavailable', { provider: 'overlay' });
-  return release;
+  return lifecycle.acquireStartup();
 }
 
 /** Runtime 空闲时释放剪贴板占用，保活占用由 Headless 会话独立释放。 */

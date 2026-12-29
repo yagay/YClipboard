@@ -3,6 +3,7 @@
  * 监听本地剪贴板变化并写入历史记录，无需服务器配置。
  */
 
+import { compareHash } from '@/utils/clipboard/profileId';
 import type { ClipboardContent } from '@/types/clipboard';
 import { clipboardMonitor } from '../clipboard/ClipboardMonitor';
 import { loadLastTrackedHash, saveLastTrackedHash } from './lastTrackedHashStorage';
@@ -11,8 +12,6 @@ import { historyService } from './HistoryService';
 export class HistoryTracker {
   private _clipboardCallback: ((content: ClipboardContent) => Promise<void>) | null = null;
   private lastTrackedHash: string | null = null;
-  private pending: Promise<void> = Promise.resolve();
-  private initialized = false;
 
   /**
    * 开始追踪本地剪贴板内容变化并添加到历史记录。
@@ -21,39 +20,31 @@ export class HistoryTracker {
   startTracking(): void {
     if (this._clipboardCallback) return;
 
-    // Drain changes in order, including changes observed during initialization.
-    if (!this.initialized) {
-      this.initialized = true;
-      this.pending = loadLastTrackedHash()
-        .then((hash) => {
-          this.lastTrackedHash = hash;
-        })
-        .catch(() => {});
-    }
-
-    const callback = (content: ClipboardContent): Promise<void> => {
-      const write = this.pending.then(async () => {
-        const hash = content.localClipboardHash ?? content.profileHash ?? null;
-        if (hash && hash === this.lastTrackedHash) return;
-
-        try {
-          try {
-            await historyService.addLocalContent(content);
-          } catch {
-            // A transient failure must not poison the deduplication cursor.
-            await historyService.addLocalContent(content);
-          }
-        } catch {
-          console.error('[HistoryTracker] Local history write failed after retry');
-          return;
-        }
-
+    // 异步加载持久化 hash，初始化完成前 lastTrackedHash 为 null，
+    // 第一次变化会写入历史（HistoryStorage.addItem 幂等去重）
+    loadLastTrackedHash()
+      .then((hash) => {
         this.lastTrackedHash = hash;
-        await saveLastTrackedHash(content);
-      });
-      // A storage failure must not leave future clipboard changes blocked.
-      this.pending = write.catch(() => {});
-      return this.pending;
+      })
+      .catch(() => {});
+
+    const callback = async (content: ClipboardContent): Promise<void> => {
+      // hash 去重：与上次记录的 hash 相同则跳过
+      const currentHash = content.localClipboardHash ?? content.profileHash ?? null;
+      if (compareHash(currentHash, this.lastTrackedHash)) {
+        return;
+      }
+
+      this.lastTrackedHash = currentHash;
+
+      // 持久化 hash
+      saveLastTrackedHash(content);
+
+      try {
+        await historyService.addLocalContent(content);
+      } catch (e) {
+        console.error('[HistoryTracker] Failed to add clipboard change to history:', e);
+      }
     };
 
     this._clipboardCallback = callback;

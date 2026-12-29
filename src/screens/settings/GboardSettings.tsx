@@ -6,7 +6,7 @@ import {
   SettingSwitch,
 } from '@/components/settings';
 import { useFocusEffect } from '@react-navigation/native';
-import React, { useCallback, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { Alert } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import {
@@ -125,39 +125,26 @@ export const GboardSettings = ({ showMessage }: SettingsModuleProps) => {
   };
 
   const restartKeyboard = () => {
-    Alert.alert(
-      t('settings.gboardRestart', { defaultValue: '重启 Gboard' }),
-      t('settings.gboardRestartConfirm', {
-        defaultValue: '键盘会暂时关闭。重新打开键盘后，LSPosed 将重新加载 Hook。不会清除键盘数据。',
-      }),
-      [
-        { text: t('common.cancel'), style: 'cancel' },
-        {
-          text: t('settings.gboardRestart', { defaultValue: '重启 Gboard' }),
-          onPress: () =>
-            void perform(async () => {
-              const result = await restartGboard();
-              if (!active.current) return;
-              const ok = result.status === 'ok';
-              showMessageRef.current(
-                ok
-                  ? t('settings.gboardRestartSuccess', {
-                      defaultValue: 'Gboard 已停止，重新打开键盘以加载 Hook',
-                    })
-                  : t('settings.gboardRestartFailed', {
-                      defaultValue: '重启失败，请检查 Root 权限和 LSPosed 作用域',
-                    }) +
-                      ' (' +
-                      result.status +
-                      ')',
-                ok ? 'success' : 'error'
-              );
-              setStatus(await getGboardStatus());
-              setDiagnostics({ status: 'unavailable' });
-            }),
-        },
-      ]
-    );
+    Alert.alert(t('settings.gboardRestart'), t('settings.gboardRestartConfirm'), [
+      { text: t('common.cancel'), style: 'cancel' },
+      {
+        text: t('settings.gboardRestart'),
+        onPress: () =>
+          void perform(async () => {
+            const result = await restartGboard();
+            if (!active.current) return;
+            const ok = result.status === 'ok';
+            showMessageRef.current(
+              ok
+                ? t('settings.gboardRestartSuccess')
+                : t('settings.gboardRestartFailed') + ' (' + result.status + ')',
+              ok ? 'success' : 'error'
+            );
+            setStatus(await getGboardStatus());
+            setDiagnostics({ status: 'unavailable' });
+          }),
+      },
+    ]);
   };
 
   const showPreview = () =>
@@ -233,11 +220,9 @@ export const GboardSettings = ({ showMessage }: SettingsModuleProps) => {
           loading={busy}
         />
         <SettingAction
-          label={t('settings.gboardRestart', { defaultValue: '重启 Gboard' })}
-          description={t('settings.gboardRestartDesc', {
-            defaultValue: '重新启动键盘进程以加载最新 Hook，不清除数据',
-          })}
-          buttonText={t('settings.gboardRestart', { defaultValue: '重启 Gboard' })}
+          label={t('settings.gboardRestart')}
+          description={t('settings.gboardRestartDesc')}
+          buttonText={t('settings.gboardRestart')}
           onPress={restartKeyboard}
           disabled={busy || !status.installed || !status.scoped}
           loading={busy}

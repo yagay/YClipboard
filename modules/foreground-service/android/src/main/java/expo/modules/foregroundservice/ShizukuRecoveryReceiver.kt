@@ -8,22 +8,10 @@ import android.os.Looper
 import android.os.SystemClock
 import expo.modules.nativeutil.NativeLogger
 
-/** Authorized recovery. Opted-in sessions promote the service before loading Headless. */
+/** 外部恢复只进入 Headless；前台服务及悬浮窗由 JS 子系统自行管理。 */
 class ShizukuRecoveryReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != ShizukuRecovery.ACTION || !ShizukuRecovery.isAllowed(context, intent)) return
-        if (IndependentBackgroundPolicy.isAllowed(context)) {
-            try {
-                val accepted = SyncForegroundService.requestIndependentStart(context)
-                NativeLogger.diagnostic("recovery", "recover", if (accepted) "started" else "skipped")
-                NativeLogger.i("ShizukuRecovery", "Independent recovery requested=$accepted")
-            } catch (error: Exception) {
-                NativeLogger.diagnostic("recovery", "recover", "failed")
-                NativeLogger.e("ShizukuRecovery", "Cannot start independent foreground sync", error)
-                ShizukuRecovery.notifyRuntimeFailed()
-            }
-            return
-        }
         val pending = goAsync()
         val startedAt = SystemClock.elapsedRealtime()
         try {

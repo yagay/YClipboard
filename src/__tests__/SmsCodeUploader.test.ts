@@ -176,4 +176,40 @@ describe('SmsCodeUploader', () => {
       ])
     );
   });
+
+  it('配置为引擎实现且引擎受理时不走应用内上传', async () => {
+    const uploadViaEngine = jest.fn(async () => true);
+    const h = createHarness({
+      uploadViaEngine,
+      loadConfig: jest.fn(async () => ({
+        ...createConfig(),
+        smsUploadImplementation: 'engine' as const,
+      })),
+    });
+
+    const result = await h.uploader.upload({ from: '10086', body: '验证码 123456' });
+
+    expect(result).toEqual({ status: 'uploaded', attempts: 1 });
+    expect(uploadViaEngine).toHaveBeenCalledWith('123456');
+    expect(h.deps.getAPIClient).not.toHaveBeenCalled();
+    expect(h.deps.notifyUploadSucceeded).toHaveBeenCalledWith('123456');
+  });
+
+  it('引擎实现未受理时直接失败且不再执行应用内上传', async () => {
+    const uploadViaEngine = jest.fn(async () => false);
+    const h = createHarness({
+      uploadViaEngine,
+      loadConfig: jest.fn(async () => ({
+        ...createConfig(),
+        smsUploadImplementation: 'engine' as const,
+      })),
+    });
+
+    const result = await h.uploader.upload({ from: '10086', body: '验证码 123456' });
+
+    expect(result).toEqual({ status: 'failed', stage: 'upload', error: 'engine_unavailable' });
+    expect(uploadViaEngine).toHaveBeenCalledWith('123456');
+    expect(h.deps.getAPIClient).not.toHaveBeenCalled();
+    expect(h.putClipboard).not.toHaveBeenCalled();
+  });
 });

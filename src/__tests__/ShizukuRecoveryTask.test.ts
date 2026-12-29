@@ -1,9 +1,5 @@
 import { Platform } from 'react-native';
 import { setRecoveryEnabled } from 'shizuku-clipboard';
-import {
-  setRootRecoveryEnabled,
-  setLsposedRecoveryEnabled,
-} from '../services/clipboard/PrivilegedClipboard';
 import { getStopReason } from 'foreground-service';
 import { ShizukuRecoveryTask } from '../longRunningTask/ShizukuRecoveryTask';
 import { configService } from '../services/ConfigService';
@@ -11,10 +7,6 @@ import { backgroundRuntimeState } from '../services/BackgroundRuntimeState';
 import { DEFAULT_APP_CONFIG, type AppConfig } from '../types/storage';
 
 jest.mock('react-native', () => ({ Platform: { OS: 'android' } }));
-jest.mock('../services/clipboard/PrivilegedClipboard', () => ({
-  setRootRecoveryEnabled: jest.fn(),
-  setLsposedRecoveryEnabled: jest.fn(),
-}));
 jest.mock('shizuku-clipboard', () => ({ setRecoveryEnabled: jest.fn() }));
 jest.mock('foreground-service', () => ({ getStopReason: jest.fn() }));
 jest.mock('../services/ConfigService', () => ({
@@ -190,83 +182,4 @@ it('old idle cleanup cannot revoke a newly started watch', async () => {
   await cleanup;
   expect(setRecoveryEnabled).toHaveBeenCalledTimes(1);
   expect(setRecoveryEnabled).toHaveBeenLastCalledWith(true);
-});
-
-it('Root daemon policy is independent of clipboard access and revokes Shizuku', async () => {
-  (configService.getConfig as jest.Mock).mockResolvedValue({
-    ...enabledConfig,
-    backgroundRuntimeMode: 'root',
-    enableShizukuRecovery: false,
-    clipboardAccessMode: 'lsposed',
-  });
-  await task.start();
-  expect(setRecoveryEnabled).toHaveBeenLastCalledWith(false);
-  expect(setRootRecoveryEnabled).toHaveBeenLastCalledWith(true);
-  changed({ ...enabledConfig, backgroundRuntimeMode: 'foreground' });
-  expect(setRootRecoveryEnabled).toHaveBeenLastCalledWith(false);
-  expect(setRecoveryEnabled).toHaveBeenLastCalledWith(false);
-});
-
-it('Root daemon revokes capability on temporary stop', async () => {
-  (configService.getConfig as jest.Mock).mockResolvedValue({
-    ...enabledConfig,
-    backgroundRuntimeMode: 'root',
-  });
-  await task.start();
-  jest.mocked(backgroundRuntimeState.isTempDisabled).mockReturnValue(true);
-  stateChanged();
-  expect(setRootRecoveryEnabled).toHaveBeenLastCalledWith(false);
-});
-
-it('explicit Shizuku runtime does not depend on saved legacy recovery toggle', async () => {
-  (configService.getConfig as jest.Mock).mockResolvedValue({
-    ...enabledConfig,
-    backgroundRuntimeMode: 'shizuku',
-    enableShizukuRecovery: false,
-  });
-  await task.start();
-  expect(setRecoveryEnabled).toHaveBeenLastCalledWith(true);
-  changed({ ...enabledConfig, backgroundRuntimeMode: 'foreground' });
-  expect(setRecoveryEnabled).toHaveBeenLastCalledWith(false);
-});
-
-it('automatically arms Root for real background sync and disarms it on LSPosed selection or pause', async () => {
-  const rootConfig: AppConfig = {
-    ...enabledConfig,
-    backgroundRuntimeMode: 'auto',
-    clipboardAccessMode: 'root',
-    enableBackgroundUpload: false,
-    enableBackgroundDownload: false,
-  };
-  jest.mocked(configService.getConfig).mockResolvedValue(rootConfig);
-  await task.start();
-  expect(setRootRecoveryEnabled).toHaveBeenLastCalledWith(false);
-  expect(setRecoveryEnabled).toHaveBeenLastCalledWith(false);
-  const active = { ...rootConfig, enableBackgroundUpload: true };
-  changed(active);
-  expect(setRootRecoveryEnabled).toHaveBeenLastCalledWith(true);
-  changed({ ...active, clipboardAccessMode: 'lsposed' });
-  expect(setRootRecoveryEnabled).toHaveBeenLastCalledWith(false);
-  expect(setRecoveryEnabled).toHaveBeenLastCalledWith(false);
-  changed(active);
-  expect(setRootRecoveryEnabled).toHaveBeenLastCalledWith(true);
-  jest.mocked(backgroundRuntimeState.isTempDisabled).mockReturnValue(true);
-  stateChanged();
-  expect(setRootRecoveryEnabled).toHaveBeenLastCalledWith(false);
-});
-
-it('arms only the SystemUI guardian for LSPosed notification-only background operation', async () => {
-  (configService.getConfig as jest.Mock).mockResolvedValue({
-    ...enabledConfig,
-    backgroundRuntimeMode: 'auto',
-    clipboardAccessMode: 'lsposed',
-    showRemoteClipboardNotification: true,
-  });
-  await task.start();
-  expect(setLsposedRecoveryEnabled).toHaveBeenLastCalledWith(true);
-  expect(setRootRecoveryEnabled).toHaveBeenLastCalledWith(false);
-  expect(setRecoveryEnabled).toHaveBeenLastCalledWith(false);
-  jest.mocked(backgroundRuntimeState.isTempDisabled).mockReturnValue(true);
-  stateChanged();
-  expect(setLsposedRecoveryEnabled).toHaveBeenLastCalledWith(false);
 });

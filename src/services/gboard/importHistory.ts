@@ -1,5 +1,6 @@
 import { recordDiagnostic } from '@/utils/DiagnosticEvents';
-/** Gboard text history import, explicit user actions only. Uses existing SyncClipboard hash identity. */
+
+/** Gboard 文本历史导入：仅由用户显式操作触发，使用现有 SyncClipboard 文本哈希去重。 */
 interface ImportDependencies {
   hash: (text: string) => Promise<string>;
   exists: (hash: string) => Promise<boolean>;

@@ -18,11 +18,11 @@ export async function loadLastTrackedHash(): Promise<string | null> {
   return null;
 }
 
-export async function saveLastTrackedHash(content: ClipboardContent): Promise<void> {
+export function saveLastTrackedHash(content: ClipboardContent): void {
   const hash = content.localClipboardHash ?? content.profileHash ?? null;
   if (!hash) return;
 
-  await AsyncStorage.setItem(
+  AsyncStorage.setItem(
     STORAGE_KEYS.HISTORY_TRACKER_LAST_HASH,
     JSON.stringify({
       localClipboardHash: content.localClipboardHash,

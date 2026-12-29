@@ -45,9 +45,7 @@ class ForegroundServiceModule : Module() {
 
         Function("stopService") {
             val context = appContext.reactContext ?: return@Function false
-            if (!(ServiceRuntimeSession.hasFailedStartup() && SyncForegroundService.retainNativeReception(context))) {
-                SyncForegroundService.requestStop(context)
-            }
+            SyncForegroundService.requestStop(context)
             true
         }
 
@@ -58,14 +56,6 @@ class ForegroundServiceModule : Module() {
         Function("setTileRecoveryEnabled") { enabled: Boolean ->
             appContext.reactContext?.let { ServiceRuntimeSession.setTileRecoveryEnabled(it, enabled) }
         }
-
-        Function("setIndependentBackgroundEnabled") { enabled: Boolean ->
-            appContext.reactContext?.let { IndependentBackgroundPolicy.setEnabled(it, enabled) }
-        }
-
-        AsyncFunction("cancelIndependentStartup") { sessionId: String ->
-            ServiceRuntimeSession.cancelIndependentStartup(sessionId)
-        }.runOnQueue(Queues.MAIN)
 
         AsyncFunction("startHeadlessRuntime") {
             val context = appContext.reactContext ?: return@AsyncFunction null

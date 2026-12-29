@@ -4,33 +4,28 @@ import {
   SettingsSection,
   SettingSwitch,
 } from '@/components/settings';
+import { ENABLE_BUILTIN_UPDATE } from '@/constants';
 import { useStatisticsRecords } from '@/hooks/useStatisticsRecords';
 import { useSyncedState } from '@/hooks/useSyncedState';
 import { useTheme } from '@/hooks/useTheme';
-import { modePermissionRequirements } from '@/services/BackgroundRuntimePolicy';
 import { configService } from '@/services/ConfigService';
 import { formatLifetimeRecord } from '@/services/statistics/statisticsFormatting';
 import { useSettingsStore } from '@/stores';
 import { MAX_STATISTICS_RECORDS, useStatisticsStore } from '@/stores/statisticsStore';
 import { extractVerificationCode } from '@/tasks/SmsUploadTask';
-import {
-  saveLogsToFile,
-  saveDiagnosticBundle,
-  getRecentDiagnosticEvents,
-  setLogLevel as setLoggerLogLevel,
-  type LogLevel,
-} from '@/utils';
+import { exportLogs, setLogLevel as setLoggerLogLevel, type LogLevel } from '@/utils';
+import { localClipboard } from '@/services/clipboard/LocalClipboard';
 import { getDiagnosticSnapshot } from '@/services/diagnostics/DiagnosticSnapshot';
-import * as Clipboard from 'expo-clipboard';
-import React, { useEffect, useRef, useState } from 'react';
+import { exportDiagnostics } from '@/services/diagnostics/DiagnosticExport';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Alert,
   FlatList,
   Modal,
   Platform,
-  StyleSheet,
   ScrollView,
+  StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
@@ -78,10 +73,24 @@ export const LogsAndDebugSettings = ({ showMessage }: SettingsModuleProps) => {
   }, [config?.debugMode]);
 
   const [isExportingLogs, setIsExportingLogs] = useState<boolean>(false);
-  const [diagnosticText, setDiagnosticText] = useState<string | null>(null);
-  const [isLoadingDiagnostics, setIsLoadingDiagnostics] = useState(false);
+  const [isSavingLogs, setIsSavingLogs] = useState(false);
+
+  const [isExportingDiagnostics, setIsExportingDiagnostics] = useState(false);
+  const [isSavingDiagnostics, setIsSavingDiagnostics] = useState(false);
+  const [diagnosticSnapshot, setDiagnosticSnapshot] = useState('');
+  const [showDiagnosticModal, setShowDiagnosticModal] = useState(false);
 
   const exportLogsAbortControllerRef = useRef<AbortController | null>(null);
+  const exportDiagnosticsAbortControllerRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      exportLogsAbortControllerRef.current?.abort();
+      exportLogsAbortControllerRef.current = null;
+      exportDiagnosticsAbortControllerRef.current?.abort();
+      exportDiagnosticsAbortControllerRef.current = null;
+    };
+  }, []);
 
   // 处理切换调试模式
   const handleToggleDebugMode = async (enabled: boolean) => {
@@ -174,7 +183,7 @@ export const LogsAndDebugSettings = ({ showMessage }: SettingsModuleProps) => {
   // 复制所有记录，列表本身按需渲染，避免一次渲染一万条文本。
   const handleCopyStatistics = async () => {
     try {
-      await Clipboard.setStringAsync(
+      await localClipboard.copyText(
         useStatisticsStore.getState().getStatisticsText(statisticsFormatting)
       );
       setShowStatsModal(false);
@@ -185,9 +194,8 @@ export const LogsAndDebugSettings = ({ showMessage }: SettingsModuleProps) => {
   };
 
   // 导出日志
-  const handleExportLogs = async (raw = false) => {
-    if (isExportingLogs) {
-      exportLogsAbortControllerRef.current?.abort();
+  const runExport = async (action: 'save' | 'share') => {
+    if (exportLogsAbortControllerRef.current) {
       return;
     }
 
@@ -196,10 +204,14 @@ export const LogsAndDebugSettings = ({ showMessage }: SettingsModuleProps) => {
     setIsExportingLogs(true);
 
     try {
-      if (raw) await saveLogsToFile(abortController.signal);
-      else await saveDiagnosticBundle(await getDiagnosticSnapshot(), abortController.signal);
-      showMessage(t('settings.logsSaved'), 'success');
+      await exportLogs(action, abortController.signal, () => setIsSavingLogs(true));
+      if (action === 'save' && exportLogsAbortControllerRef.current) {
+        showMessage(t('settings.logsSaved'), 'success');
+      }
     } catch (error) {
+      if (!exportLogsAbortControllerRef.current) {
+        return;
+      }
       if (error instanceof Error && error.name === 'AbortError') {
         showMessage(t('settings.exportCanceled'), 'info');
       } else {
@@ -207,28 +219,80 @@ export const LogsAndDebugSettings = ({ showMessage }: SettingsModuleProps) => {
         showMessage(message, 'error');
       }
     } finally {
+      setIsSavingLogs(false);
       setIsExportingLogs(false);
       exportLogsAbortControllerRef.current = null;
     }
   };
 
-  const handleViewDiagnostics = async () => {
-    setIsLoadingDiagnostics(true);
+  const handleExportLogs = () => {
+    if (exportLogsAbortControllerRef.current) {
+      exportLogsAbortControllerRef.current.abort();
+      return;
+    }
+    Alert.alert(t('settings.exportLogs'), t('settings.exportLogsNotice'), [
+      { text: t('common.cancel'), style: 'cancel' },
+      { text: t('common.save'), onPress: () => void runExport('save') },
+      { text: t('clipboard.share'), onPress: () => void runExport('share') },
+    ]);
+  };
+
+  const handleShowDiagnostics = async () => {
     try {
       const snapshot = await getDiagnosticSnapshot();
-      const events = await getRecentDiagnosticEvents();
-      setDiagnosticText(JSON.stringify(snapshot, null, 2) + '\n\n' + events);
-    } catch {
-      showMessage(t('common.operationFailed'), 'error');
-    } finally {
-      setIsLoadingDiagnostics(false);
+      setDiagnosticSnapshot(JSON.stringify(snapshot, null, 2));
+      setShowDiagnosticModal(true);
+    } catch (error) {
+      showMessage(error instanceof Error ? error.message : t('common.operationFailed'), 'error');
     }
   };
 
-  const confirmRawExport = () => {
-    Alert.alert(t('settings.exportRawLogs'), t('settings.rawLogsWarning'), [
+  const runExportDiagnostics = async (action: 'save' | 'share') => {
+    if (exportDiagnosticsAbortControllerRef.current) {
+      return;
+    }
+    const abortController = new AbortController();
+    exportDiagnosticsAbortControllerRef.current = abortController;
+    setIsExportingDiagnostics(true);
+    try {
+      const result = await exportDiagnostics(action, abortController.signal, () =>
+        setIsSavingDiagnostics(true)
+      );
+      if (action === 'save' && exportDiagnosticsAbortControllerRef.current) {
+        showMessage(
+          t(
+            result.rootLogs === 'ok'
+              ? 'settings.diagnosticsSavedWithRoot'
+              : 'settings.diagnosticsSaved'
+          ),
+          'success'
+        );
+      }
+    } catch (error) {
+      if (!exportDiagnosticsAbortControllerRef.current) {
+        return;
+      }
+      if (error instanceof Error && error.name === 'AbortError') {
+        showMessage(t('settings.exportCanceled'), 'info');
+      } else {
+        showMessage(error instanceof Error ? error.message : t('common.operationFailed'), 'error');
+      }
+    } finally {
+      setIsSavingDiagnostics(false);
+      setIsExportingDiagnostics(false);
+      exportDiagnosticsAbortControllerRef.current = null;
+    }
+  };
+
+  const handleExportDiagnostics = () => {
+    if (exportDiagnosticsAbortControllerRef.current) {
+      exportDiagnosticsAbortControllerRef.current.abort();
+      return;
+    }
+    Alert.alert(t('settings.exportDiagnostics'), t('settings.exportDiagnosticsNotice'), [
       { text: t('common.cancel'), style: 'cancel' },
-      { text: t('common.confirm'), onPress: () => void handleExportLogs(true) },
+      { text: t('common.save'), onPress: () => void runExportDiagnostics('save') },
+      { text: t('clipboard.share'), onPress: () => void runExportDiagnostics('share') },
     ]);
   };
 
@@ -259,62 +323,25 @@ export const LogsAndDebugSettings = ({ showMessage }: SettingsModuleProps) => {
         />
 
         <SettingAction
+          label={t('settings.exportLogs')}
+          buttonText={isExportingLogs ? t('common.cancel') : t('common.export')}
+          loading={isSavingLogs}
+          onPress={handleExportLogs}
+        />
+
+        <SettingAction
           label={t('settings.viewDiagnostics')}
           buttonText={t('common.view')}
-          loading={isLoadingDiagnostics}
-          disabled={isExportingLogs}
-          onPress={handleViewDiagnostics}
+          onPress={() => void handleShowDiagnostics()}
         />
+
         <SettingAction
           label={t('settings.exportDiagnostics')}
-          description={t('settings.diagnosticsDescription')}
-          buttonText={isExportingLogs ? t('common.cancel') : t('common.export')}
-          onPress={() => void handleExportLogs()}
-        />
-        <SettingAction
-          label={t('settings.exportRawLogs')}
-          buttonStyle="secondary"
-          disabled={isExportingLogs}
-          buttonText={t('common.export')}
-          onPress={confirmRawExport}
+          buttonText={isExportingDiagnostics ? t('common.cancel') : t('common.export')}
+          loading={isSavingDiagnostics}
+          onPress={handleExportDiagnostics}
         />
       </SettingsSection>
-
-      <Modal
-        visible={diagnosticText !== null}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setDiagnosticText(null)}
-      >
-        <View style={[styles.smsTestModalOverlay, { backgroundColor: theme.colors.overlay }]}>
-          <View
-            style={[
-              styles.smsTestModalContent,
-              styles.statisticsModalContent,
-              { backgroundColor: theme.colors.surface },
-            ]}
-          >
-            <Text style={[styles.smsTestModalTitle, { color: theme.colors.text }]}>
-              {t('settings.viewDiagnostics')}
-            </Text>
-            <ScrollView>
-              <Text selectable style={[styles.statsText, { color: theme.colors.text }]}>
-                {diagnosticText}
-              </Text>
-            </ScrollView>
-            <View style={styles.smsTestModalButtons}>
-              <TouchableOpacity
-                style={[styles.smsTestModalButton, { backgroundColor: theme.colors.divider }]}
-                onPress={() => setDiagnosticText(null)}
-              >
-                <Text style={[styles.smsTestModalButtonText, { color: theme.colors.text }]}>
-                  {t('common.close')}
-                </Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
-      </Modal>
 
       {/* 调试部分 */}
       <SettingsSection title={t('settings.debugSection')}>
@@ -324,16 +351,14 @@ export const LogsAndDebugSettings = ({ showMessage }: SettingsModuleProps) => {
           onChange={handleToggleDebugMode}
         />
 
-        {localDebugModeEnabled &&
-          Platform.OS === 'android' &&
-          modePermissionRequirements(config).debugOverlay && (
-            <SettingSwitch
-              label={t('settings.debugOverlay')}
-              description={t('settings.debugOverlayDesc')}
-              value={localDebugOverlayVisible}
-              onChange={handleToggleDebugOverlayVisible}
-            />
-          )}
+        {localDebugModeEnabled && Platform.OS === 'android' && (
+          <SettingSwitch
+            label={t('settings.debugOverlay')}
+            description={t('settings.debugOverlayDesc')}
+            value={localDebugOverlayVisible}
+            onChange={handleToggleDebugOverlayVisible}
+          />
+        )}
 
         {localDebugModeEnabled && (
           <SettingSwitch
@@ -363,7 +388,7 @@ export const LogsAndDebugSettings = ({ showMessage }: SettingsModuleProps) => {
           />
         )}
 
-        {localDebugModeEnabled && (
+        {localDebugModeEnabled && ENABLE_BUILTIN_UPDATE && (
           <SettingSwitch
             label={t('settings.debugUpdateCheckNoLimit')}
             description={t('settings.debugUpdateCheckNoLimitDesc')}
@@ -422,8 +447,43 @@ export const LogsAndDebugSettings = ({ showMessage }: SettingsModuleProps) => {
                 style={[styles.smsTestModalButton, { backgroundColor: theme.colors.primary }]}
                 onPress={handleTestSmsCode}
               >
-                <Text style={[styles.smsTestModalButtonText, { color: theme.colors.white }]}>
+                <Text style={[styles.smsTestModalButtonText, { color: theme.colors.onPrimary }]}>
                   {t('common.test')}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+      <Modal
+        visible={showDiagnosticModal}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowDiagnosticModal(false)}
+      >
+        <View style={[styles.smsTestModalOverlay, { backgroundColor: theme.colors.overlay }]}>
+          <View
+            style={[
+              styles.smsTestModalContent,
+              styles.statisticsModalContent,
+              { backgroundColor: theme.colors.surface },
+            ]}
+          >
+            <Text style={[styles.smsTestModalTitle, { color: theme.colors.text }]}>
+              {t('settings.diagnosticsSnapshotTitle')}
+            </Text>
+            <ScrollView style={styles.diagnosticScroll}>
+              <Text style={[styles.statsText, { color: theme.colors.text }]} selectable>
+                {diagnosticSnapshot}
+              </Text>
+            </ScrollView>
+            <View style={[styles.smsTestModalButtons, styles.statisticsButtons]}>
+              <TouchableOpacity
+                style={[styles.smsTestModalButton, { backgroundColor: theme.colors.primary }]}
+                onPress={() => setShowDiagnosticModal(false)}
+              >
+                <Text style={[styles.smsTestModalButtonText, { color: theme.colors.onPrimary }]}>
+                  {t('common.close')}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -491,7 +551,7 @@ export const LogsAndDebugSettings = ({ showMessage }: SettingsModuleProps) => {
                 style={[styles.smsTestModalButton, { backgroundColor: theme.colors.primary }]}
                 onPress={handleCopyStatistics}
               >
-                <Text style={[styles.smsTestModalButtonText, { color: theme.colors.white }]}>
+                <Text style={[styles.smsTestModalButtonText, { color: theme.colors.onPrimary }]}>
                   {t('common.copy')}
                 </Text>
               </TouchableOpacity>
@@ -530,6 +590,10 @@ const styles = StyleSheet.create({
   },
   statisticsModalContent: {
     maxHeight: '85%',
+  },
+  diagnosticScroll: {
+    maxHeight: 420,
+    marginBottom: 12,
   },
   statisticsHint: {
     fontSize: 12,

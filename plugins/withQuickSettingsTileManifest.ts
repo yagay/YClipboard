@@ -5,6 +5,8 @@ import {
   createRunOncePlugin,
 } from 'expo/config-plugins';
 
+const TILE_PREFERENCES = 'android.service.quicksettings.action.QS_TILE_PREFERENCES';
+
 interface ServiceConfig {
   $: {
     'android:name': string;
@@ -28,14 +30,11 @@ interface ServiceConfig {
 function addQuickSettingsTileService(
   androidManifest: AndroidConfig.Manifest.AndroidManifest
 ): AndroidConfig.Manifest.AndroidManifest {
-  const { manifest } = androidManifest;
-
-  if (!Array.isArray(manifest.application)) {
-    console.warn('withQuickSettingsTile: No application array in manifest?');
+  const application = androidManifest.manifest.application?.[0];
+  if (!application) {
+    console.warn('withQuickSettingsTile: No application element in AndroidManifest.xml');
     return androidManifest;
   }
-
-  const application = manifest.application[0];
 
   if (!application.service) {
     application.service = [];
@@ -66,6 +65,18 @@ function addQuickSettingsTileService(
         { action: [{ $: { 'android:name': 'android.service.quicksettings.action.QS_TILE' } }] },
       ],
     },
+    {
+      $: {
+        'android:name': '.quicksettings.AutoSyncTileService',
+        'android:exported': 'true',
+        'android:icon': '@drawable/ic_tile_auto_sync',
+        'android:label': '@string/tile_auto_sync_label',
+        'android:permission': 'android.permission.BIND_QUICK_SETTINGS_TILE',
+      },
+      'intent-filter': [
+        { action: [{ $: { 'android:name': 'android.service.quicksettings.action.QS_TILE' } }] },
+      ],
+    },
   ];
 
   for (const service of services) {
@@ -80,6 +91,18 @@ function addQuickSettingsTileService(
     } else {
       application.service.push(service as unknown as ManifestService);
     }
+  }
+
+  const mainActivity = AndroidConfig.Manifest.getMainActivityOrThrow(androidManifest);
+  const filters = (mainActivity['intent-filter'] ??= []);
+  const handlesLongPress = filters.some((filter) =>
+    filter.action?.some((action) => action.$['android:name'] === TILE_PREFERENCES)
+  );
+  if (!handlesLongPress) {
+    filters.push({
+      action: [{ $: { 'android:name': TILE_PREFERENCES } }],
+      category: [{ $: { 'android:name': 'android.intent.category.DEFAULT' } }],
+    });
   }
 
   return androidManifest;

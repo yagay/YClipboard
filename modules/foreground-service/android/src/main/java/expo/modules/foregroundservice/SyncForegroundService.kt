@@ -13,13 +13,12 @@ import android.os.IBinder
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import expo.modules.nativeutil.NativeLogger
-import expo.modules.nativeutil.NativeRemoteReceiver
 
-/** Foreground service; authorized independent entry and system Sticky can restore Headless. */
+/** 由 Headless 管理的前台服务；仅系统 Sticky 重建时反向恢复 Headless。 */
 class SyncForegroundService : Service() {
     companion object {
         private const val TAG = "SyncForegroundService"
-        private const val APP_PACKAGE = "com.yagay.yclipboard"
+        private const val APP_PACKAGE = "com.jericx.syncclipboardmobile"
         private const val PREFS = "sync_foreground_runtime"
         private const val STOP_REASON = "stop_reason"
         private const val STICKY_ENABLED = "sticky_enabled"
@@ -35,7 +34,6 @@ class SyncForegroundService : Service() {
         private val launchState = ForegroundServiceLaunchState()
         val isRunning get() = launchState.isRunning
         private const val EXTRA_GENERATION = "generation"
-        private const val EXTRA_INDEPENDENT_ENTRY = "independent_entry"
 
         @Synchronized
         fun requestStart(context: Context): Boolean {
@@ -45,23 +43,11 @@ class SyncForegroundService : Service() {
             return true
         }
 
-        /** Start inside the authorized broadcast window, before loading React. Main thread only. */
-        @Synchronized
-        fun requestIndependentStart(context: Context): Boolean {
-            if (!IndependentBackgroundPolicy.isAllowed(context)) return false
-            if (isRunning) return ServiceRuntimeSession.ensureStarted(context, true) != null
-            // A deferred ordinary restart would lose the independent-entry validation.
-            val token = launchState.requestStart(allowQueue = false) ?: return false
-            dispatchStart(context, token, independentEntry = true)
-            return true
-        }
-
         /** 调用方持有 Companion 锁，停止请求不能穿过代号检查与 Intent 发送。 */
-        private fun dispatchStart(context: Context, token: Long, independentEntry: Boolean = false) {
+        private fun dispatchStart(context: Context, token: Long) {
             val intent = Intent(context, SyncForegroundService::class.java).apply {
                 action = ACTION_START
                 putExtra(EXTRA_GENERATION, token)
-                putExtra(EXTRA_INDEPENDENT_ENTRY, independentEntry)
             }
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent)
@@ -71,10 +57,6 @@ class SyncForegroundService : Service() {
                 throw error
             }
         }
-
-        /** A failed JS startup must not tear down an already authorized native receiver. */
-        fun retainNativeReception(context: Context): Boolean =
-            isRunning && IndependentBackgroundPolicy.isAllowed(context) && NativeRemoteReceiver.isActive()
 
         @Synchronized
         fun requestStop(context: Context) {
@@ -170,28 +152,14 @@ class SyncForegroundService : Service() {
                     // 必须先兑现前台服务启动时限，再等待 ReactHost/配置初始化。
                     promoteToForeground()
                     logStartupTiming("foregroundReady")
-                    val independentEntry = intent?.getBooleanExtra(EXTRA_INDEPENDENT_ENTRY, false) == true
                     if (getStopReason(this) != null ||
-                        (independentEntry && !IndependentBackgroundPolicy.isAllowed(this)) ||
                         (intent == null && !isStickyEnabled(this)) || !acceptStart(intent)) {
                         stopSelfResult(startId)
                         return START_NOT_STICKY
                     }
-                    NativeRemoteReceiver.start(applicationContext, this)
-                    // Ordinary explicit starts originate in Headless. Boot/recovery starts do not.
-                    if (intent == null || independentEntry) {
-                        val validate = independentEntry || IndependentBackgroundPolicy.isAllowed(this)
-                        val session = runCatching { ServiceRuntimeSession.ensureStarted(this, validate) }
-                        if (session.getOrNull() == null && !retainNativeReception(this)) {
-                            requestStop(this)
-                            stopForeground(STOP_FOREGROUND_REMOVE)
-                            stopSelfResult(startId)
-                            return START_NOT_STICKY
-                        }
-                        if (session.getOrNull() == null) NativeLogger.i(TAG, "Native receiver retained during JS startup failure")
-                    }
+                    // 普通启动由 Headless 发起，不反向创建运行时。
+                    if (intent == null) ServiceRuntimeSession.ensureStarted(this)
                 } catch (error: Exception) {
-                    NativeRemoteReceiver.stop(this)
                     NativeLogger.e(TAG, "Cannot start foreground sync", error)
                     // 前台服务失败不能结束 Headless，也不能修改用户暂停状态。
                     synchronized(Companion) {
@@ -226,8 +194,6 @@ class SyncForegroundService : Service() {
         // 永久停止优先，随后划掉主界面的临时停止不能覆盖它。
         val pending = if (prefs.getString(STOP_REASON, null) == "stop") "stop" else reason
         prefs.edit().putString(STOP_REASON, pending).commit()
-        NativeRemoteReceiver.cancelUpload(this)
-        NativeRemoteReceiver.stop(this)
         ShizukuRecovery.disable(this)
         if (pending == "stop") ForegroundServiceModule.sendStopEvent()
         else ForegroundServiceModule.sendTempStopEvent()
@@ -247,16 +213,11 @@ class SyncForegroundService : Service() {
     override fun onTaskRemoved(rootIntent: Intent?) {
         super.onTaskRemoved(rootIntent)
         if (rootIntent?.component?.className?.endsWith(".MainActivity") == true) {
-            if (IndependentBackgroundPolicy.isAllowed(this)) {
-                NativeLogger.i(TAG, "Main task removed; independent background sync retained")
-            } else {
-                forwardControl("temporary")
-            }
+            forwardControl("temporary")
         }
     }
 
     override fun onDestroy() {
-        NativeRemoteReceiver.stop(this)
         synchronized(Companion) {
             if (instance === this) {
                 instance = null

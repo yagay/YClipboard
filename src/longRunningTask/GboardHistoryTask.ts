@@ -6,8 +6,11 @@ import { localClipboard } from '@/services/clipboard/LocalClipboard';
 import { calculateTextHash } from '@/utils/hash';
 import { exchangeGboardHistory, getGboardStatus } from '@/services/gboard/GboardSettings';
 import { importGboardTexts } from '@/services/gboard/importHistory';
-import { recordDiagnostic } from '@/utils/DiagnosticEvents';
 
+/**
+ * Gboard 历史交换任务：应用运行期间每 20 秒与 Gboard 主进程同步一次内存快照。
+ * 仅在用户启用历史合并或自动导入且模块已连接、已授权作用域、Gboard 已注入时工作。
+ */
 class GboardHistoryTask extends LongRunningTask {
   readonly name = 'gboardHistory';
   private timer?: string;
@@ -43,8 +46,9 @@ class GboardHistoryTask extends LongRunningTask {
         !status.scoped ||
         !status.running ||
         (!status.mergeHistory && !status.autoImport)
-      )
+      ) {
         return;
+      }
       const entries = status.mergeHistory
         ? (await historyStorage.getAllItems())
             .filter(
@@ -67,9 +71,13 @@ class GboardHistoryTask extends LongRunningTask {
             .sort((a, b) => b.timestamp - a.timestamp)
         : [];
       const reply = await exchangeGboardHistory(entries);
-      if (reply?.status !== 'ok' || !status.autoImport || !reply.items?.length) return;
+      if (reply?.status !== 'ok' || !status.autoImport || !reply.items?.length) {
+        return;
+      }
       const latest = await getGboardStatus();
-      if (!latest.enabled || !latest.autoImport || !latest.connected || !latest.scoped) return;
+      if (!latest.enabled || !latest.autoImport || !latest.connected || !latest.scoped) {
+        return;
+      }
       await importGboardTexts(reply.items, {
         hash: calculateTextHash,
         exists: async (hash) =>
@@ -80,8 +88,8 @@ class GboardHistoryTask extends LongRunningTask {
           await historyService.addLocalContent(await localClipboard.getTextContentFromString(text));
         },
       });
-      // Apply Gboard native pins after the text import has completed.
-      // Never automatically unstar: a missing observation is not proof of an unpin.
+      // 文本导入完成后再应用 Gboard 原生置顶状态。
+      // 只自动加星，不自动取消：某次未观察到置顶不等于用户已取消置顶。
       for (const text of reply.pinnedItems ?? []) {
         const hash = await calculateTextHash(text);
         const item =
@@ -90,8 +98,8 @@ class GboardHistoryTask extends LongRunningTask {
           await historyStorage.toggleStar(item.profileHash);
         }
       }
-    } catch {
-      recordDiagnostic('gboard', 'export', 'failed');
+    } catch (error) {
+      console.warn('[GboardHistoryTask] History exchange failed:', error);
     } finally {
       this.busy = false;
     }

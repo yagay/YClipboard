@@ -9,7 +9,6 @@ import { AppConfig } from '../types/storage';
 import { ServerConfig } from '../types/api';
 import { ConflictResolution } from '../types/sync';
 import { configService } from '../services/ConfigService';
-import { independentBackgroundAllowed } from '../services/BackgroundRuntimePolicy';
 import {
   backgroundRuntimeState,
   updateBackgroundTaskPause,
@@ -151,11 +150,23 @@ interface SettingsState {
   /** 设置后台上传本地 */
   setEnableBackgroundUpload: (enabled: boolean) => Promise<void>;
 
+  /** 设置 SystemUI 后台同步引擎 */
+  setEnableSystemUiEngine: (enabled: boolean) => Promise<void>;
+
+  /** 切换后台同步模式（应用内 / SystemUI 引擎 / Root 联网模块）并同步旧开关字段 */
+  setSyncMode: (mode: 'app' | 'engine' | 'root') => Promise<void>;
+
+  /** 切换应用运行模式（非 root / root）；切回非 root 时关闭 LSPosed/Root 特有实现 */
+  setAppMode: (mode: 'nonroot' | 'root') => Promise<void>;
+
   /** 设置悬浮窗获取剪贴板 */
   setEnableClipboardOverlay: (enabled: boolean) => Promise<void>;
 
   /** 设置 Shizuku 获取剪贴板 */
   setEnableShizukuClipboard: (enabled: boolean) => Promise<void>;
+
+  /** 设置 Xposed 模块获取剪贴板 */
+  setEnableXposedClipboard: (enabled: boolean) => Promise<void>;
 
   /** 设置自动上传短信验证码 */
   setEnableSmsForwarding: (enabled: boolean) => Promise<void>;
@@ -197,7 +208,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   loadConfig: async () => {
     try {
       const config = await configService.getConfig();
-      syncBackgroundEntryPreferences(config);
+      syncTileRecoveryPreference(config);
       set({ config, isLoaded: true, error: null });
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : 'Failed to load config';
@@ -295,6 +306,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : 'Failed to set active server';
       set({ error: errorMessage, isSaving: false });
+      throw error;
     }
   },
 
@@ -419,7 +431,15 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   },
 
   setEnableHistorySync: async (enabled: boolean) => {
-    await get().updateModule('history', { enableHistorySync: enabled });
+    set({ isSaving: true, error: null });
+    try {
+      const config = await configService.updateModule('history', { enableHistorySync: enabled });
+      set({ config, isSaving: false });
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : 'Failed to update history sync';
+      set({ error: errorMessage, isSaving: false });
+      throw error;
+    }
   },
 
   setLogLevel: async (level: 'debug' | 'info' | 'warn' | 'error') => {
@@ -459,16 +479,81 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     await get().updateModule('background', { enableBackgroundUpload: enabled });
   },
 
+  setEnableSystemUiEngine: async (enabled: boolean) => {
+    await get().updateModule('background', { enableSystemUiEngine: enabled });
+  },
+
+  setAppMode: async (mode) => {
+    // 只切换运行模式并保留 root 配置：所有 LSPosed/Root 行为由 isRootMode 门控，
+    // 切回 root 时原配置直接恢复；非 root 下配置推送会通知 SystemUI 拆除钩子与引擎。
+    await get().updateModule('mode', { appMode: mode });
+  },
+
+  setSyncMode: async (mode) => {
+    if (mode === 'app') {
+      await get().updateModule('background', {
+        syncMode: 'app',
+        enableSystemUiEngine: false,
+        useRootNetworkModule: false,
+      });
+    } else {
+      // 引擎/Root 模式接管后台上传下载，原子关闭 JS 后台开关避免双实现同时运行。
+      await get().updateModule('background', {
+        syncMode: mode,
+        enableSystemUiEngine: true,
+        useRootNetworkModule: mode === 'root',
+        enableBackgroundUpload: false,
+        enableBackgroundDownload: false,
+      });
+    }
+  },
+
+  // 剪贴板读取的不同实现同一时间只启用一种：打开一个时原子关闭其余实现。
   setEnableClipboardOverlay: async (enabled: boolean) => {
-    await get().updateModule('clipboard', { enableClipboardOverlay: enabled });
+    await get().updateModule(
+      'clipboard',
+      enabled
+        ? {
+            enableClipboardOverlay: true,
+            enableShizukuClipboard: false,
+            enableXposedClipboard: false,
+          }
+        : { enableClipboardOverlay: false }
+    );
   },
 
   setEnableShizukuClipboard: async (enabled: boolean) => {
-    await get().updateModule('clipboard', { enableShizukuClipboard: enabled });
+    await get().updateModule(
+      'clipboard',
+      enabled
+        ? {
+            enableShizukuClipboard: true,
+            enableClipboardOverlay: false,
+            enableXposedClipboard: false,
+          }
+        : { enableShizukuClipboard: false }
+    );
   },
 
+  setEnableXposedClipboard: async (enabled: boolean) => {
+    await get().updateModule(
+      'clipboard',
+      enabled
+        ? {
+            enableXposedClipboard: true,
+            enableClipboardOverlay: false,
+            enableShizukuClipboard: false,
+          }
+        : { enableXposedClipboard: false }
+    );
+  },
+
+  // 验证码来源（短信 / 通知）二选一：开启短信转发时关闭通知验证码上传。
   setEnableSmsForwarding: async (enabled: boolean) => {
     await get().updateModule('clipboard', { enableSmsForwarding: enabled });
+    if (enabled) {
+      await get().updateModule('background', { enableNotificationUpload: false });
+    }
   },
 
   setAutoSaveSyncFile: async (enabled: boolean) => {
@@ -521,12 +606,7 @@ backgroundRuntimeState.subscribe(() => {
 });
 
 /** 原生磁贴冷启动前即可读取许可；只同步已加载/保存的配置，不使用 UI 乐观状态。 */
-function syncBackgroundEntryPreferences(config: AppConfig): void {
-  try {
-    ForegroundService.setIndependentBackgroundEnabled?.(independentBackgroundAllowed(config));
-  } catch (error) {
-    console.error('[SettingsStore] Failed to sync independent background preference:', error);
-  }
+function syncTileRecoveryPreference(config: AppConfig): void {
   try {
     ForegroundService.setTileRecoveryEnabled(
       config.enableBackgroundTasks && config.enableTileRecovery === true
@@ -538,6 +618,6 @@ function syncBackgroundEntryPreferences(config: AppConfig): void {
 
 // 自动切换等 service 层写入也必须及时驱动设置页和首页刷新。
 configService.subscribe((config) => {
-  syncBackgroundEntryPreferences(config);
+  syncTileRecoveryPreference(config);
   useSettingsStore.setState({ config, isLoaded: true });
 });

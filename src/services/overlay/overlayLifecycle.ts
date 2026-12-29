@@ -3,7 +3,6 @@ export interface OverlayConfig {
   enableBackgroundTasks: boolean;
   enableClipboardOverlay: boolean;
   enableOverlayKeepAlive: boolean;
-  enableStartupOverlay?: boolean;
   debugMode: boolean;
   debugOverlayVisible: boolean;
 }
@@ -42,7 +41,7 @@ export class OverlayLifecycle {
     this.deps.setDebugMode(!!this.config?.debugMode && !!this.config?.debugOverlayVisible);
     this.deps.setMaxRetries(this.config?.debugMode ? 20 : 5);
     const needed =
-      (this.config?.enableStartupOverlay !== false && this.startups.size > 0) ||
+      this.startups.size > 0 ||
       this.reads > 0 ||
       this.clipboardIdle ||
       (!!this.config?.enableBackgroundTasks &&
@@ -82,19 +81,15 @@ export class OverlayLifecycle {
     };
   }
 
-  private startupAllowed(): boolean {
-    return this.config?.enableStartupOverlay !== false;
-  }
-
   /** 临时借用窗口辅助前台服务启动，必须等待原生创建完成再返回。 */
   acquireStartup(): Promise<(() => Promise<void>) | null> {
     return this.enqueue(async () => {
-      if (!this.startupAllowed() || !this.deps.hasPermission()) return null;
+      if (!this.deps.hasPermission()) return null;
       const token = Symbol('foreground-startup');
       this.startups.add(token);
       try {
         await this.syncWindow();
-        if (!this.startupAllowed() || !this.deps.hasPermission() || !this.deps.isShowing()) {
+        if (!this.deps.hasPermission() || !this.deps.isShowing()) {
           this.startups.delete(token);
           await this.syncWindow();
           return null;

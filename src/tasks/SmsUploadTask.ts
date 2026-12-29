@@ -1,4 +1,3 @@
-import { recordDiagnostic } from '@/utils/DiagnosticEvents';
 /**
  * SMS Upload Headless Task
  * 无头 JS 任务 — 在后台（无 UI）提取短信验证码并上传到服务器。
@@ -25,6 +24,10 @@ import { STORAGE_KEYS } from '../types/storage';
 import type { AppConfig } from '../types/storage';
 import { initLogger } from '../utils/Logger';
 import { prepareAppFoundation } from '../services/AppFoundation';
+import {
+  isXposedEngineAvailable,
+  uploadTextViaXposedEngine,
+} from '../services/xposedEngine/XposedEngine';
 
 /** 从短信正文中提取验证码（调用 Native 正则）。 */
 export function extractVerificationCode(body: string): string | null {
@@ -74,6 +77,13 @@ const dependencies: SmsCodeUploaderDependencies = {
   notifyUploadSucceeded: (code) => {
     startSmsUploadCountdown(code);
   },
+  uploadViaEngine: async (code) => {
+    const config = await loadConfig();
+    if (!config || config.smsUploadImplementation !== 'engine') return false;
+    if (!config.enableSystemUiEngine || !config.enableBackgroundTasks) return false;
+    if (!(await isXposedEngineAvailable())) return false;
+    return uploadTextViaXposedEngine(code, true);
+  },
 };
 const smsCodeUploader = new SmsCodeUploader(dependencies);
 
@@ -87,12 +97,5 @@ export default async function SmsUploadTask(taskData?: SmsCodeUploadRequest): Pr
     console.error('[SmsUploadTask] stage=logging logger initialization failed', error);
   }
   await prepareAppFoundation();
-  recordDiagnostic('sms', 'upload', 'started');
-  const result = await smsCodeUploader.upload(taskData);
-  recordDiagnostic(
-    'sms',
-    'upload',
-    result.status === 'uploaded' ? 'ok' : result.status === 'skipped' ? 'skipped' : 'failed',
-    result.status === 'uploaded' ? { count: result.attempts } : {}
-  );
+  await smsCodeUploader.upload(taskData);
 }

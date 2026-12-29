@@ -1,4 +1,3 @@
-import { recordDiagnostic } from '@/utils/DiagnosticEvents';
 import type { ClipboardContent } from '@/types/clipboard';
 import type { ProgressInfo } from '@/types/progress';
 import { configService } from '../ConfigService';
@@ -38,14 +37,9 @@ export async function saveSyncFileToUserPath(
       return;
     }
 
-    recordDiagnostic('sync', 'file', 'started', { type: content.type });
     await saveContentDataToDirectory(content, config.syncFileSavePath, signal, onProgress);
-    recordDiagnostic('sync', 'file', 'ok', { type: content.type });
     console.log('[saveSyncFileToUserPath] File saved to:', config.syncFileSavePath);
   } catch (error) {
-    recordDiagnostic('sync', 'file', signal?.aborted ? 'cancelled' : 'failed', {
-      type: content.type,
-    });
     console.error('[saveSyncFileToUserPath] Failed to save file:', error);
     const errorMessage = error instanceof Error ? error.message : String(error);
     if (Platform.OS === 'android') {

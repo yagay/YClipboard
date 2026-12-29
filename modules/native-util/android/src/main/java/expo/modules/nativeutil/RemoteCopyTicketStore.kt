@@ -16,7 +16,7 @@ import org.json.JSONObject
 
 /** A single encrypted, no-backup, short-lived copy ticket. Never put clipboard text in an Intent. */
 internal object RemoteCopyTicketStore {
-    private const val KEY_ALIAS = "yclipboard.remote-copy.v1"
+    private const val KEY_ALIAS = "syncclipboard.remote-copy.v1"
     private const val TTL = RemoteCopyTicketExpiry.TTL
     private const val MAX_BYTES = 512 * 1024
 

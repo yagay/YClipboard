@@ -1,0 +1,50 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+  id 'org.jetbrains.kotlin.plugin.serialization'
+  id 'com.google.devtools.ksp'
+}
+
+group = 'com.jericx.syncclipboardmobile'
+version = '1.0.0'
+
+android {
+  namespace "expo.modules.xposedclipboard"
+  defaultConfig {
+    versionCode 1
+    versionName "1.0.0"
+    consumerProguardFiles 'consumer-rules.pro'
+  }
+  buildFeatures {
+    aidl true
+  }
+}
+
+dependencies {
+  implementation 'com.facebook.react:react-native:0.83.2'
+  implementation 'androidx.core:core-ktx:1.13.1'
+  implementation project(':native-util')
+  // 仅在编译期引用，运行时由 LSPosed 框架注入到系统界面 / Gboard 进程
+  compileOnly 'io.github.libxposed:api:102.0.0'
+  // 应用进程通过 API 102 服务读写 LSPosed 远程配置并查询作用域/注入状态
+  implementation 'io.github.libxposed:service:102.0.0'
+  // Gboard 原生列表 / 手势 Hook 的运行时定位
+  implementation 'org.luckypray:dexkit:2.2.0'
+
+  // SystemUI 后台同步引擎（移植自 syncclipboard-xposed）
+  implementation 'org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0'
+  implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2'
+  implementation 'androidx.room:room-runtime:2.7.2'
+  implementation 'androidx.room:room-ktx:2.7.2'
+  ksp 'androidx.room:room-compiler:2.7.2'
+  implementation 'io.ktor:ktor-client-core:3.1.0'
+  implementation 'io.ktor:ktor-client-okhttp:3.1.0'
+  implementation 'io.ktor:ktor-client-content-negotiation:3.1.0'
+  implementation 'io.ktor:ktor-serialization-kotlinx-json:3.1.0'
+  implementation 'io.ktor:ktor-client-logging:3.1.0'
+  implementation 'io.ktor:ktor-client-websockets:3.1.0'
+
+  testCompileOnly 'io.github.libxposed:api:102.0.0'
+  testImplementation 'junit:junit:4.13.2'
+  testImplementation 'io.ktor:ktor-client-mock:3.1.0'
+}

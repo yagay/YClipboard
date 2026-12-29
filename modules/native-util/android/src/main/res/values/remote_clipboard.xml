@@ -1,3 +1,3 @@
 <resources>
-    <string name="remote_clipboard_copy_unavailable">Clipboard item unavailable. Open YClipboard history to copy it.</string>
+    <string name="remote_clipboard_copy_unavailable">Clipboard item unavailable. Open SyncClipboard history to copy it.</string>
 </resources>

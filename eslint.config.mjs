@@ -11,11 +11,10 @@ export default [
   {
     ignores: [
       'node_modules/**',
+      'ios/**',
       '.expo/**',
       'dist/**',
       'build/**',
-      'android/.gradle/**',
-      'android/**/build/**',
       'plugins/build/**',
       'modules/*/build/**',
       'modules/*/android/build/**',

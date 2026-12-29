@@ -33,7 +33,7 @@ const withShizukuProvider = (config) => {
         const shizukuProviderName = 'rikka.shizuku.ShizukuProvider';
         const hasProvider = application.provider.some((p) => p.$?.['android:name'] === shizukuProviderName);
         if (!hasProvider) {
-            const packageName = modConfig.android?.package || 'com.yagay.yclipboard';
+            const packageName = modConfig.android?.package || 'com.jericx.syncclipboardmobile';
             application.provider.push({
                 $: {
                     'android:name': shizukuProviderName,

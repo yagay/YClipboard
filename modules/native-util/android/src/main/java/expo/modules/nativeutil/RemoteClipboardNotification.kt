@@ -39,11 +39,13 @@ internal object RemoteClipboardNotification {
     fun show(context: Context, text: String, title: String, channelName: String, copyLabel: String): Boolean {
         if (text.isBlank() || text.length > MAX_TEXT_LENGTH) {
             NativeLogger.w("RemoteClipboardNotification", "show blocked: invalid text size")
+            NativeLogger.diagnostic("remote", "preview", "blocked")
             return false
         }
         val manager = context.getSystemService(NotificationManager::class.java) ?: return false
         if (!manager.areNotificationsEnabled()) {
             NativeLogger.w("RemoteClipboardNotification", "show blocked: app notification permission")
+            NativeLogger.diagnostic("remote", "preview", "blocked")
             return false
         }
         return try {
@@ -55,6 +57,7 @@ internal object RemoteClipboardNotification {
             )
             if (manager.getNotificationChannel(CHANNEL)?.importance == NotificationManager.IMPORTANCE_NONE) {
                 NativeLogger.w("RemoteClipboardNotification", "show blocked: content channel disabled")
+                NativeLogger.diagnostic("remote", "preview", "blocked")
                 return false
             }
             val token = UUID.randomUUID().toString()
@@ -129,9 +132,11 @@ internal object RemoteClipboardNotification {
                 NativeLogger.w("RemoteClipboardNotification", "compact layout rejected; using standard notification")
             }
             NativeLogger.i("RemoteClipboardNotification", "show ok compact=$compactConfigured")
+            NativeLogger.diagnostic("remote", "preview", "ok")
             true
         } catch (_: RuntimeException) {
             NativeLogger.w("RemoteClipboardNotification", "show failed")
+            NativeLogger.diagnostic("remote", "preview", "failed")
             cancel(context)
             false
         }
@@ -158,14 +163,26 @@ internal object RemoteClipboardNotification {
     @Synchronized
     fun copy(context: Context, token: String?): Boolean {
         val keyguard = context.getSystemService(KeyguardManager::class.java) ?: return false
-        if (keyguard.isDeviceLocked || keyguard.isKeyguardLocked) return false
+        if (keyguard.isDeviceLocked || keyguard.isKeyguardLocked) {
+            NativeLogger.diagnostic("remote", "copy", "blocked")
+            return false
+        }
         val item = pending ?: RemoteCopyTicketStore.load(context)?.let {
             CopyRequest(it.token, it.text, it.deadline)
-        } ?: return false
-        if (item.token != token || SystemClock.elapsedRealtime() > item.deadline) return false
-        val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return false
+        } ?: run {
+            NativeLogger.diagnostic("remote", "copy", "unavailable")
+            return false
+        }
+        if (item.token != token || SystemClock.elapsedRealtime() > item.deadline) {
+            NativeLogger.diagnostic("remote", "copy", "blocked")
+            return false
+        }
+        val clipboard = context.getSystemService(ClipboardManager::class.java) ?: run {
+            NativeLogger.diagnostic("remote", "copy", "unavailable")
+            return false
+        }
         return try {
-            val clip = ClipData.newPlainText("YClipboard", item.text)
+            val clip = ClipData.newPlainText("SyncClipboard", item.text)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 clip.description.extras = PersistableBundle().apply {
                     putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
@@ -177,10 +194,12 @@ internal object RemoteClipboardNotification {
             handler.postDelayed({ clearEcho(echo) }, ECHO_MS)
             cancel(context)
             NativeLogger.i("RemoteClipboardNotification", "copy ok")
+            NativeLogger.diagnostic("remote", "copy", "ok")
             true
         } catch (_: RuntimeException) {
             lastCopy = null
             NativeLogger.w("RemoteClipboardNotification", "copy failed")
+            NativeLogger.diagnostic("remote", "copy", "failed")
             false
         }
     }

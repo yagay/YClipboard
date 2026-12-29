@@ -1,4 +1,4 @@
-package com.yagay.yclipboard.quicksettings
+package com.jericx.syncclipboardmobile.quicksettings
 
 import android.annotation.SuppressLint
 import android.app.PendingIntent
@@ -37,7 +37,7 @@ class DownloadTileService : TileService() {
             val intent = Intent().apply {
                 component = ComponentName(
                     applicationContext,
-                    "com.yagay.yclipboard.quickaction.QuickActionActivity"
+                    "com.jericx.syncclipboardmobile.quickaction.QuickActionActivity"
                 )
                 putExtra("direction", "download")
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

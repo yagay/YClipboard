@@ -17,6 +17,8 @@ const components = [
   'overlay',
   'update',
   'settings',
+  'engine',
+  'logs',
 ] as const;
 const actions = [
   'read',
@@ -52,6 +54,8 @@ const actions = [
   'export',
   'install',
   'add',
+  'apply',
+  'collect',
 ] as const;
 const outcomes = [
   'started',
@@ -82,6 +86,7 @@ const taskNames = [
   'historySync',
   'historyTracker',
   'gboardHistory',
+  'xposedEngine',
   'networkAutoSwitch',
 ] as const;
 const modes = [

@@ -3,27 +3,17 @@ import * as native from 'native-util';
 import i18n from '@/i18n';
 import { recordDiagnostic } from '@/utils/DiagnosticEvents';
 
-export function showRemoteClipboardNotification(
-  text: string,
-  serverId?: string,
-  hash?: string
-): boolean {
-  if (Platform.OS !== 'android' || !text.trim()) return false;
+/**
+ * 远端文字通知：只显示最新一条远端纯文本，锁屏隐藏。
+ * 用户点击通知中的「复制」且设备已解锁时，才由原生层写入系统剪贴板。
+ */
+export function showRemoteClipboardNotification(text: string): boolean {
+  if (Platform.OS !== 'android' || !text.trim()) {
+    return false;
+  }
   try {
-    const nativeShown =
-      serverId && hash
-        ? native.publishNativeRemotePreview?.(
-            serverId,
-            hash,
-            text,
-            i18n.t('settings.remoteClipboardNotificationTitle'),
-            i18n.t('settings.remoteClipboardNotification'),
-            i18n.t('settings.remoteClipboardNotificationCopy')
-          )
-        : undefined;
     const shown =
-      nativeShown ??
-      native.showRemoteClipboardNotification?.(
+      native.showRemoteClipboardNotification(
         text,
         i18n.t('settings.remoteClipboardNotificationTitle'),
         i18n.t('settings.remoteClipboardNotification'),
@@ -32,25 +22,30 @@ export function showRemoteClipboardNotification(
     recordDiagnostic('remote', 'preview', shown ? 'ok' : 'blocked');
     return shown;
   } catch {
-    // Notification permission/availability must never affect history and syncing.
+    // 通知权限或系统通知服务不可用不应影响历史保存与同步。
     recordDiagnostic('remote', 'preview', 'failed');
     return false;
   }
 }
 
 export function cancelRemoteClipboardNotification(): void {
-  if (Platform.OS !== 'android') return;
+  if (Platform.OS !== 'android') {
+    return;
+  }
   try {
-    native.cancelRemoteClipboardNotification?.();
+    native.cancelRemoteClipboardNotification();
   } catch {
-    // Native module may not be present in development or on older builds.
+    // 原生模块不可用时忽略。
   }
 }
 
+/** 消费远端通知「复制」动作产生的回声标记，避免把用户点击复制误判为新的本地复制。 */
 export function consumeRemoteNotificationCopy(text: string): boolean {
-  if (Platform.OS !== 'android') return false;
+  if (Platform.OS !== 'android') {
+    return false;
+  }
   try {
-    return native.consumeRemoteNotificationCopy?.(text) === true;
+    return native.consumeRemoteNotificationCopy(text) === true;
   } catch {
     return false;
   }

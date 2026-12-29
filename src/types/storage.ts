@@ -4,7 +4,7 @@
  */
 
 import { ServerConfig } from './api';
-import { ConflictResolution } from './sync';
+import { ConflictResolution, isSyncWaitMs } from './sync';
 import { HistorySyncStatus } from './clipboard';
 import { DEFAULT_NETWORK_AUTO_SWITCH_CONFIG, NetworkAutoSwitchConfig } from './networkAutoSwitch';
 
@@ -12,6 +12,9 @@ import { DEFAULT_NETWORK_AUTO_SWITCH_CONFIG, NetworkAutoSwitchConfig } from './n
  * 应用配置
  */
 export interface AppConfig {
+  /** 应用运行模式：非 root（普通应用，只显示非 root 可用选项）或 root（额外显示 LSPosed/Root 特有选项） */
+  appMode: 'nonroot' | 'root';
+
   /** 服务器配置列表 */
   servers: ServerConfig[];
 
@@ -26,6 +29,7 @@ export interface AppConfig {
 
   /** 冲突解决策略 */
   conflictResolution: ConflictResolution;
+  syncWaitMs: number;
 
   /** 是否同步大文件 */
   syncLargeFiles: boolean;
@@ -51,9 +55,13 @@ export interface AppConfig {
   /** 自动同步（检测到变化时自动上传/下载） */
   autoSync: boolean;
 
-  /** 仅自动复制文字；关闭时也自动复制已下载的图片 */
+  /** 收到新的远端文字时在通知栏显示预览，点击通知中的「复制」才写入系统剪贴板（仅 Android） */
   showRemoteClipboardNotification: boolean;
+
+  /** 是否允许把远端内容自动写入系统剪贴板（显式开关，默认关闭） */
   autoApplyRemoteClipboard: boolean;
+
+  /** 仅自动复制文字；关闭时也自动复制已下载的图片 */
   autoCopyTextOnly: boolean;
 
   /** 自动下载最大文件大小（字节），默认 5MB */
@@ -64,6 +72,10 @@ export interface AppConfig {
 
   /** 历史记录最大保留条数，默认 1000 */
   maxHistoryItems: number;
+
+  /** 按数量自动清理历史记录时，分别保留带标签、带标题的记录。 */
+  protectTaggedRecords: boolean;
+  protectTitledRecords: boolean;
 
   /** 是否自动检查更新（每天一次） */
   autoCheckUpdate: boolean;
@@ -80,8 +92,13 @@ export interface AppConfig {
   /** 是否启用历史记录同步 */
   enableHistorySync: boolean;
 
+  /** 历史同步实现：应用内 HistorySyncService（默认）或 SystemUI 引擎历史同步（通过适配层合并到应用历史） */
+  historySyncImplementation: 'app' | 'engine';
+
   /** 是否需要整理历史记录（关闭同步或切换服务器后设置） */
   needsHistoryReorganize?: boolean;
+  /** 当前服务器等待历史页执行一次全量同步。旧配置缺省为否。 */
+  needsHistoryFullSync?: boolean;
 
   /** 日志等级 */
   logLevel: 'debug' | 'info' | 'warn' | 'error';
@@ -101,6 +118,42 @@ export interface AppConfig {
   /** 是否在后台时上传本地剪贴板（保持本地剪贴板监听） */
   enableBackgroundUpload: boolean;
 
+  /** 后台同步模式：应用内（默认）/ SystemUI 引擎（LSPosed）/ Root 联网模块；不同模式启用不同实现并显示对应开关 */
+  syncMode: 'app' | 'engine' | 'root';
+
+  /** 是否启用 SystemUI 后台同步引擎（Xposed 纯 SystemUI 模式，仅 Android） */
+  enableSystemUiEngine: boolean;
+
+  /** 引擎省电策略：省电模式下停止远程轮询 */
+  stopPollingOnBatterySaver: boolean;
+
+  /** 引擎省电策略：熄屏时停止远程轮询 */
+  stopPollingOnScreenOff: boolean;
+
+  /** 引擎息屏后断开 SignalR 连接的延迟（秒），0 表示不断开 */
+  screenOffDisconnectDelaySec: number;
+
+  /** 引擎在移动网络下断开 SignalR / 停止轮询 */
+  disconnectOnMobileData: boolean;
+
+  /** 引擎是否启用 SignalR 推送 */
+  enableSignalRPush: boolean;
+
+  /** 引擎内存日志缓冲区最大行数 */
+  logBufferSize: number;
+
+  /** 通知验证码自动上传：由 system_server 截获通知正文提取验证码（仅 Android） */
+  enableNotificationUpload: boolean;
+
+  /** 验证码上传成功后自动清理历史记录与通知（仅 Android） */
+  enableVerificationCodeAutoCleanup: boolean;
+
+  /** Android 17 为 SystemUI 补充局域网权限（仅 Android） */
+  enableSystemUiLocalNetworkAccess: boolean;
+
+  /** 使用 KernelSU / Magisk 中的 Root 联网模块（仅 Android） */
+  useRootNetworkModule: boolean;
+
   /** 是否在后台时使用悬浮窗获取剪贴板（仅 Android） */
   enableClipboardOverlay: boolean;
 
@@ -109,27 +162,20 @@ export interface AppConfig {
 
   /** 显示快捷设置磁贴时尝试恢复后台任务（仅 Android） */
   enableTileRecovery: boolean;
-  /** Explicit opt-in for boot / task removal without an Activity. */
-  enableIndependentBackground?: boolean;
   /** 通过 Shizuku 独立进程在应用意外退出后恢复后台同步 */
   enableShizukuRecovery: boolean;
 
   /** 是否使用 Shizuku 在后台获取剪贴板（仅 Android） */
   enableShizukuClipboard: boolean;
-  /** YClipboard: explicit strategy; legacy keeps original behavior. */
-  clipboardAccessMode?: 'legacy' | 'auto' | 'root' | 'lsposed' | 'shizuku' | 'overlay' | 'native';
-  clipboardFallback?: boolean;
-  /** Legacy alternatives for explicit and automatic modes; independent of original switches. */
-  clipboardFallbackMethod?: 'native' | 'shizuku' | 'overlay' | 'shizuku-overlay';
-  enableClipboardFileSync?: boolean;
-  clipboardAutoPriority?: 'legacy' | 'root' | 'lsposed' | 'root-first' | 'lsposed-first';
-  /** Auto follows the selected privileged provider; manual policies remain independent. */
-  backgroundRuntimeMode?: 'auto' | 'legacy' | 'foreground' | 'shizuku' | 'root' | 'scheduled';
-  /** Distinguishes a newly selected manual legacy policy from the old default. */
-  backgroundRuntimeModeExplicit?: boolean;
+
+  /** 是否通过 LSPosed/Xposed 模块在系统界面进程中读取剪贴板（仅 Android） */
+  enableXposedClipboard: boolean;
 
   /** 是否启用自动上传短信验证码（仅 Android） */
   enableSmsForwarding: boolean;
+
+  /** 短信验证码上传实现：应用内 Headless JS（默认，按 mobile 原实现）或 SystemUI 引擎（去重与自动清理统一由引擎处理） */
+  smsUploadImplementation: 'app' | 'engine';
 
   /** 调试时显示悬浮窗（仅 Android，调试模式下可用） */
   debugOverlayVisible: boolean;
@@ -157,9 +203,6 @@ export interface AppConfig {
 
   /** 历史记录图片自动下载策略 */
   historyImageAutoDownload: 'wifi' | 'always' | 'off';
-
-  /** 是否在历史记录的图片项显示复制按钮 */
-  showImageCopyButton: boolean;
 
   /** 自动保存同步文件 */
   autoSaveSyncFile: boolean;
@@ -334,11 +377,13 @@ export const STORAGE_KEYS = {
  * 默认应用配置
  */
 export const DEFAULT_APP_CONFIG: AppConfig = {
+  appMode: 'nonroot', // 默认非 root 模式，只显示普通应用可用选项
   servers: [],
   activeServerIndex: -1,
   networkAutoSwitch: DEFAULT_NETWORK_AUTO_SWITCH_CONFIG,
   syncInterval: 5000,
-  conflictResolution: 'newest' as ConflictResolution,
+  conflictResolution: ConflictResolution.Skip,
+  syncWaitMs: 1000,
   syncLargeFiles: true,
   largeFileThreshold: 10 * 1024 * 1024, // 10MB
   theme: 'auto',
@@ -346,38 +391,47 @@ export const DEFAULT_APP_CONFIG: AppConfig = {
   enableNotifications: true,
   syncInBackground: false,
   syncOnStartup: true,
-  autoSync: false,
+  autoSync: true,
   showRemoteClipboardNotification: false,
   autoApplyRemoteClipboard: false,
   autoCopyTextOnly: false,
   autoDownloadMaxSize: 5 * 1024 * 1024, // 5MB
   debugMode: false,
   maxHistoryItems: 1000, // 默认 1000 条
+  protectTaggedRecords: true,
+  protectTitledRecords: true,
   autoCheckUpdate: true,
   lastUpdateCheckDate: '',
   updateToBeta: false,
   updateChannel: 'github',
-  enableHistorySync: false, // 默认关闭历史记录同步
+  enableHistorySync: true,
+  historySyncImplementation: 'app', // 默认由应用内历史同步实现负责
   logLevel: 'info', // 默认 info 级别
   remotePollingInterval: 3000, // 默认 3 秒
   localPollingInterval: 1000, // 默认 1 秒
   enableBackgroundTasks: false, // 默认关闭后台任务总开关
   enableBackgroundDownload: false, // 默认关闭后台下载远程
   enableBackgroundUpload: false, // 默认关闭后台上传本地
+  syncMode: 'app', // 默认使用应用内后台同步
+  enableSystemUiEngine: false, // 默认关闭 SystemUI 后台同步引擎
+  stopPollingOnBatterySaver: false, // 默认省电模式下继续轮询
+  stopPollingOnScreenOff: false, // 默认息屏时继续轮询
+  screenOffDisconnectDelaySec: 0, // 默认息屏不断开推送连接
+  disconnectOnMobileData: false, // 默认移动网络下保持连接
+  enableSignalRPush: true, // 默认启用 SignalR 推送
+  logBufferSize: 2000, // 引擎日志缓冲区默认 2000 行
+  enableNotificationUpload: false, // 默认关闭通知验证码上传
+  enableVerificationCodeAutoCleanup: false, // 默认不自动清理验证码
+  enableSystemUiLocalNetworkAccess: true, // 默认在 Android 17+ 为 SystemUI 补充局域网权限
+  useRootNetworkModule: false, // 默认不使用 Root 联网模块
   enableOverlayKeepAlive: false, // 默认关闭悬浮窗保活
   enableShizukuRecovery: false, // 默认关闭 Shizuku 恢复
-  enableIndependentBackground: false,
   enableTileRecovery: false, // 默认关闭快捷设置被动恢复
   enableClipboardOverlay: false, // 默认关闭悬浮窗获取剪贴板
-  clipboardAccessMode: 'legacy',
-  clipboardFallback: false,
-  clipboardFallbackMethod: 'native',
-  enableClipboardFileSync: false,
-  clipboardAutoPriority: 'legacy',
-  backgroundRuntimeMode: 'auto',
-  backgroundRuntimeModeExplicit: false,
   enableShizukuClipboard: false, // 默认关闭 Shizuku 获取剪贴板
+  enableXposedClipboard: false, // 默认关闭 Xposed 获取剪贴板
   enableSmsForwarding: false, // 默认关闭自动上传短信验证码
+  smsUploadImplementation: 'app', // 默认使用应用内上传实现
   debugOverlayVisible: false, // 默认不显示悬浮窗
   debugUrlScheme: false, // 默认不显示 URL Scheme 调用
   debugColdStartToast: false,
@@ -387,10 +441,21 @@ export const DEFAULT_APP_CONFIG: AppConfig = {
   syncToastEnabled: true, // 默认开启同步 Toast 通知
   hideFromRecents: false, // 默认不隐藏最近任务
   historyImageAutoDownload: 'wifi', // 默认 Wi-Fi 网络自动下载
-  showImageCopyButton: false, // 默认不显示图片复制按钮
   autoSaveSyncFile: false, // 默认关闭自动保存同步文件
   syncFileSavePath: '', // 默认保存路径为空
 };
+
+/** 只读取当前支持的选项，设置页和同步服务共用，不改写存储。 */
+export function getConflictSettings(config?: Partial<AppConfig> | null) {
+  const wait = config?.syncWaitMs;
+  const rule = config?.conflictResolution;
+  const hasDirection =
+    rule === ConflictResolution.UseLocal || rule === ConflictResolution.UseRemote;
+  return {
+    waitMs: isSyncWaitMs(wait) ? wait : DEFAULT_APP_CONFIG.syncWaitMs,
+    rule: hasDirection ? rule : ConflictResolution.Skip,
+  };
+}
 
 /**
  * 默认缓存配置

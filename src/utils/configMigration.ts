@@ -6,7 +6,6 @@ import {
   type NetworkAutoSwitchConfig,
   type NetworkAutoSwitchRule,
 } from '@/types/networkAutoSwitch';
-import { legacyFallbackMethod } from '@/services/clipboard/ProviderPolicy';
 import { createStableId } from './id';
 
 const NETWORK_TYPES = new Set<MobileNetworkType>(['wifi', 'cellular', 'ethernet', 'vpn', 'other']);
@@ -106,44 +105,6 @@ export function migrateAppConfig(value: unknown, defaults: AppConfig): AppConfig
   return {
     ...defaults,
     ...raw,
-    clipboardAccessMode: [
-      'legacy',
-      'auto',
-      'root',
-      'lsposed',
-      'shizuku',
-      'overlay',
-      'native',
-    ].includes(String(raw.clipboardAccessMode))
-      ? raw.clipboardAccessMode
-      : 'legacy',
-    clipboardFallback: raw.clipboardFallback === true,
-    clipboardFallbackMethod: ['native', 'shizuku', 'overlay', 'shizuku-overlay'].includes(
-      String(raw.clipboardFallbackMethod)
-    )
-      ? raw.clipboardFallbackMethod
-      : legacyFallbackMethod({
-          enableShizukuClipboard: raw.enableShizukuClipboard === true,
-          enableClipboardOverlay: raw.enableClipboardOverlay === true,
-        }),
-    enableClipboardFileSync: raw.enableClipboardFileSync === true,
-    enableIndependentBackground: raw.enableIndependentBackground === true,
-    clipboardAutoPriority: ['root', 'lsposed', 'root-first', 'lsposed-first'].includes(
-      String(raw.clipboardAutoPriority)
-    )
-      ? raw.clipboardAutoPriority
-      : 'legacy',
-    // Old versions always persisted legacy, even when users never selected a runtime.
-    // Automatic resolves to the same legacy behavior unless a privileged primary is selected.
-    backgroundRuntimeMode:
-      raw.backgroundRuntimeMode === 'foreground' ||
-      raw.backgroundRuntimeMode === 'shizuku' ||
-      raw.backgroundRuntimeMode === 'root' ||
-      (raw.backgroundRuntimeMode === 'scheduled' && raw.backgroundRuntimeModeExplicit === true) ||
-      (raw.backgroundRuntimeMode === 'legacy' && raw.backgroundRuntimeModeExplicit === true)
-        ? raw.backgroundRuntimeMode
-        : 'auto',
-    backgroundRuntimeModeExplicit: raw.backgroundRuntimeModeExplicit === true,
     servers,
     activeServerIndex,
     networkAutoSwitch: migrateAutoSwitch(raw.networkAutoSwitch),

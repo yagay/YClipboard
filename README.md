@@ -1,46 +1,62 @@
-# YClipboard
+<h1 align="center">SyncClipboard</h1>
 
-基于 Jeric-X/syncclipboard-mobile 官方 main（9f67c4d2700e21918d93962cef5d72712a8de0bc），MIT 许可证。保留原版 UI、历史和同步功能；应用包名 `com.yagay.yclipboard`。
+<p align="center">中文 | <a href="README_EN.md">English</a></p>
 
-## YClipboard 实验版本
+<p align="center"><strong>适用于 Android 和 iOS 的剪贴板同步与历史记录管理工具</strong></p>
 
-- 设置 → 后台剪贴板读取 → 剪贴板访问方式：原有模式、自动、Root（实验）、LSPosed（实验）、Shizuku、悬浮窗口、原生。
-- 手动模式默认严格使用所选 Provider；仅主动开启回退才使用已经授权的原有方式。自动模式不自动申请 Root / LSPosed 权限。
-- Root 使用 libsu 独立服务，复用上游剪贴板访问代码；LSPosed API 102 在 SystemUI 注入，签名权限保护本地 IPC。两者当前是**实验性文本快照读取**，使用现有轮询；无独立 Root 联网守护、无特权图片/文件传输，也尚无新增原生事件监听。系统标记敏感的剪贴板不对这两个 Provider 返回内容。不要将未测试模式用于生产。
-- 后台运行设置与访问方式独立，支持原有设置、前台服务、Shizuku 恢复；Root 独立后台同步引擎未实现。
-- GitHub Actions 的 YClipboard arm64 Debug 工作流用于构建，旧上游自动发布已禁用。不向上游 Gitee 发布。
-- Android 8.0（API 26）及以上：LSPosed API 102 的运行时 service 依赖要求最低 API 26，编译 SDK 为 37，目标 SDK 保持上游默认。
-- 原有历史记录与网络协议保持不变。上游功能及许可见下文。真机需在用户明确授权后测试；首次激活 LSPosed 作用域可能需要重启 SystemUI。
-
-## 上游 SyncClipboard Mobile
-
-中文 | [English](README_EN.md)
-
-SyncClipboard 的移动客户端，暂时仅支持 Android
-
-## 功能特性
-
-### 剪贴板同步和历史记录
-
-- 文本、图片、单文件类型的剪贴板同步
-  - 通过通知栏快捷方式、桌面快捷方式、分享菜单手动触发同步
-  - 后台自动同步剪贴板
-- 历史记录同步
-- 自动上传短信验证码
-
-### 服务器支持
-
-- **SyncClipboard 服务器**
-- **WebDAV 服务器**
-- **S3 对象存储**
-
-## 截图
+<p align="center"><a href="https://syncclipboard.top/mobile/">使用文档</a> · <a href="https://github.com/Jeric-X/syncclipboard-mobile/releases/latest">下载最新版本</a></p>
 
 <p align="center">
-  <img src="docs/screenshorts/Screenshot01.jpg" width="250" alt="首页" />
-  <img src="docs/screenshorts/Screenshot02.jpg" width="250" alt="历史记录" />
-  <img src="docs/screenshorts/Screenshot03.jpg" width="250" alt="设置" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/zh-dark-home.webp">
+    <img src="docs/screenshots/zh-light-home.webp" width="38%" alt="首页的远程和本地剪贴板">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/zh-dark-history.webp">
+    <img src="docs/screenshots/zh-light-history.webp" width="38%" alt="剪贴板历史记录">
+  </picture>
 </p>
+
+## 功能
+
+- 跨设备复制粘贴文本、图片和文件
+- 前台自动同步，也可通过分享菜单、桌面小组件或应用快捷方式手动同步
+- 历史记录支持搜索、收藏和自定义分类，使用官方服务器时还可跨设备同步
+- Android 还支持后台自动同步、快捷设置磁贴和自动上传短信验证码
+
+支持 SyncClipboard 官方服务器、桌面客户端内置服务器、WebDAV 和 S3 兼容存储。
+
+### Android 后台读取剪贴板
+
+Android 10 及以上限制应用在后台读取剪贴板。可在「设置 → 后台任务 → 后台剪贴板读取」中选择悬浮窗或 Shizuku，或在「设置 → LSPosed」中开启 Xposed 读取：
+
+- **悬浮窗**：无需额外工具，通过不可见悬浮窗读取。
+- **Shizuku**：安装并授权 Shizuku 后读取。
+- **运行模式**：设置页顶部可在「非 root / root」之间切换。非 root 只显示普通应用可用选项，且不安装任何 LSPosed 钩子（剪贴板桥、引擎、通知截获、局域网补权、Gboard 增强），也不执行 root 日志采集；root 模式额外显示「LSPosed」分组并启用这些能力。切换模式保留 root 配置，切回 root 可直接恢复。
+- **Xposed（LSPosed）**：安装包内置 LSPosed 模块（libxposed API 102，需 LSPosed 2.0+）。在 LSPosed 管理器中启用 SyncClipboard 模块，作用域选择「系统界面」（使用通知验证码上传或 Android 17 局域网权限兼容时还需勾选「系统」），重启系统界面或设备后，在应用内开启「通过 Xposed 读取剪贴板」。模块在系统界面进程中监听剪贴板变化，并按需向应用提供文本和图片内容。
+
+### 远端文字通知与诊断日志
+
+- **远端文字通知**：Android 端可在「设置 → 同步和历史记录」开启「远端文字通知」，收到新的远端纯文本时在通知栏显示预览（锁屏隐藏），点击通知中的「复制」且设备已解锁后才写入系统剪贴板。另有显式开关「自动写入系统剪贴板」（默认关闭），关闭时远端内容只保存到历史，不会替换当前剪贴板内容。详见 [docs/remote-notification.md](docs/remote-notification.md)。
+- **结构化诊断日志**：日志与调试设置中可查看综合诊断快照、导出综合诊断 ZIP（状态快照 + 结构化 JS/原生事件 + 模块日志）。导出日志时会尝试通过 Root 采集 logcat 中本模块/LSPosed/Xposed 相关标签、LSPosed 日志目录以及 Magisk/KernelSU 日志，写入 `module_root_*.txt` 一并打包。详见 [docs/diagnostics.md](docs/diagnostics.md)。
+
+### SystemUI 后台同步引擎（Xposed，可选）
+
+同一 APK 的 LSPosed 模块还包含移植自 syncclipboard-xposed 的纯 SystemUI 后台同步引擎。在「设置 → 后台任务」中开启「启用后台任务」后，打开「SystemUI 后台同步引擎（Xposed）」，应用会把当前服务器与同步配置加密下发到系统界面进程；之后即使应用进程被回收，系统界面仍会独立完成剪贴板监听、自动上传、远端轮询/SignalR 下载与历史同步。开启后由引擎接管后台上传/下载，应用内的 JS 后台开关会自动关闭并禁用。
+
+「设置 → LSPosed」顶部可选择后台同步模式（应用内 / SystemUI 引擎 / Root 联网模块），不同模式只显示对应开关；引擎模式下还可在「引擎高级设置」中配置省电/息屏/移动网络策略、SignalR 推送、引擎日志缓冲、自动保存下载媒体、通知验证码自动上传与清理、Android 17 局域网权限兼容以及 KernelSU/Magisk Root 联网模块（源码位于 `root-module/`）。引擎下载的附件会通过 `XposedClipboardProvider`（`clipboard-transfer` authority）发布为可粘贴的 `content://` 内容；不同实现通过选项切换、同一时间只启用一种：剪贴板读取（悬浮窗/Shizuku/Xposed）互斥，短信转发与通知验证码上传互斥，短信验证码上传可选应用内或 SystemUI 引擎实现，历史同步可选应用内或 SystemUI 引擎（引擎历史会合并进应用历史）。详细说明见 [docs/systemui-engine.md](docs/systemui-engine.md)。
+
+### Gboard 增强（可选）
+
+同一 APK 同时是 LSPosed 模块，可在「设置 → LSPosed → Gboard 剪贴板增强」中独立开启以下功能（默认关闭，需 LSPosed 2.0+ / API 102，并在 LSPosed 中启用 SyncClipboard 模块及「Google Gboard」作用域）：
+
+- **原生历史保留**：扩展 Gboard 原生剪贴板历史的查询条数与保留天数，仅调整已识别的未置顶历史查询与过期清理。
+- **敏感剪贴板保护**：不让 Gboard 增强读取系统标记为敏感的剪贴板内容。
+- **历史交换**：在 Gboard 剪贴板面板中临时显示 SyncClipboard 的纯文本历史，或把 Gboard 原生文本历史按哈希去重后自动导入。
+- **手动导入**：显式读取 Gboard 剪贴板历史并选择条目导入，不采集按键、不直接写入 Gboard 私有数据库。
+- **键盘手势增强**：空格键快滑切换中英文、按键上滑输入符号、隐藏逗号键长按表情入口。
+
+详细说明与验证步骤见 [docs/gboard-enhancement.md](docs/gboard-enhancement.md)。
 
 ## 开发
 
@@ -53,7 +69,9 @@ npm install
 ### 生成原生项目
 
 ```bash
-npm run prebuild
+npm run prebuild:android  # 仅 Android
+npm run prebuild:ios      # 仅 iOS
+npm run prebuild          # 所有可用平台
 ```
 
 ### 调试运行
@@ -93,44 +111,49 @@ npm run plugin:build
 
 ## 开源依赖
 
-### JavaScript / TypeScript 依赖
+### 跨平台
 
-| 仓库                                                                                                              | 说明                                                                                                     |
-| ----------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| [facebook/react-native](https://github.com/facebook/react-native)                                                 | 跨平台移动框架                                                                                           |
-| [expo/expo](https://github.com/expo/expo)                                                                         | React Native 工具链与原生模块                                                                            |
-| [react-navigation/react-navigation](https://github.com/react-navigation/react-navigation)                         | 导航库                                                                                                   |
-| [pmndrs/zustand](https://github.com/pmndrs/zustand)                                                               | 轻量状态管理                                                                                             |
-| [Shopify/flash-list](https://github.com/Shopify/flash-list)                                                       | 高性能列表渲染                                                                                           |
-| [software-mansion/react-native-reanimated](https://github.com/software-mansion/react-native-reanimated)           | 动画库                                                                                                   |
-| [software-mansion/react-native-gesture-handler](https://github.com/software-mansion/react-native-gesture-handler) | 手势处理                                                                                                 |
-| [software-mansion/react-native-screens](https://github.com/software-mansion/react-native-screens)                 | 原生导航屏幕容器                                                                                         |
-| [th3rdwave/react-native-safe-area-context](https://github.com/th3rdwave/react-native-safe-area-context)           | 安全区域适配                                                                                             |
-| [callstack/react-native-pager-view](https://github.com/callstack/react-native-pager-view)                         | 原生分页视图                                                                                             |
-| [satya164/react-native-tab-view](https://github.com/satya164/react-native-tab-view)                               | Tab 切换视图                                                                                             |
-| [react-native-async-storage/async-storage](https://github.com/react-native-async-storage/async-storage)           | 本地键值存储                                                                                             |
-| [react-native-netinfo/react-native-netinfo](https://github.com/react-native-netinfo/react-native-netinfo)         | 网络状态监听                                                                                             |
-| [axios/axios](https://github.com/axios/axios)                                                                     | HTTP 客户端                                                                                              |
-| [dotnet/aspnetcore (SignalR)](https://github.com/dotnet/aspnetcore)                                               | 实时推送客户端                                                                                           |
-| [expo/vector-icons](https://github.com/expo/vector-icons)                                                         | 矢量图标库                                                                                               |
-| [jiang0508/react-native-feather](https://github.com/jiang0508/react-native-feather)                               | Feather 图标组件                                                                                         |
-| [hugeicons/hugeicons](https://github.com/hugeicons/hugeicons)                                                     | 内容类型图标（Hugeicons Free Stroke Rounded） · [MIT](https://hugeicons.com/docs/faqs/license-questions) |
-| [onubo/react-native-logs](https://github.com/onubo/react-native-logs)                                             | 日志工具                                                                                                 |
-| [margelo/react-native-worklets](https://github.com/margelo/react-native-worklets)                                 | JS Worklets 运行时                                                                                       |
-| [emn178/js-sha256](https://github.com/emn178/js-sha256)                                                           | SHA-256 哈希计算                                                                                         |
-| [linonetwo/segmentit](https://github.com/linonetwo/segmentit)                                                     | 中文分词（词语选取功能）                                                                                 |
+| 用途                            | 项目                                                                                                                                                                                                                                                                            |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 应用框架                        | [React](https://github.com/react/react)、[React Native](https://github.com/react/react-native)、[Expo](https://github.com/expo/expo)                                                                                                                                            |
+| JavaScript 引擎                 | [Hermes](https://github.com/meta/hermes)                                                                                                                                                                                                                                        |
+| 导航与分页                      | [React Navigation](https://github.com/react-navigation/react-navigation)、[Screens](https://github.com/software-mansion/react-native-screens)、[Pager View](https://github.com/callstack/react-native-pager-view)                                                               |
+| 列表与布局                      | [FlashList](https://github.com/Shopify/flash-list)、[Safe Area Context](https://github.com/appandflow/react-native-safe-area-context)                                                                                                                                           |
+| 动画与手势                      | [Reanimated](https://github.com/software-mansion/react-native-reanimated)、[Gesture Handler](https://github.com/software-mansion/react-native-gesture-handler)                                                                                                                  |
+| 原生菜单与快捷操作              | [React Native Menu](https://github.com/react-native-menu/menu)、[Expo Quick Actions](https://github.com/EvanBacon/expo-quick-actions)                                                                                                                                           |
+| 矢量绘图                        | [React Native SVG](https://github.com/software-mansion/react-native-svg)                                                                                                                                                                                                        |
+| 图标                            | [Expo Vector Icons](https://github.com/expo/vector-icons)、[React Native Feather](https://github.com/yigithanyucedag/react-native-feather)、[Hugeicons](https://github.com/hugeicons/hugeicons) (Free Stroke Rounded, [MIT](https://hugeicons.com/docs/faqs/license-questions)) |
+| 状态与本地存储                  | [Zustand](https://github.com/pmndrs/zustand)、[Async Storage](https://github.com/react-native-async-storage/async-storage)                                                                                                                                                      |
+| 网络状态与 HTTP 请求            | [NetInfo](https://github.com/react-native-netinfo/react-native-netinfo)、[Axios](https://github.com/axios/axios)                                                                                                                                                                |
+| 实时同步（JavaScript、Android） | [SignalR](https://github.com/dotnet/aspnetcore)                                                                                                                                                                                                                                 |
+| WebDAV 和 S3 响应解析           | [xmldom](https://github.com/xmldom/xmldom)                                                                                                                                                                                                                                      |
+| 内容哈希与 S3 签名              | [js-sha256](https://github.com/emn178/js-sha256)                                                                                                                                                                                                                                |
+| 多语言支持                      | [i18next](https://github.com/i18next/i18next)、[react-i18next](https://github.com/i18next/react-i18next)                                                                                                                                                                        |
+| 中文分词                        | [segmentit](https://github.com/linonetwo/segmentit)                                                                                                                                                                                                                             |
+| 长文本预览的字素切分            | [unicode-segmenter](https://github.com/cometkim/unicode-segmenter)                                                                                                                                                                                                              |
+| 日志                            | [React Native Logs](https://github.com/mowispace/react-native-logs)                                                                                                                                                                                                             |
 
-### Android 依赖
+### 原生模块
 
-| 仓库                                                                                                                  | 说明                                    |
-| --------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
-| [facebook/react-native](https://github.com/facebook/react-native)                                                     | React Native Android 运行时             |
-| [facebook/hermes](https://github.com/facebook/hermes)                                                                 | Hermes JavaScript 引擎                  |
-| [react-native-community/jsc-android-buildscripts](https://github.com/react-native-community/jsc-android-buildscripts) | JavaScriptCore Android 引擎（备选）     |
-| [RikkaApps/Shizuku](https://github.com/RikkaApps/Shizuku)                                                             | Shizuku API：无需 Root 的系统 API 访问  |
-| [dotnet/aspnetcore (SignalR Java 客户端)](https://github.com/dotnet/aspnetcore)                                       | SignalR 实时推送（Java/Android 客户端） |
-| [google/gson](https://github.com/google/gson)                                                                         | JSON 序列化（SignalR 协议层）           |
+| 用途                         | 项目                                                                                                     |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Android 后台读取剪贴板       | [Shizuku](https://github.com/RikkaApps/Shizuku)、[Shizuku API](https://github.com/RikkaApps/Shizuku-API) |
+| Android 通知与文件访问       | [AndroidX](https://github.com/androidx/androidx)                                                         |
+| Android 文件传输             | [OkHttp](https://github.com/lysine-dev/okhttp)、[Okio](https://github.com/lysine-dev/okio)               |
+| Android 连接管理与消息解析   | [RxJava](https://github.com/ReactiveX/RxJava)、[Gson](https://github.com/google/gson)                    |
+| Android 备用 JavaScript 引擎 | [JavaScriptCore](https://github.com/react-native-community/jsc-android-buildscripts)                     |
+| iOS 实时同步                 | [SignalR Client for Swift](https://github.com/dotnet/signalr-client-swift)                               |
+| iOS 文件压缩与解压           | [ZIPFoundation](https://github.com/weichsel/ZIPFoundation)                                               |
 
-## 打赏
+### 开发与测试
 
-如果 SyncClipboard 对你有所帮助，并希望打赏支持，请[参阅此处](https://github.com/Jeric-X/SyncClipboard/blob/master/docs/donate.md)
+| 用途                           | 项目                                                                                                                                                                                                         |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 类型检查与类型定义             | [TypeScript](https://github.com/microsoft/TypeScript)、[DefinitelyTyped](https://github.com/DefinitelyTyped/DefinitelyTyped)                                                                                 |
+| 模块解析与补丁                 | [Babel Module Resolver](https://github.com/tleunen/babel-plugin-module-resolver)、[patch-package](https://github.com/ds300/patch-package)                                                                    |
+| 代码检查                       | [ESLint](https://github.com/eslint/eslint)、[typescript-eslint](https://github.com/typescript-eslint/typescript-eslint)                                                                                      |
+| React 与 React Native 检查规则 | [eslint-plugin-react](https://github.com/jsx-eslint/eslint-plugin-react)、[eslint-plugin-react-native](https://github.com/intellicode/eslint-plugin-react-native)                                            |
+| 代码格式化                     | [Prettier](https://github.com/prettier/prettier)、[eslint-config-prettier](https://github.com/prettier/eslint-config-prettier)、[eslint-plugin-prettier](https://github.com/prettier/eslint-plugin-prettier) |
+| 单元测试                       | [Jest](https://github.com/jestjs/jest)、[JUnit](https://github.com/junit-team/junit4)                                                                                                                        |
+| 组件测试                       | [React Native Testing Library](https://github.com/callstack/react-native-testing-library)、[Test Renderer](https://github.com/mdjastrzebski/test-renderer)                                                   |
+| 数据库测试                     | [sql.js](https://github.com/sql-js/sql.js)                                                                                                                                                                   |

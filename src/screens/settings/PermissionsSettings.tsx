@@ -1,6 +1,4 @@
 import { SettingsSection, SettingSwitch } from '@/components/settings';
-import { modePermissionRequirements } from '@/services/BackgroundRuntimePolicy';
-import { useSettingsStore } from '@/stores';
 import { useTheme } from '@/hooks/useTheme';
 import { currentNetworkService, type WifiPermissionState } from '@/services/CurrentNetworkService';
 import {
@@ -10,7 +8,7 @@ import {
 import { useFocusEffect } from '@react-navigation/native';
 import { hasOverlayPermission, requestOverlayPermission } from 'clipboard-overlay';
 import { isIgnoringBatteryOptimizations, requestIgnoreBatteryOptimizations } from 'native-util';
-import React, { useCallback, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Alert,
@@ -33,8 +31,6 @@ export const PermissionsSettings = () => {
   const { theme } = useTheme();
 
   const { t } = useTranslation();
-  const config = useSettingsStore((state) => state.config);
-  const { overlay: needsOverlay, shizuku: needsShizuku } = modePermissionRequirements(config);
 
   // 刷新权限状态
   const refreshPermissions = useCallback(async () => {
@@ -48,7 +44,7 @@ export const PermissionsSettings = () => {
         currentNetworkService.getBackgroundLocationPermissionState(),
       ]);
       setPermNotification(notif);
-      setPermOverlay(needsOverlay && hasOverlayPermission());
+      setPermOverlay(hasOverlayPermission());
       setPermSms(sms);
       setPermWifiLocation(wifiLocation === 'granted');
       setPermWifiBackgroundLocation(
@@ -56,7 +52,7 @@ export const PermissionsSettings = () => {
       );
       setLocationServicesEnabled(currentNetworkService.isLocationServicesEnabled());
       setPermBattery(isIgnoringBatteryOptimizations());
-      const shizukuUp = needsShizuku && isShizukuAvailable();
+      const shizukuUp = isShizukuAvailable();
       setShizukuAvailable(shizukuUp);
       setPermShizuku(shizukuUp && hasShizukuPermission());
     } catch (e) {
@@ -64,7 +60,7 @@ export const PermissionsSettings = () => {
     } finally {
       setIsRefreshingPermissions(false);
     }
-  }, [needsOverlay, needsShizuku]);
+  }, []);
 
   useFocusEffect(
     useCallback(() => {
@@ -209,14 +205,12 @@ export const PermissionsSettings = () => {
         onChange={currentNetworkService.openLocationSettings}
       />
 
-      {needsOverlay && (
-        <SettingSwitch
-          label={t('settings.permissionOverlay')}
-          description={t('settings.permissionOverlayDesc')}
-          value={permOverlay}
-          onChange={() => requestOverlayPermission()}
-        />
-      )}
+      <SettingSwitch
+        label={t('settings.permissionOverlay')}
+        description={t('settings.permissionOverlayDesc')}
+        value={permOverlay}
+        onChange={() => requestOverlayPermission()}
+      />
 
       <SettingSwitch
         label={t('settings.permissionSms')}
@@ -225,37 +219,35 @@ export const PermissionsSettings = () => {
         onChange={() => Linking.openSettings()}
       />
 
-      {needsShizuku && (
-        <SettingSwitch
-          label={t('settings.permissionShizuku')}
-          description={
-            shizukuAvailable
-              ? t('settings.permissionShizukuDesc')
-              : t('settings.shizukuNotRunningDesc')
+      <SettingSwitch
+        label={t('settings.permissionShizuku')}
+        description={
+          shizukuAvailable
+            ? t('settings.permissionShizukuDesc')
+            : t('settings.shizukuNotRunningDesc')
+        }
+        value={permShizuku}
+        onChange={async () => {
+          if (!shizukuAvailable) {
+            Alert.alert(
+              t('settings.shizukuNotRunningTitle'),
+              t('settings.shizukuNotRunningMessage'),
+              [
+                {
+                  text: t('common.learnMore'),
+                  onPress: () => Linking.openURL('https://shizuku.rikka.app/guide/setup/'),
+                },
+                { text: t('common.cancel'), style: 'cancel' },
+              ]
+            );
+            return;
           }
-          value={permShizuku}
-          onChange={async () => {
-            if (!shizukuAvailable) {
-              Alert.alert(
-                t('settings.shizukuNotRunningTitle'),
-                t('settings.shizukuNotRunningMessage'),
-                [
-                  {
-                    text: t('common.learnMore'),
-                    onPress: () => Linking.openURL('https://shizuku.rikka.app/guide/setup/'),
-                  },
-                  { text: t('common.cancel'), style: 'cancel' },
-                ]
-              );
-              return;
-            }
-            if (!permShizuku) {
-              requestShizukuPermission();
-              setTimeout(refreshPermissions, 2000);
-            }
-          }}
-        />
-      )}
+          if (!permShizuku) {
+            requestShizukuPermission();
+            setTimeout(refreshPermissions, 2000);
+          }
+        }}
+      />
 
       <SettingSwitch
         label={t('settings.permissionBattery')}

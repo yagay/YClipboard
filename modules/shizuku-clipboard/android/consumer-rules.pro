@@ -1,3 +1,0 @@
--keep class expo.modules.shizukuclipboard.YClipboardXposedEntry { *; }
--keep class expo.modules.shizukuclipboard.ClipboardRootService { *; }
--keep class expo.modules.shizukuclipboard.RootRecoveryService { *; }

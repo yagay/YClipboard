@@ -56,6 +56,9 @@ export interface DownloadProgressCallback {
 }
 
 export interface ISyncClipboardAPI {
+  /** 释放客户端实例持有的资源。 */
+  dispose?(): void | Promise<void>;
+
   /** 获取剪贴板配置 */
   getClipboard(signal?: AbortSignal): Promise<ProfileDto>;
 
@@ -83,13 +86,6 @@ export interface ISyncClipboardAPI {
    * 先上传数据文件（如果有），再上传配置
    */
   putContent(content: ClipboardContent, options?: PutContentOptions): Promise<void>;
-
-  /** Stage a content-addressed history record without changing the active clipboard. */
-  stageHistoryContent?(
-    content: ClipboardContent,
-    profile: ProfileDto,
-    options?: PutContentOptions
-  ): Promise<void>;
 
   /** 获取服务器时间 */
   getServerTime(signal?: AbortSignal): Promise<Date>;
@@ -199,7 +195,7 @@ export abstract class APIClient {
       // 网络错误
       if (!axiosError.response) {
         if (axiosError.code === 'ECONNABORTED' || axiosError.message.includes('timeout')) {
-          return new TimeoutError('Request timeout');
+          return new TimeoutError('Request timeout', axiosError);
         }
         return new NetworkError('Network request failed', axiosError);
       }

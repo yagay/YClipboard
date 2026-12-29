@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- libxposed service/interface 声明 minSdk 26；低版本系统不初始化服务连接 -->
+    <uses-sdk tools:overrideLibrary="io.github.libxposed.service,io.github.libxposed.service.interfaces" />
+
+    <!-- 仅本应用（同签名）可向系统界面中的 Xposed 钩子发送请求广播 -->
+    <permission
+        android:name="com.jericx.syncclipboardmobile.permission.XPOSED_BRIDGE"
+        android:protectionLevel="signature" />
+
+    <!-- 仅本应用（同签名）可向 Gboard 进程中的钩子发送历史交换/预览广播 -->
+    <permission
+        android:name="com.jericx.syncclipboardmobile.permission.CLIPBOARD_REQUEST"
+        android:protectionLevel="signature" />
+
+    <!-- 仅本应用（同签名）可与 SystemUI 中的后台同步引擎 IPC 通信 -->
+    <permission
+        android:name="com.jericx.syncclipboardmobile.permission.ENGINE_BRIDGE"
+        android:protectionLevel="signature" />
+
+    <uses-permission android:name="com.jericx.syncclipboardmobile.permission.XPOSED_BRIDGE" />
+    <uses-permission android:name="com.jericx.syncclipboardmobile.permission.CLIPBOARD_REQUEST" />
+    <uses-permission android:name="com.jericx.syncclipboardmobile.permission.ENGINE_BRIDGE" />
+
+    <queries>
+        <package android:name="com.google.android.inputmethod.latin" />
+    </queries>
+
+    <application>
+        <!-- 与系统界面进程的文件通道：xposed-clipboard 接收回传文件，clipboard-transfer 发布远端附件；
+             仅持有 STATUS_BAR_SERVICE 的系统界面可调用 -->
+        <provider
+            android:name="expo.modules.xposedclipboard.XposedClipboardProvider"
+            android:authorities="${applicationId}.xposed-clipboard;${applicationId}.clipboard-transfer"
+            android:exported="true"
+            android:readPermission="android.permission.STATUS_BAR_SERVICE"
+            android:writePermission="android.permission.STATUS_BAR_SERVICE" />
+
+        <!-- 仅暴露应用内已暂存、按哈希命名的只读图片，供后续按需授权给 Gboard -->
+        <provider
+            android:name="expo.modules.xposedclipboard.gboard.GboardImageProvider"
+            android:authorities="${applicationId}.gboard.images"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+
+
+        <!-- 已发布附件的只读分享通道 -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/syncclipboard_file_paths" />
+        </provider>
+    </application>
+
+</manifest>

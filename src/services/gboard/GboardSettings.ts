@@ -1,6 +1,6 @@
-import { recordDiagnostic, traceDiagnostic } from '@/utils/DiagnosticEvents';
 import { requireOptionalNativeModule } from 'expo-modules-core';
 import { Platform } from 'react-native';
+import { recordDiagnostic, traceDiagnostic } from '@/utils/DiagnosticEvents';
 
 export interface GboardOptions {
   enabled: boolean;
@@ -151,7 +151,7 @@ interface NativeBridge {
 
 function bridge() {
   return Platform.OS === 'android'
-    ? requireOptionalNativeModule<NativeBridge>('YClipboardGboard')
+    ? requireOptionalNativeModule<NativeBridge>('SyncClipboardGboard')
     : null;
 }
 
@@ -169,7 +169,7 @@ export async function getGboardStatus(): Promise<GboardStatus> {
 export async function saveGboardSettings(options: GboardOptions): Promise<GboardStatus> {
   const native = bridge();
   if (!native) throw new Error('Gboard module unavailable');
-  return await traceDiagnostic(
+  return traceDiagnostic(
     'gboard',
     'settings',
     () =>
@@ -242,50 +242,8 @@ export async function probeGboardHooks(): Promise<GboardDiagnostics> {
     merged: result.merged,
     nativeDiscovered: result.nativeDiscovered,
     hideCommaEmoji: result.hideCommaEmoji,
-    commaEmojiDiscovered: result.commaEmojiDiscovered,
-    commaEmojiRegistered: result.commaEmojiRegistered,
-    commaEmojiBoundCalls: result.commaEmojiBoundCalls,
-    commaEmojiLongPressCalls: result.commaEmojiLongPressCalls,
-    commaEmojiCandidates: result.commaEmojiCandidates,
-    commaEmojiCommaSeen: result.commaEmojiCommaSeen,
-    commaEmojiEmojiSeen: result.commaEmojiEmojiSeen,
-    commaEmojiBoundFiltered: result.commaEmojiBoundFiltered,
-    commaEmojiFiltered: result.commaEmojiFiltered,
-    commaEmojiRejected: result.commaEmojiRejected,
-    commaEmojiDynamic: result.commaEmojiDynamic,
     spaceSwipe: result.spaceSwipe,
-    spaceSwipeRegistered: result.spaceSwipeRegistered,
-    spaceSwipeDynamic: result.spaceSwipeDynamic,
-    spaceSwipeCandidates: result.spaceSwipeCandidates,
-    spaceSwipeSwitched: result.spaceSwipeSwitched,
-    spaceSwipeConfirmed: result.spaceSwipeConfirmed,
-    spaceSwipeNative: result.spaceSwipeNative,
-    spaceSwipeRejected: result.spaceSwipeRejected,
-    spaceSwipeSameLanguage: result.spaceSwipeSameLanguage,
     symbolSwipe: result.symbolSwipe,
-    symbolSwipeRegistered: result.symbolSwipeRegistered,
-    symbolSwipeDynamic: result.symbolSwipeDynamic,
-    symbolSwipeCandidates: result.symbolSwipeCandidates,
-    symbolSwipeBound: result.symbolSwipeBound,
-    symbolSwipeDispatched: result.symbolSwipeDispatched,
-    symbolSwipeRejected: result.symbolSwipeRejected,
-    symbolSwipeGated: result.symbolSwipeGated,
-    symbolSwipeTouchRegistered: result.symbolSwipeTouchRegistered,
-    symbolSwipeTouchDown: result.symbolSwipeTouchDown,
-    symbolSwipeTouchCandidates: result.symbolSwipeTouchCandidates,
-    symbolSwipeTouchUp: result.symbolSwipeTouchUp,
-    symbolSwipeDirect: result.symbolSwipeDirect,
-    symbolSwipeTouchRejected: result.symbolSwipeTouchRejected,
-    nativeRegistered: result.nativeRegistered,
-    nativeLoads: result.nativeLoads,
-    nativeConverted: result.nativeConverted,
-    nativeInjected: result.nativeInjected,
-    nativePanelCalls: result.nativePanelCalls,
-    nativeTrimCalls: result.nativeTrimCalls,
-    nativeRetentionCalls: result.nativeRetentionCalls,
-    nativeGuardedWrites: result.nativeGuardedWrites,
-    providerQueries: result.providerQueries,
-    accepted: result.accepted,
   });
   return result;
 }
@@ -298,7 +256,7 @@ export async function previewGboardHistory(): Promise<GboardPreview> {
   return result;
 }
 
-/** Restart only Gboard's process so LSPosed can attach on its next launch. */
+/** 仅重启 Gboard 进程，让 LSPosed 在下次打开键盘时重新注入；不清除键盘数据。 */
 export async function restartGboard(): Promise<{ status: string }> {
   const native = bridge();
   if (!native) return { status: 'unavailable' };
@@ -317,8 +275,9 @@ export async function exchangeGboardHistory(entries: GboardHistoryEntry[]) {
   return result;
 }
 
-/** Prepare an app-owned image for a future native Gboard image model hook.
- * Does not publish or grant URI access by itself.
+/**
+ * 把应用内图片暂存到按哈希命名的只读 Provider 缓存，供后续按需授权给 Gboard。
+ * 暂存本身不会发布内容或授予 Gboard 访问权限。
  */
 export async function stageGboardImage(sourceUri: string, mimeType: string): Promise<string> {
   const native = bridge();

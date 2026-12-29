@@ -48,7 +48,7 @@ const withShizukuProvider: ConfigPlugin = (config) => {
     );
 
     if (!hasProvider) {
-      const packageName = modConfig.android?.package || 'com.yagay.yclipboard';
+      const packageName = modConfig.android?.package || 'com.jericx.syncclipboardmobile';
 
       application.provider.push({
         $: {

@@ -1,4 +1,4 @@
-package com.yagay.yclipboard.processtext
+package com.jericx.syncclipboardmobile.processtext
 
 import android.content.res.Configuration
 import android.os.Bundle
@@ -8,7 +8,7 @@ import com.facebook.react.ReactActivityDelegate
 import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint.fabricEnabled
 import com.facebook.react.defaults.DefaultReactActivityDelegate
 
-import com.yagay.yclipboard.BuildConfig
+import com.jericx.syncclipboardmobile.BuildConfig
 import expo.modules.ReactActivityDelegateWrapper
 
 /**

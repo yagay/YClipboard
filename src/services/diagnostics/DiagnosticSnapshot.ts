@@ -3,19 +3,23 @@ import { AppState, Platform } from 'react-native';
 import * as ForegroundService from 'foreground-service';
 import * as Shizuku from 'shizuku-clipboard';
 import * as Overlay from 'clipboard-overlay';
+import { isXposedModuleActive, isXposedModuleSupported } from 'xposed-clipboard';
 import { configService } from '@/services/ConfigService';
-import { providerOrder, isClipboardFileSyncEnabled } from '@/services/clipboard/ProviderPolicy';
-import { runtimePolicy, independentBackgroundAllowed } from '@/services/BackgroundRuntimePolicy';
 import { backgroundRuntimeState } from '@/services/BackgroundRuntimeState';
 import { clipboardMonitor } from '@/services/clipboard/ClipboardMonitor';
 import { remoteClipboardMonitor } from '@/services/sync/RemoteClipboardMonitor';
 import { clipboardSyncState } from '@/services/sync/SyncState';
 import { getGboardStatus, probeGboardHooks } from '@/services/gboard/GboardSettings';
+import { getXposedEngineStatus } from '@/services/xposedEngine/XposedEngine';
 import { longRunningTaskManager } from '@/longRunningTask/LongRunningTaskManager';
 import { DEFAULT_APP_CONFIG } from '@/types/storage';
 
-function safeEnum(value: unknown, values: readonly string[]): string | null {
-  return typeof value === 'string' && values.includes(value) ? value : null;
+function safeBoolean(read: () => boolean): boolean | null {
+  try {
+    return !!read();
+  } catch {
+    return null;
+  }
 }
 
 const tasks = [
@@ -28,22 +32,20 @@ const tasks = [
   'foregroundService',
   'shizukuRecovery',
   'smsForwarding',
+  'gboardHistory',
+  'xposedEngine',
 ];
 
-function safeBoolean(read: () => boolean): boolean | null {
-  try {
-    return !!read();
-  } catch {
-    return null;
-  }
-}
-
-/** Read-only status collection: never start a provider, request permissions, or read clipboard content. */
+/**
+ * 只读状态快照：不主动启动 Provider、不申请权限、不读取剪贴板内容，
+ * 也不包含剪贴板载荷、文件名/路径/哈希、短信验证码、服务器 URL 或凭据。
+ */
 export async function getDiagnosticSnapshot() {
   const loadedConfig = await configService.getConfig().catch(() => null);
   const config = loadedConfig ?? DEFAULT_APP_CONFIG;
   const sync = clipboardSyncState.getState();
   const backend = config.servers[config.activeServerIndex]?.type;
+
   let gboard = null;
   try {
     const status = await getGboardStatus();
@@ -68,6 +70,8 @@ export async function getDiagnosticSnapshot() {
       mergeHistory: status.mergeHistory,
       autoImport: status.autoImport,
       hideCommaEmoji: status.hideCommaEmoji,
+      spaceSwipe: status.spaceSwipe,
+      symbolSwipe: status.symbolSwipe,
       hooks: hooks
         ? {
             status: hooks.status === 'ok' ? 'ok' : 'unavailable',
@@ -81,49 +85,36 @@ export async function getDiagnosticSnapshot() {
                   observed: hooks.observed,
                   schemaRejected: hooks.schemaRejected,
                   merged: hooks.merged,
-                  commaEmojiDiscovered: hooks.commaEmojiDiscovered,
+                  nativeDiscovered: hooks.nativeDiscovered,
+                  nativeRegistered: hooks.nativeRegistered,
+                  nativeLoads: hooks.nativeLoads,
+                  nativeConverted: hooks.nativeConverted,
+                  nativeInjected: hooks.nativeInjected,
+                  hideCommaEmoji: hooks.hideCommaEmoji,
                   commaEmojiRegistered: hooks.commaEmojiRegistered,
-                  commaEmojiBoundCalls: hooks.commaEmojiBoundCalls,
-                  commaEmojiLongPressCalls: hooks.commaEmojiLongPressCalls,
-                  commaEmojiCandidates: hooks.commaEmojiCandidates,
-                  commaEmojiCommaSeen: hooks.commaEmojiCommaSeen,
-                  commaEmojiEmojiSeen: hooks.commaEmojiEmojiSeen,
-                  commaEmojiBoundFiltered: hooks.commaEmojiBoundFiltered,
                   commaEmojiFiltered: hooks.commaEmojiFiltered,
-                  commaEmojiRejected: hooks.commaEmojiRejected,
-                  commaEmojiDynamic: hooks.commaEmojiDynamic,
-                  spaceSwipe: hooks.spaceSwipe,
                   spaceSwipeRegistered: hooks.spaceSwipeRegistered,
-                  spaceSwipeDynamic: hooks.spaceSwipeDynamic,
-                  spaceSwipeCandidates: hooks.spaceSwipeCandidates,
                   spaceSwipeSwitched: hooks.spaceSwipeSwitched,
                   spaceSwipeConfirmed: hooks.spaceSwipeConfirmed,
-                  spaceSwipeNative: hooks.spaceSwipeNative,
-                  spaceSwipeRejected: hooks.spaceSwipeRejected,
-                  spaceSwipeSameLanguage: hooks.spaceSwipeSameLanguage,
-                  symbolSwipe: hooks.symbolSwipe,
                   symbolSwipeRegistered: hooks.symbolSwipeRegistered,
-                  symbolSwipeDynamic: hooks.symbolSwipeDynamic,
-                  symbolSwipeCandidates: hooks.symbolSwipeCandidates,
-                  symbolSwipeBound: hooks.symbolSwipeBound,
                   symbolSwipeDispatched: hooks.symbolSwipeDispatched,
-                  symbolSwipeRejected: hooks.symbolSwipeRejected,
-                  symbolSwipeGated: hooks.symbolSwipeGated,
-                  symbolSwipeTouchRegistered: hooks.symbolSwipeTouchRegistered,
-                  symbolSwipeTouchDown: hooks.symbolSwipeTouchDown,
-                  symbolSwipeTouchCandidates: hooks.symbolSwipeTouchCandidates,
-                  symbolSwipeTouchUp: hooks.symbolSwipeTouchUp,
-                  symbolSwipeDirect: hooks.symbolSwipeDirect,
-                  symbolSwipeTouchRejected: hooks.symbolSwipeTouchRejected,
                 }
               : {}),
           }
         : null,
     };
   } catch {
-    /* An unavailable LSPosed service must not prevent exporting other diagnostics. */
+    // LSPosed 服务不可用不应阻止导出其他诊断信息。
   }
-  const policy = runtimePolicy(config);
+
+  const engineStatus = await getXposedEngineStatus().catch(() => null);
+  let xposedActive = false;
+  try {
+    xposedActive = isXposedModuleSupported() && (await isXposedModuleActive());
+  } catch {
+    xposedActive = false;
+  }
+
   return {
     schemaVersion: 1,
     configAvailable: loadedConfig !== null,
@@ -135,57 +126,27 @@ export async function getDiagnosticSnapshot() {
       apiLevel: Platform.Version,
     },
     clipboard: {
-      selectedMode: safeEnum(config.clipboardAccessMode ?? 'legacy', [
-        'legacy',
-        'auto',
-        'root',
-        'lsposed',
-        'shizuku',
-        'overlay',
-        'native',
-      ]),
-      autoPriority: safeEnum(config.clipboardAutoPriority ?? 'legacy', [
-        'legacy',
-        'root',
-        'lsposed',
-        'root-first',
-        'lsposed-first',
-      ]),
-      providerOrder: providerOrder(config),
-      fallbackEnabled: config.clipboardFallback === true,
-      fileSyncConfigured: config.enableClipboardFileSync === true,
-      fileSyncEffective: isClipboardFileSyncEnabled(config),
       monitoring: clipboardMonitor.isActive(),
+      xposedClipboardEnabled: config.enableXposedClipboard === true,
+      xposedModuleSupported: isXposedModuleSupported(),
+      xposedModuleActive: xposedActive,
+      shizukuClipboardEnabled: config.enableShizukuClipboard === true,
       shizukuAvailable: safeBoolean(Shizuku.isShizukuAvailable),
       shizukuPermission: safeBoolean(Shizuku.hasShizukuPermission),
+      overlayEnabled: config.enableClipboardOverlay === true,
       overlayPermission: safeBoolean(Overlay.hasOverlayPermission),
       overlayShowing: safeBoolean(Overlay.isOverlayShowing),
     },
     runtime: {
-      configuredMode: safeEnum(policy.mode, [
-        'auto',
-        'legacy',
-        'root',
-        'shizuku',
-        'foreground',
-        'scheduled',
-      ]),
-      effectiveMode: safeEnum(policy.effectiveMode, [
-        'legacy',
-        'root',
-        'shizuku',
-        'foreground',
-        'scheduled',
-      ]),
-      recovery: policy.recovery,
       backgroundEnabled: config.enableBackgroundTasks,
-      independentEnabled: independentBackgroundAllowed(config),
       temporaryDisabled: backgroundRuntimeState.isTempDisabled(),
       foreground: AppState.currentState === 'active',
       foregroundService: safeBoolean(ForegroundService.isRunning),
       headlessSessionPresent: safeBoolean(() => !!ForegroundService.getSessionId()),
-      sticky: policy.sticky,
-      overlayKeepAlive: policy.overlayKeepAlive,
+      foregroundNotification: config.enableForegroundNotification,
+      sticky: config.enableForegroundServiceSticky,
+      overlayKeepAlive: config.enableOverlayKeepAlive,
+      shizukuRecovery: config.enableShizukuRecovery,
       tasks: Object.fromEntries(
         tasks.map((task) => [task, longRunningTaskManager.isRunning(task)])
       ),
@@ -197,6 +158,7 @@ export async function getDiagnosticSnapshot() {
       automatic: config.autoSync,
       remoteClipboardNotification: config.showRemoteClipboardNotification === true,
       autoApplyRemoteClipboard: config.autoApplyRemoteClipboard === true,
+      autoCopyTextOnly: config.autoCopyTextOnly,
       backgroundUpload: config.enableBackgroundUpload,
       backgroundDownload: config.enableBackgroundDownload,
       historySync: config.enableHistorySync,
@@ -211,13 +173,24 @@ export async function getDiagnosticSnapshot() {
       smsForwarding: config.enableSmsForwarding,
       autoSaveFile: config.autoSaveSyncFile,
     },
+    systemUiEngine: {
+      enabled: config.enableSystemUiEngine === true,
+      available: engineStatus?.available === true,
+      running: engineStatus?.running === true,
+      connected: engineStatus?.connected === true,
+      pollingActive: engineStatus?.pollingActive === true,
+      signalRConnected: engineStatus?.signalRConnected === true,
+      lastSyncTime: engineStatus?.lastSyncTime ?? 0,
+      overview: engineStatus?.overview || null,
+    },
     gboard,
     notes: [
       'If configAvailable is false, configuration fields contain defaults, not verified settings.',
-      'Configured provider order is not proof of successful access; consult event logs.',
+      'Configured switches are not proof of successful access; consult the structured event logs.',
       'Gboard hooks are probed only when an enabled, scoped module process is running.',
-      'App-observed native service events are included; LSPosed manager and external process logcat are not collected.',
-      'Repeated events are sampled. No clipboard payload, SMS code, server URL, credentials, file name or hash is included.',
+      'Structured events are sampled and contain only allowlisted enum/boolean/numeric metadata.',
+      'Root module logs (logcat/LSPosed/Magisk/KernelSU) are collected only when root is available and are stored as separate raw log files.',
+      'No clipboard payload, SMS code, server URL, credential, file name or hash is included in this snapshot.',
     ],
   };
 }

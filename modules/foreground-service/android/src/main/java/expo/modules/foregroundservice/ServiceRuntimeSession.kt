@@ -48,11 +48,10 @@ object ServiceRuntimeSession {
     }
 
     /** 先占用会话再启动 ReactHost，重复请求复用正在启动或运行的任务。 */
-    fun ensureStarted(context: Context, independentEntry: Boolean = false): String? {
+    fun ensureStarted(context: Context): String? {
         check(Looper.myLooper() == Looper.getMainLooper())
         val application = context.applicationContext
-        if (SyncForegroundService.getStopReason(application) != null ||
-            (independentEntry && !IndependentBackgroundPolicy.isAllowed(application))) return null
+        if (SyncForegroundService.getStopReason(application) != null) return null
         val host = checkNotNull((application as ReactApplication).reactHost) { "ReactHost is unavailable" }
         current?.let { session ->
             if (session.reactContext == null || session.reactContext === host.currentReactContext) {
@@ -62,7 +61,7 @@ object ServiceRuntimeSession {
             stop(session.id)
         }
         startupFailed = false
-        val session = Session(application, host, independentEntry)
+        val session = Session(application, host)
         current = session
         try {
             session.start()
@@ -80,7 +79,6 @@ object ServiceRuntimeSession {
                 startupFailed = false
                 it.releaseStartupResources()
                 ShizukuRecovery.notifyRuntimeReady()
-                NativeLogger.diagnostic("runtime", "start", "ok")
                 NativeLogger.i(TAG, "Headless sync ready: $id")
                 it.logStartupTiming("jsReady")
             }
@@ -95,31 +93,9 @@ object ServiceRuntimeSession {
         val context = session.context
         startupFailed = shouldRetryHeadlessStartup(session.ready, SyncForegroundService.getStopReason(context) != null)
         if (!startupFailed) ShizukuRecovery.disable(context)
-        if (!(startupFailed && SyncForegroundService.retainNativeReception(context))) {
-            SyncForegroundService.requestStop(context)
-        }
+        SyncForegroundService.requestStop(context)
         stop(id)
         if (startupFailed) ShizukuRecovery.notifyRuntimeFailed()
-    }
-
-    /** Saved JS config rejected a cold start: revoke recovery and finish without retries. */
-    fun cancelIndependentStartup(id: String) {
-        check(Looper.myLooper() == Looper.getMainLooper())
-        val session = current?.takeIf { it.id == id && it.independentEntry } ?: return
-        startupFailed = false
-        runCatching { IndependentBackgroundPolicy.setEnabled(session.context, false) }
-            .onFailure { NativeLogger.e(TAG, "Cannot revoke independent startup preference", it) }
-        try {
-            ShizukuRecovery.disable(session.context)
-        } finally {
-            try {
-                SyncForegroundService.requestStop(session.context)
-            } finally {
-                stop(id)
-            }
-        }
-        NativeLogger.diagnostic("runtime", "start", "skipped")
-        NativeLogger.i(TAG, "Independent startup declined: $id")
     }
 
     fun stop(id: String) {
@@ -130,7 +106,7 @@ object ServiceRuntimeSession {
         ForegroundServiceModule.sendSessionStopped(id)
     }
 
-    private class Session(val context: Context, val host: ReactHost, val independentEntry: Boolean) {
+    private class Session(val context: Context, val host: ReactHost) {
         @Volatile var ready = false
         val id = UUID.randomUUID().toString()
         private val createdAtMs = SystemClock.elapsedRealtime()
@@ -199,10 +175,7 @@ object ServiceRuntimeSession {
                 taskContext.addTaskEventListener(taskListener)
                 taskId = taskContext.startTask(HeadlessJsTaskConfig(
                     "ServiceRuntimeHeadlessTask",
-                    Arguments.createMap().apply {
-                        putString("sessionId", id)
-                        putBoolean("independentEntry", independentEntry)
-                    },
+                    Arguments.createMap().apply { putString("sessionId", id) },
                     0L,
                     true
                 ))
@@ -216,14 +189,11 @@ object ServiceRuntimeSession {
 
         fun fail(reason: String) {
             if (current !== this) return
-            NativeLogger.diagnostic("runtime", "start", "failed")
             NativeLogger.w(TAG, "$reason, session=$id")
             startupFailed = shouldRetryHeadlessStartup(ready, SyncForegroundService.getStopReason(context) != null)
             if (!startupFailed) ShizukuRecovery.disable(context)
             stop(id)
-            if (!(startupFailed && SyncForegroundService.retainNativeReception(context))) {
-                SyncForegroundService.requestStop(context)
-            }
+            SyncForegroundService.requestStop(context)
             if (startupFailed) ShizukuRecovery.notifyRuntimeFailed()
         }
 

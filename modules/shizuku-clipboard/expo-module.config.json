@@ -2,10 +2,6 @@
   "platforms": ["android"],
   "name": "shizuku-clipboard",
   "android": {
-    "modules": [
-      "expo.modules.shizukuclipboard.ShizukuClipboardModule",
-      "expo.modules.shizukuclipboard.PrivilegedClipboardModule",
-      "expo.modules.shizukuclipboard.gboard.GboardSettingsModule"
-    ]
+    "modules": ["expo.modules.shizukuclipboard.ShizukuClipboardModule"]
   }
 }
