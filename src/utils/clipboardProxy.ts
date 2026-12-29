@@ -139,11 +139,20 @@ export async function captureSnapshotAsync(): Promise<AtomicClipboardCapture> {
   }
   const order = providerOrder(config);
   if (!order.includes('root')) closePrivilegedRoot();
+  let sawEmpty = false;
   for (const provider of order) {
-    if (provider !== 'root' && provider !== 'lsposed') return { kind: 'legacy' };
+    // A secondary provider must get a chance when the privileged transport
+    // reports an empty snapshot despite a clipboard-change notification.
+    if (provider !== 'root' && provider !== 'lsposed') {
+      recordDiagnostic('provider', 'read', 'fallback', { provider });
+      return { kind: 'legacy' };
+    }
     const snapshot = await capturePrivilegedSnapshot(provider, isClipboardFileSyncEnabled(config));
     if (snapshot.status === 'blocked') return { kind: 'blocked' };
-    if (snapshot.status === 'unavailable') continue;
+    if (snapshot.status === 'unavailable') {
+      recordDiagnostic('provider', 'read', 'fallback', { provider });
+      continue;
+    }
     if (snapshot.text) return { kind: 'text', text: snapshot.text };
     if (snapshot.filePath && snapshot.mimeType && snapshot.fileName) {
       return {
@@ -154,9 +163,12 @@ export async function captureSnapshotAsync(): Promise<AtomicClipboardCapture> {
         fileSize: Number(snapshot.fileSize) || 0,
       };
     }
-    return { kind: 'empty' };
+    sawEmpty = true;
+    recordDiagnostic('provider', 'detect', 'empty', { provider });
+    // Do not treat an empty result from one provider as proof that all
+    // other configured providers will also see an empty clipboard.
   }
-  return { kind: 'unavailable' };
+  return { kind: sawEmpty ? 'empty' : 'unavailable' };
 }
 
 /**
