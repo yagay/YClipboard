@@ -1,18 +1,24 @@
 import { Platform } from 'react-native';
 import * as native from 'native-util';
 import i18n from '@/i18n';
+import { recordDiagnostic } from '@/utils/DiagnosticEvents';
 
-export function showRemoteClipboardNotification(text: string): void {
-  if (Platform.OS !== 'android' || !text.trim()) return;
+export function showRemoteClipboardNotification(text: string): boolean {
+  if (Platform.OS !== 'android' || !text.trim()) return false;
   try {
-    native.showRemoteClipboardNotification?.(
-      text,
-      i18n.t('settings.remoteClipboardNotificationTitle'),
-      i18n.t('settings.remoteClipboardNotification'),
-      i18n.t('settings.remoteClipboardNotificationCopy')
-    );
+    const shown =
+      native.showRemoteClipboardNotification?.(
+        text,
+        i18n.t('settings.remoteClipboardNotificationTitle'),
+        i18n.t('settings.remoteClipboardNotification'),
+        i18n.t('settings.remoteClipboardNotificationCopy')
+      ) === true;
+    recordDiagnostic('remote', 'preview', shown ? 'ok' : 'blocked');
+    return shown;
   } catch {
     // Notification permission/availability must never affect history and syncing.
+    recordDiagnostic('remote', 'preview', 'failed');
+    return false;
   }
 }
 

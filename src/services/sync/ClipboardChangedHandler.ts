@@ -4,6 +4,8 @@
  */
 
 import { AppState, Platform, ToastAndroid } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { recordDiagnostic } from '@/utils/DiagnosticEvents';
 import { ClipboardContent } from '../../types/clipboard';
 import type { AppConfig } from '../../types';
 import { clipboardSyncState } from './SyncState';
@@ -52,6 +54,9 @@ class ClipboardChangedHandler {
   private static instance: ClipboardChangedHandler | null = null;
   private lastRemoteProfileHash: string | null = null;
   private lastLocalProfileHash: string | null = null;
+  private remoteGeneration = 0;
+  private lastNotificationHash: string | null = null;
+  private lastAppliedHash: string | null = null;
 
   private constructor() {}
 
@@ -63,7 +68,10 @@ class ClipboardChangedHandler {
   }
 
   resetLastRemoteProfileHash(): void {
+    this.remoteGeneration++;
     this.lastRemoteProfileHash = null;
+    this.lastNotificationHash = null;
+    this.lastAppliedHash = null;
   }
 
   resetLastLocalProfileHash(): void {
@@ -71,7 +79,7 @@ class ClipboardChangedHandler {
   }
 
   resetHashes(): void {
-    this.lastRemoteProfileHash = null;
+    this.resetLastRemoteProfileHash();
     this.lastLocalProfileHash = null;
   }
 
@@ -84,13 +92,21 @@ class ClipboardChangedHandler {
   }
 
   async processRemoteClipboardContent(content: ClipboardContent): Promise<void> {
-    const isStartupBaseline = shouldUseStartupBaseline(this.lastRemoteProfileHash, 'remote');
+    const generation = this.remoteGeneration;
+    const server = await configService.getActiveServer();
+    if (generation !== this.remoteGeneration) return;
 
     if (!content.hasData && content.type === 'Text' && !content.profileHash && content.text) {
       content.profileHash = await calculateTextHash(content.text);
     }
 
     const currentHash = content.profileHash || content.text;
+    if (generation !== this.remoteGeneration) return;
+    // Always publish received content, including the echo of our own upload.
+    const stateRemote = clipboardSyncState.getState().remoteContent;
+    if (currentHash !== (stateRemote?.profileHash || stateRemote?.text)) {
+      clipboardSyncState.setRemoteContent(content);
+    }
 
     // 如果匹配刚上传的 hash，跳过处理
     if (currentHash && currentHash === getJustUploadedHash()) {
@@ -103,61 +119,107 @@ class ClipboardChangedHandler {
     }
     clearJustUploadedHash();
 
-    // 仅在 hash 变化时更新 state，避免覆盖已下载的 fileUri 等状态
-    const stateRemote = clipboardSyncState.getState().remoteContent;
-    const stateHash = stateRemote?.profileHash || stateRemote?.text;
-    if (currentHash !== stateHash) {
-      clipboardSyncState.setRemoteContent(content);
-    }
-
     const config = await configService.getConfig();
+    if (generation !== this.remoteGeneration) return;
     if (currentHash === this.lastRemoteProfileHash) return;
     const previousHash = this.lastRemoteProfileHash;
     this.lastRemoteProfileHash = currentHash;
+    const isCurrent = () =>
+      generation === this.remoteGeneration && this.lastRemoteProfileHash === currentHash;
 
+    // Notification and history must not depend on a privileged clipboard provider.
+    // Store only a hash, never the clipboard itself or server credentials.
+    const receiptKey = server?.id ? '@yclipboard:remote-notified:' + server.id : null;
+    if (
+      config?.showRemoteClipboardNotification === true &&
+      content.type === 'Text' &&
+      !content.hasData &&
+      content.text &&
+      currentHash
+    ) {
+      const receipt = await this.readReceipt(receiptKey);
+      const latestConfig = await configService.getConfig();
+      if (
+        isCurrent() &&
+        latestConfig?.showRemoteClipboardNotification === true &&
+        this.lastNotificationHash !== currentHash &&
+        receipt !== currentHash
+      ) {
+        if (showRemoteClipboardNotification(content.text)) {
+          this.lastNotificationHash = currentHash;
+          if (content.profileHash) await this.writeReceipt(receiptKey, content.profileHash);
+        }
+      } else {
+        recordDiagnostic('remote', 'preview', 'skipped');
+      }
+    }
+
+    let historyError: unknown;
+    let historyFailed = false;
     let fileUri: string | undefined;
-
-    if (content.profileHash) {
+    if (content.profileHash && isCurrent()) {
       try {
         const addedItem = await historyService.addRemoteContent(content);
         fileUri = addedItem.fileUri;
       } catch (error) {
-        if (this.lastRemoteProfileHash === currentHash) this.lastRemoteProfileHash = previousHash;
-        throw error;
+        historyFailed = true;
+        historyError = error;
       }
     }
 
-    if (
-      !isStartupBaseline &&
-      config?.showRemoteClipboardNotification === true &&
-      content.type === 'Text' &&
-      !content.hasData &&
-      content.text
-    ) {
-      const notificationAllowed = (await configService.getConfig())
-        ?.showRemoteClipboardNotification;
-      if (notificationAllowed === true && this.lastRemoteProfileHash === currentHash) {
-        showRemoteClipboardNotification(content.text);
+    try {
+      if (!isCurrent()) return;
+      if (fileUri && !content.fileUri) {
+        content = { ...content, fileUri };
+      } else if (content.hasData && content.fileName && content.fileSize !== undefined) {
+        const downloadedContent = await this.tryAutoDownload(content, config);
+        if (!downloadedContent) return;
+        content = downloadedContent;
+      }
+
+      if (!isCurrent()) return;
+      clipboardSyncState.setRemoteContent(content);
+
+      // Cold start is not evidence that a remote profile is old. Only a previous
+      // successful application of this server's hash is a valid dedupe marker.
+      if (config?.autoApplyRemoteClipboard === true && currentHash) {
+        const appliedKey = server?.id ? '@yclipboard:remote-applied:' + server.id : null;
+        const applied = await this.readReceipt(appliedKey);
+        if (isCurrent() && applied !== currentHash && this.lastAppliedHash !== currentHash) {
+          if (await this.tryAutoCopyToClipboard(content)) {
+            this.lastAppliedHash = currentHash;
+            if (content.profileHash) await this.writeReceipt(appliedKey, content.profileHash);
+          }
+        }
+      }
+    } catch (error) {
+      if (isCurrent()) this.lastRemoteProfileHash = previousHash;
+      throw error;
+    } finally {
+      if (historyFailed && isCurrent()) {
+        this.lastRemoteProfileHash = previousHash;
+        throw historyError;
       }
     }
+  }
 
-    if (fileUri && !content.fileUri) {
-      console.log('[ClipboardChangedHandler] Found existing file in history');
-      content = { ...content, fileUri };
-    } else if (content.hasData && content.fileName && content.fileSize !== undefined) {
-      const downloadedContent = await this.tryAutoDownload(content, config);
-      if (!downloadedContent) {
-        return;
-      }
-      content = downloadedContent;
+  private async readReceipt(key: string | null): Promise<string | null> {
+    if (!key) return null;
+    try {
+      return await AsyncStorage.getItem(key);
+    } catch {
+      recordDiagnostic('remote', 'read', 'failed');
+      return null;
     }
+  }
 
-    if (this.lastRemoteProfileHash !== currentHash) return;
-    clipboardSyncState.setRemoteContent(content);
-
-    if (isStartupBaseline || config?.autoApplyRemoteClipboard !== true) return;
-
-    await this.tryAutoCopyToClipboard(content);
+  private async writeReceipt(key: string | null, hash: string): Promise<void> {
+    if (!key) return;
+    try {
+      await AsyncStorage.setItem(key, hash);
+    } catch {
+      recordDiagnostic('remote', 'write', 'failed');
+    }
   }
 
   private async tryAutoDownload(
@@ -186,51 +248,59 @@ class ClipboardChangedHandler {
     }
   }
 
-  private async tryAutoCopyToClipboard(content: ClipboardContent): Promise<void> {
+  private async tryAutoCopyToClipboard(content: ClipboardContent): Promise<boolean> {
     const activeServer = await configService.getActiveServer();
-    if (!activeServer) return;
+    if (!activeServer) return false;
     // Re-read the preference after async downloads/server checks so disabling
     // automatic application also protects against already-running downloads.
     const config = await configService.getConfig();
-    if (config?.autoApplyRemoteClipboard !== true) return;
+    if (config?.autoApplyRemoteClipboard !== true) return false;
     if (
       content.type !== 'Text' &&
       content.type !== 'Image' &&
       !(content.type === 'File' && isClipboardFileSyncEnabled(config))
     )
-      return;
-    if (content.type !== 'Text' && (config.autoCopyTextOnly || !content.fileUri)) return;
+      return false;
+    if (content.type !== 'Text' && (config.autoCopyTextOnly || !content.fileUri)) return false;
 
     const autoSyncEnabled = config?.autoSync ?? false;
     const bgDownloadEnabled = !!(config?.enableBackgroundTasks && config?.enableBackgroundDownload);
     const isAppActive = AppState.currentState === 'active';
     const shouldAutoCopy = autoSyncEnabled || (!isAppActive && bgDownloadEnabled);
 
-    if (!shouldAutoCopy) return;
+    if (!shouldAutoCopy) return false;
 
     const remoteHash = content.profileHash || content.text;
     const localMatchesRemote = remoteHash === this.lastLocalProfileHash;
 
-    if (localMatchesRemote || remoteHash !== this.lastRemoteProfileHash) {
-      return;
+    if (localMatchesRemote) return true;
+    if (remoteHash !== this.lastRemoteProfileHash) {
+      return false;
     }
 
     if (!content.text && !content.fileUri) {
       console.log('[ClipboardChangedHandler] No content available for auto-copy');
-      return;
+      return false;
     }
 
     try {
       await this.copyToLocalClipboard(content);
       if (Platform.OS === 'android') {
         const preview = this.getContentPreview(content);
-        updateForegroundNotification(false, preview);
+        try {
+          updateForegroundNotification(false, preview);
+        } catch {
+          // The foreground service notification is optional; copying already succeeded.
+        }
         if (config?.syncToastEnabled !== false) {
           ToastAndroid.show(i18n.t('common.downloaded', { preview }), ToastAndroid.SHORT);
         }
       }
+      recordDiagnostic('remote', 'copy', 'ok', { type: content.type });
+      return true;
     } catch (error) {
-      console.error('[ClipboardChangedHandler] Auto-copy failed:', error);
+      recordDiagnostic('remote', 'copy', 'failed', { type: content.type });
+      throw error;
     }
   }
 

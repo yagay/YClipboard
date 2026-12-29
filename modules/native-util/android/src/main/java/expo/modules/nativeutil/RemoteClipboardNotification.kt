@@ -36,9 +36,15 @@ internal object RemoteClipboardNotification {
 
     @Synchronized
     fun show(context: Context, text: String, title: String, channelName: String, copyLabel: String): Boolean {
-        if (text.isBlank() || text.length > MAX_TEXT_LENGTH) return false
+        if (text.isBlank() || text.length > MAX_TEXT_LENGTH) {
+            NativeLogger.w("RemoteClipboardNotification", "show blocked: invalid text size")
+            return false
+        }
         val manager = context.getSystemService(NotificationManager::class.java) ?: return false
-        if (!manager.areNotificationsEnabled()) return false
+        if (!manager.areNotificationsEnabled()) {
+            NativeLogger.w("RemoteClipboardNotification", "show blocked: app notification permission")
+            return false
+        }
         return try {
             manager.createNotificationChannel(
                 NotificationChannel(CHANNEL, channelName, NotificationManager.IMPORTANCE_LOW).apply {
@@ -47,13 +53,14 @@ internal object RemoteClipboardNotification {
                 }
             )
             if (manager.getNotificationChannel(CHANNEL)?.importance == NotificationManager.IMPORTANCE_NONE) {
+                NativeLogger.w("RemoteClipboardNotification", "show blocked: content channel disabled")
                 return false
             }
             val token = UUID.randomUUID().toString()
             val intent = Intent(context, RemoteClipboardCopyReceiver::class.java)
                 .setData(Uri.fromParts("remote-clipboard", token, null))
             val copyIntent = PendingIntent.getBroadcast(
-                context, ID, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_ONE_SHOT
+                context, ID, intent, PendingIntent.FLAG_IMMUTABLE
             )
             val copyAction = Notification.Action.Builder(null as Icon?, copyLabel, copyIntent)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) copyAction.setAuthenticationRequired(true)
@@ -78,8 +85,10 @@ internal object RemoteClipboardNotification {
             pending = CopyRequest(token, text, SystemClock.elapsedRealtime() + LIFETIME_MS)
             expire = Runnable { expire(token) }.also { handler.postDelayed(it, LIFETIME_MS) }
             manager.notify(ID, builder.build())
+            NativeLogger.i("RemoteClipboardNotification", "show ok")
             true
         } catch (_: RuntimeException) {
+            NativeLogger.w("RemoteClipboardNotification", "show failed")
             cancel(context)
             false
         }
@@ -120,9 +129,11 @@ internal object RemoteClipboardNotification {
             val echo = lastCopy
             handler.postDelayed({ clearEcho(echo) }, ECHO_MS)
             cancel(context)
+            NativeLogger.i("RemoteClipboardNotification", "copy ok")
             true
         } catch (_: RuntimeException) {
             lastCopy = null
+            NativeLogger.w("RemoteClipboardNotification", "copy failed")
             false
         }
     }
@@ -148,6 +159,7 @@ internal object RemoteClipboardNotification {
 class RemoteClipboardCopyReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (!RemoteClipboardNotification.copy(context, intent.data?.schemeSpecificPart)) {
+            NativeLogger.w("RemoteClipboardNotification", "copy unavailable: locked, expired or write rejected")
             Toast.makeText(context, R.string.remote_clipboard_copy_unavailable, Toast.LENGTH_SHORT).show()
         }
     }

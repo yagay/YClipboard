@@ -261,3 +261,14 @@ test('explicit runtime enables foreground and sticky without changing saved lega
   expect(ForegroundService.setStickyEnabled).toHaveBeenLastCalledWith(true);
   expect(ForegroundService.stopService).not.toHaveBeenCalled();
 });
+
+test('仅开启远端内容通知也能维持后台服务', async () => {
+  jest.mocked(configService.getConfig).mockResolvedValue({
+    enableBackgroundTasks: true,
+    enableForegroundNotification: true,
+    showRemoteClipboardNotification: true,
+  } as AppConfig);
+  jest.mocked(ForegroundService.isRunning).mockReturnValue(true);
+  await foregroundServiceTask.start();
+  expect(ForegroundService.stopService).not.toHaveBeenCalled();
+});

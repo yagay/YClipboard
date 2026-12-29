@@ -34,6 +34,8 @@ class ClipboardSyncService {
   private _bgUploadEnabled = false;
   private _bgDownloadEnabled = false;
   private _activeServerKey: string | null = null;
+  private _notifyEnabled = false;
+  private _autoApplyEnabled = false;
   private readonly _cleanups: Array<() => void> = [];
 
   private constructor() {}
@@ -51,9 +53,9 @@ class ClipboardSyncService {
 
   async start(): Promise<void> {
     if (this._isStarted) return;
-    this._isStarted = true;
-
     const cfg = await configService.getConfig();
+    if (this._isStarted) return;
+    this._isStarted = true;
     this._applyConfig(cfg);
     this._registerBgUploadChecker();
     this._registerBgDownloadChecker();
@@ -68,6 +70,7 @@ class ClipboardSyncService {
     this._isStarted = false;
     this._cleanups.forEach((unsub) => unsub());
     this._cleanups.length = 0;
+    getClipboardChangedHandler().resetLastRemoteProfileHash();
     cancelRemoteClipboardNotification();
   }
 
@@ -77,16 +80,26 @@ class ClipboardSyncService {
 
   private _applyConfig(cfg: AppConfig | null): void {
     this._bgUploadEnabled = !!cfg?.enableBackgroundUpload;
-    this._bgDownloadEnabled = !!cfg?.enableBackgroundDownload;
+    this._bgDownloadEnabled = !!(
+      cfg?.enableBackgroundTasks &&
+      (cfg.enableBackgroundDownload || cfg.showRemoteClipboardNotification)
+    );
 
     const activeServer = cfg?.servers?.[cfg.activeServerIndex] ?? null;
     const newServerKey = activeServer ? JSON.stringify(activeServer) : null;
     if (cfg?.showRemoteClipboardNotification !== true || newServerKey !== this._activeServerKey) {
       cancelRemoteClipboardNotification();
     }
-    if (newServerKey !== this._activeServerKey) {
+    const notifyEnabled = cfg?.showRemoteClipboardNotification === true;
+    const autoApplyEnabled = cfg?.autoApplyRemoteClipboard === true;
+    const deliveryChanged =
+      notifyEnabled !== this._notifyEnabled || autoApplyEnabled !== this._autoApplyEnabled;
+    this._notifyEnabled = notifyEnabled;
+    this._autoApplyEnabled = autoApplyEnabled;
+    if (newServerKey !== this._activeServerKey || deliveryChanged) {
       this._activeServerKey = newServerKey;
       getClipboardChangedHandler().resetLastRemoteProfileHash();
+      remoteClipboardMonitor.setLastContentHash(null);
     }
   }
 
@@ -121,6 +134,7 @@ class ClipboardSyncService {
         await getClipboardChangedHandler().processRemoteClipboardContent(content);
       } catch (e) {
         console.error('[ClipboardSyncService] Remote change callback error:', e);
+        throw e;
       }
     };
     remoteClipboardMonitor.addCallback(callback);

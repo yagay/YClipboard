@@ -140,7 +140,11 @@ class ForegroundServiceTask extends LongRunningTask {
       !backgroundRuntimeState.isTempDisabled() &&
       !ForegroundService.getStopReason() &&
       !!config?.enableBackgroundTasks &&
-      !!(config?.enableBackgroundDownload || config?.enableBackgroundUpload) &&
+      !!(
+        config?.enableBackgroundDownload ||
+        config?.enableBackgroundUpload ||
+        config?.showRemoteClipboardNotification
+      ) &&
       runtimePolicy(config).foregroundNotification
     );
   }

@@ -135,3 +135,28 @@ it('SignalR 断线但 HTTP 仍可用时，回到前台仍拉取最新内容', as
   await flush();
   expect(getClipboard).toHaveBeenCalledTimes(2);
 });
+
+it('业务处理失败后同一个远端哈希可以重新投递', async () => {
+  const received = jest.fn().mockRejectedValueOnce(new Error('history unavailable'));
+  remoteClipboardMonitor.addCallback(received);
+  try {
+    await expect(remoteClipboardMonitor.fetchLatest()).rejects.toThrow('history unavailable');
+    await remoteClipboardMonitor.fetchLatest();
+    await remoteClipboardMonitor.fetchLatest();
+    expect(received).toHaveBeenCalledTimes(2);
+  } finally {
+    remoteClipboardMonitor.removeCallback(received);
+  }
+});
+
+it('没有订阅者时获取内容不会吞掉后续首次通知', async () => {
+  await remoteClipboardMonitor.fetchLatest();
+  const received = jest.fn();
+  remoteClipboardMonitor.addCallback(received);
+  try {
+    await remoteClipboardMonitor.fetchLatest();
+    expect(received).toHaveBeenCalledTimes(1);
+  } finally {
+    remoteClipboardMonitor.removeCallback(received);
+  }
+});

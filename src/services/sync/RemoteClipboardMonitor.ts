@@ -10,6 +10,7 @@ import type { ClipboardContentType, ProfileDto, ServerConfig } from '../../types
 import type { ProfileChangedEvent, ConnectionState } from 'signalr-client';
 import { getSignalRClient } from 'signalr-client';
 import { setTimer, clearTimer } from 'native-timer';
+import { addNetworkChangeListener } from 'native-util';
 import { getAPIClient } from '../ClientFactory';
 import { profileDtoToContent } from '../../utils/clipboard/convert';
 import { clipboardSyncState } from './SyncState';
@@ -29,6 +30,7 @@ class RemoteClipboardMonitor {
   private connectionVersion = 0;
   private connecting: Promise<void> | null = null;
   private unsubscribeSignalR: (() => void) | null = null;
+  private unsubscribeNetwork: (() => void) | null = null;
   /** 上次触发回调时的内容哈希，用于过滤重复通知 */
   private _lastContentHash: string | null = null;
   /** 对 fetchLatest 进行去重：并发调用共享同一次请求；配置变更时通过 abort() 取消 */
@@ -48,6 +50,8 @@ class RemoteClipboardMonitor {
 
   addCallback(callback: RemoteClipboardChangedCallback): void {
     this.callbacks.add(callback);
+    // A monitor may have fetched while no sync subscriber was running.
+    this._lastContentHash = null;
   }
 
   removeCallback(callback: RemoteClipboardChangedCallback): void {
@@ -88,8 +92,23 @@ class RemoteClipboardMonitor {
     this._lastContentHash = hash;
   }
 
-  private notifyCallbacks(content: ClipboardContent): void {
-    this.callbacks.forEach((cb) => cb(content));
+  private deliveryQueue: Promise<void> = Promise.resolve();
+
+  /** Only acknowledge after a subscriber has actually processed the profile. */
+  private deliver(content: ClipboardContent, version = this.connectionVersion): Promise<void> {
+    const delivery = this.deliveryQueue.then(async () => {
+      if (version !== this.connectionVersion || this.callbacks.size === 0) return;
+      const hash = content.profileHash || content.text;
+      if (hash === this._lastContentHash) return;
+      recordDiagnostic('remote', 'detect', 'changed', { type: content.type });
+      for (const callback of [...this.callbacks]) {
+        if (version !== this.connectionVersion || !this.callbacks.has(callback)) return;
+        await callback(content);
+      }
+      if (version === this.connectionVersion) this._lastContentHash = hash;
+    });
+    this.deliveryQueue = delivery.catch(() => {});
+    return delivery;
   }
 
   /**
@@ -105,7 +124,21 @@ class RemoteClipboardMonitor {
       const config = await configService.getConfig();
       if (version !== this.connectionVersion) return;
       logStartupPoint('remote.connect', { serverType: server.type });
+      if (!this.unsubscribeNetwork) {
+        try {
+          const listener = addNetworkChangeListener?.(() => {
+            if (version !== this.connectionVersion) return;
+            recordDiagnostic('remote', 'recover', 'started');
+            void this.refresh();
+          });
+          if (listener) this.unsubscribeNetwork = () => listener.remove();
+        } catch {
+          // Native timer polling remains the recovery path.
+        }
+      }
       if (server.type === 'syncclipboard') {
+        // HTTP polling also repairs a missed SignalR event or failed delivery.
+        this._startPolling(Math.max(config?.remotePollingInterval ?? 3000, 15000));
         await this._connectSignalR(server, version);
       } else {
         this._startPolling(config?.remotePollingInterval);
@@ -146,6 +179,8 @@ class RemoteClipboardMonitor {
     this._fetchOp = new DedupedOperation<true, ClipboardContent>(() => true);
     this._lastContentHash = null;
     this._stopPolling();
+    this.unsubscribeNetwork?.();
+    this.unsubscribeNetwork = null;
     await this._disconnectSignalR();
   }
 
@@ -195,10 +230,9 @@ class RemoteClipboardMonitor {
         size: event.size,
       };
       const content: ClipboardContent = profileDtoToContent(profile);
-      const hash = content.profileHash || content.text;
-      if (hash === this._lastContentHash) return;
-      this._lastContentHash = hash;
-      this.notifyCallbacks(content);
+      void this.deliver(content).catch(() => {
+        recordDiagnostic('remote', 'detect', 'failed', { type: content.type });
+      });
     } catch (e) {
       console.error('[RemoteClipboardMonitor] Failed to convert SignalR event:', e);
     }
@@ -211,7 +245,7 @@ class RemoteClipboardMonitor {
       logStartupPoint('remote.pollingScheduled', { intervalMs: pollingInterval });
       this.pollingTag = setTimer(
         () => {
-          this.fetchLatest().catch(() => {});
+          void this.refresh();
         },
         pollingInterval,
         'remote_sync_poll'
@@ -248,6 +282,7 @@ class RemoteClipboardMonitor {
    * @throws 无服务器连接或拉取失败时抛出异常
    */
   async fetchLatest(signal?: AbortSignal): Promise<ClipboardContent> {
+    const version = this.connectionVersion;
     return this._fetchOp.execute(true, undefined, signal ?? null, async (sig) =>
       traceDiagnostic('remote', 'refresh', async () => {
         const apiClient = await measureStartup('remote.getClient', () => getAPIClient());
@@ -259,11 +294,8 @@ class RemoteClipboardMonitor {
         if (!profile) throw new Error('No clipboard data returned');
         const content: ClipboardContent = profileDtoToContent(profile);
         logStartupPoint('remote.firstContent', { type: content.type, hasData: content.hasData });
-        const hash = content.profileHash || content.text;
-        if (hash !== this._lastContentHash) {
-          this._lastContentHash = hash;
-          this.notifyCallbacks(content);
-        }
+        await this.deliver(content, version);
+        if (sig.aborted) throw Object.assign(new Error('Aborted'), { name: 'AbortError' });
         clipboardSyncState.clearSyncError();
         return content;
       })

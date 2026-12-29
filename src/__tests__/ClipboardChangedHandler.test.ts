@@ -1,11 +1,17 @@
 import type { ClipboardContent } from '@/types/clipboard';
 import { AppState } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { DEFAULT_APP_CONFIG } from '../types/storage';
 
 jest.mock('react-native', () => ({
   AppState: { currentState: 'active' },
   Platform: { OS: 'android' },
   ToastAndroid: { SHORT: 0, show: jest.fn() },
+}));
+
+jest.mock('@react-native-async-storage/async-storage', () => ({
+  getItem: jest.fn().mockResolvedValue(null),
+  setItem: jest.fn().mockResolvedValue(undefined),
 }));
 
 jest.mock('../services/ConfigService', () => ({
@@ -57,7 +63,7 @@ jest.mock('../services/clipboard/LocalClipboard', () => ({
 }));
 
 jest.mock('../services/notification/RemoteClipboardNotification', () => ({
-  showRemoteClipboardNotification: jest.fn(),
+  showRemoteClipboardNotification: jest.fn(() => true),
   consumeRemoteNotificationCopy: jest.fn(() => false),
 }));
 
@@ -144,12 +150,12 @@ describe('ClipboardChangedHandler 启动基线窗口', () => {
     expect(uploadLocalClipboard).toHaveBeenCalledWith(content);
   });
 
-  it('两秒内首次远程内容仅建立基线', async () => {
+  it('两秒内首次远程内容也正常复制', async () => {
     jest.spyOn(performance, 'now').mockReturnValue(SYSTEM_START_TIME_MS + 1_999);
 
     await handler.processRemoteClipboardContent({ ...content });
 
-    expect(copyToLocalClipboard).not.toHaveBeenCalled();
+    expect(copyToLocalClipboard).toHaveBeenCalledWith(content);
   });
 
   it('两秒后首次远程内容正常复制到本地', async () => {
@@ -173,7 +179,7 @@ describe('ClipboardChangedHandler 启动基线窗口', () => {
     expect(uploadLocalClipboard).toHaveBeenCalledWith(next);
   });
 
-  it('两秒内建立远端基线后，新变化仍正常复制', async () => {
+  it('两秒内首次远端内容及随后变化均正常复制', async () => {
     jest.spyOn(performance, 'now').mockReturnValue(SYSTEM_START_TIME_MS + 500);
     await handler.processRemoteClipboardContent({ ...content });
     const next = { ...content, text: 'new text', profileHash: 'new-hash' };
@@ -181,7 +187,7 @@ describe('ClipboardChangedHandler 启动基线窗口', () => {
 
     await handler.processRemoteClipboardContent(next);
 
-    expect(copyToLocalClipboard).toHaveBeenCalledTimes(1);
+    expect(copyToLocalClipboard).toHaveBeenCalledTimes(2);
     expect(copyToLocalClipboard).toHaveBeenCalledWith(next);
   });
 });
@@ -262,6 +268,49 @@ describe('远程图片自动复制', () => {
     expect(showRemoteClipboardNotification).toHaveBeenCalledTimes(1);
     expect(showRemoteClipboardNotification).toHaveBeenCalledWith(content.text);
     expect(localClipboard.setClipboardContent).not.toHaveBeenCalled();
+  });
+
+  it('冷启动通知不受启动窗口和历史写入失败影响，重试不会重复通知', async () => {
+    jest.spyOn(startupClock, 'getStartupElapsedMs').mockReturnValue(500);
+    jest.mocked(configService.getConfig).mockResolvedValue({
+      ...DEFAULT_APP_CONFIG,
+      showRemoteClipboardNotification: true,
+    });
+    jest.mocked(historyService.addRemoteContent).mockRejectedValueOnce(new Error('disk'));
+    await expect(handler.processRemoteClipboardContent({ ...content })).rejects.toThrow('disk');
+    expect(showRemoteClipboardNotification).toHaveBeenCalledTimes(1);
+    await handler.processRemoteClipboardContent({ ...content });
+    expect(historyService.addRemoteContent).toHaveBeenCalledTimes(2);
+    expect(showRemoteClipboardNotification).toHaveBeenCalledTimes(1);
+  });
+
+  it('持久化回执让重新启动的运行时不重复通知和复制', async () => {
+    jest.mocked(configService.getConfig).mockResolvedValue({
+      ...DEFAULT_APP_CONFIG,
+      showRemoteClipboardNotification: true,
+      autoSync: true,
+      autoApplyRemoteClipboard: true,
+    });
+    jest.mocked(AsyncStorage.getItem).mockResolvedValueOnce(content.profileHash!);
+    jest.mocked(AsyncStorage.getItem).mockResolvedValueOnce(content.profileHash!);
+    await handler.processRemoteClipboardContent({ ...content });
+    expect(historyService.addRemoteContent).toHaveBeenCalledTimes(1);
+    expect(showRemoteClipboardNotification).not.toHaveBeenCalled();
+    expect(localClipboard.setClipboardContent).not.toHaveBeenCalled();
+  });
+
+  it('剪贴板写入失败后同一云端内容可以重试，历史和通知不被阻断', async () => {
+    jest.mocked(configService.getConfig).mockResolvedValue({
+      ...DEFAULT_APP_CONFIG,
+      showRemoteClipboardNotification: true,
+      autoSync: true,
+      autoApplyRemoteClipboard: true,
+    });
+    jest.mocked(localClipboard.setClipboardContent).mockRejectedValueOnce(new Error('provider'));
+    await expect(handler.processRemoteClipboardContent({ ...content })).rejects.toThrow('provider');
+    await handler.processRemoteClipboardContent({ ...content });
+    expect(localClipboard.setClipboardContent).toHaveBeenCalledTimes(2);
+    expect(showRemoteClipboardNotification).toHaveBeenCalledTimes(1);
   });
 
   it('点击远端通知复制的内容不自动上传回同一服务器', async () => {
@@ -364,13 +413,13 @@ describe('远程图片自动复制', () => {
     expect(localClipboard.setClipboardContent).not.toHaveBeenCalled();
   });
 
-  it('启动基线只下载图片，不覆盖剪贴板', async () => {
+  it('明确启用自动复制时，冷启动也复制远端图片', async () => {
     jest.spyOn(startupClock, 'getStartupElapsedMs').mockReturnValue(1_000);
 
     await handler.processRemoteClipboardContent({ ...image });
 
     expect(downloadRemoteClipboard).toHaveBeenCalled();
-    expect(localClipboard.setClipboardContent).not.toHaveBeenCalled();
+    expect(localClipboard.setClipboardContent).toHaveBeenCalledWith(downloadedImage, true);
   });
 
   it.each(['native', 'shizuku', 'overlay', 'legacy', 'root', 'lsposed'] as const)(

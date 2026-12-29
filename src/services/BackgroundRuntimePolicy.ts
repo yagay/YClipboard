@@ -53,7 +53,9 @@ export function independentBackgroundAllowed(config: Partial<AppConfig> | null):
   return (
     config?.enableIndependentBackground === true &&
     config.enableBackgroundTasks === true &&
-    (config.enableBackgroundUpload === true || config.enableBackgroundDownload === true) &&
+    (config.enableBackgroundUpload === true ||
+      config.enableBackgroundDownload === true ||
+      config.showRemoteClipboardNotification === true) &&
     runtimePolicy(config).foregroundNotification
   );
 }
