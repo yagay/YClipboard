@@ -6,7 +6,7 @@ import type { ClipboardWriteResult } from './ClipboardWritePolicy';
 export type PrivilegedMode = 'root' | 'lsposed';
 export type PrivilegedClipboardEvent =
   | { kind: 'text'; text: string }
-  | { kind: 'blocked' | 'empty' };
+  | { kind: 'blocked' | 'empty' | 'payload' };
 export type PrivilegedSnapshot = {
   status: 'ok' | 'blocked' | 'unavailable';
   text?: string;
@@ -84,7 +84,8 @@ export async function subscribePrivilegedEvents(
     bridge.addListener('onClipChanged', (payload) => {
       if (payload && typeof payload === 'object') {
         const { kind, text } = payload as { kind?: unknown; text?: unknown };
-        if (kind === 'blocked' || kind === 'empty') return onChange({ kind });
+        if (kind === 'blocked' || kind === 'empty' || kind === 'payload')
+          return onChange({ kind });
         if (kind === 'text' && typeof text === 'string' && text.length > 0 && text.length <= 100000)
           return onChange({ kind, text });
       }
