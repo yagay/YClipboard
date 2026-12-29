@@ -36,6 +36,10 @@ object XposedClipboardProtocol {
     const val METHOD_SAVE_IMAGE = "saveImage"
 
     // 事件广播的 extras
+    const val EXTRA_EVENT_TYPE = "type"
+    const val EVENT_TYPE_TEXT = "text"
+    const val EVENT_TYPE_IMAGE = "image"
+    const val EVENT_TYPE_OTHER = "other"
 
     // 回传 Bundle 的键
     const val KEY_ACTIVE = "active"

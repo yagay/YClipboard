@@ -72,6 +72,9 @@ internal class SystemUiClipboardBridge private constructor(private val context: 
     @Volatile
     private var stopped = false
 
+    @Volatile
+    private var lastAccessWarningAt = 0L
+
     private val requestReceiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context, intent: Intent) {
             if (stopped || intent.action != P.ACTION_REQUEST) {
@@ -106,8 +109,9 @@ internal class SystemUiClipboardBridge private constructor(private val context: 
         if (stopped) {
             return@OnPrimaryClipChangedListener
         }
-        // 监听器只通知变化，实际读取和解析由请求处理线程完成。
-        sendEvent()
+        val type = runCatching { currentClipType() }
+            .getOrDefault(P.EVENT_TYPE_OTHER)
+        sendEvent(type)
     }
 
     private fun start(): Boolean {
@@ -160,23 +164,51 @@ internal class SystemUiClipboardBridge private constructor(private val context: 
     }
 
     private fun hasText(): Boolean {
-        val description = clipboardManager?.primaryClipDescription ?: return false
-        return description.hasMimeType("text/*")
+        val description = primaryDescription() ?: return false
+        return description.hasMimeType("text/*") ||
+            description.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN) ||
+            description.hasMimeType(ClipDescription.MIMETYPE_TEXT_HTML)
     }
 
     private fun hasImage(): Boolean {
-        val description = clipboardManager?.primaryClipDescription ?: return false
+        val description = primaryDescription() ?: return false
         return description.hasMimeType("image/*") ||
             description.hasMimeType("application/octet-stream")
     }
 
+    /**
+     * 读取剪贴板描述；返回 null 时区分"剪贴板为空"与"被系统拒绝访问"，
+     * 后者说明 Android 17 ClipboardService 未放行 SystemUI，需要 system_server 钩子。
+     */
+    private fun primaryDescription(): ClipDescription? {
+        val manager = clipboardManager ?: return null
+        val description = runCatching { manager.primaryClipDescription }.getOrNull()
+        if (description == null && runCatching { manager.hasPrimaryClip() }.getOrDefault(false)) {
+            val now = System.currentTimeMillis()
+            if (now - lastAccessWarningAt > 10_000L) {
+                lastAccessWarningAt = now
+                Log.w(TAG, "Clipboard description unavailable while clip exists (access denied?)")
+            }
+        }
+        return description
+    }
+
     private fun getText(params: Bundle): Bundle {
-        val clip = clipboardManager?.primaryClip
+        val clip = runCatching { clipboardManager?.primaryClip }.getOrNull()
         if (clip == null || clip.itemCount == 0) {
+            if (clip == null) {
+                val now = System.currentTimeMillis()
+                if (now - lastAccessWarningAt > 10_000L) {
+                    lastAccessWarningAt = now
+                    Log.w(TAG, "Clipboard content unavailable (access denied?)")
+                }
+            }
             return Bundle().apply { putString(P.KEY_TEXT, "") }
         }
         val item = clip.getItemAt(0)
-        val text = item.text?.toString() ?: item.htmlText?.toString() ?: ""
+        val text = item.text?.toString()
+            ?: item.htmlText?.toString()
+            ?: runCatching { item.coerceToText(context).toString() }.getOrDefault("")
         if (!XposedClipboardFiles.shouldTransferTextAsFile(text)) {
             return Bundle().apply { putString(P.KEY_TEXT, text) }
         }
@@ -260,10 +292,33 @@ internal class SystemUiClipboardBridge private constructor(private val context: 
         }
     }
 
-    private fun sendEvent() {
+    private fun currentClipType(): String {
+        val clip = clipboardManager?.primaryClip ?: return P.EVENT_TYPE_OTHER
+        if (clip.itemCount == 0) {
+            return P.EVENT_TYPE_OTHER
+        }
+        val description = clip.description
+        if (description?.hasMimeType("image/*") == true ||
+            description?.hasMimeType("application/octet-stream") == true
+        ) {
+            return P.EVENT_TYPE_IMAGE
+        }
+        if (description?.hasMimeType("text/*") == true) {
+            return P.EVENT_TYPE_TEXT
+        }
+        val item = clip.getItemAt(0)
+        return when {
+            item.text != null -> P.EVENT_TYPE_TEXT
+            item.uri != null -> P.EVENT_TYPE_IMAGE
+            else -> P.EVENT_TYPE_OTHER
+        }
+    }
+
+    private fun sendEvent(type: String) {
         try {
             val intent = Intent(P.ACTION_EVENT).apply {
                 `package` = P.APP_PACKAGE
+                putExtra(P.EXTRA_EVENT_TYPE, type)
             }
             if (Build.VERSION.SDK_INT >= 34) {
                 val options = BroadcastOptions.makeBasic().setShareIdentityEnabled(true).toBundle()

@@ -138,6 +138,9 @@ class XposedClipboardEntry : XposedModule() {
         } catch (t: Throwable) {
             Log.e(TAG, "SystemNotificationHooker.install failed: ${t.javaClass.simpleName}")
         }
+        // 放行 SystemUI 与本应用在后台读取剪贴板（Android 10+ ClipboardService 限制）。
+        runCatching { SystemClipboardAccessHooker.install(this, param.classLoader) { isRootMode() } }
+            .onFailure { Log.w(TAG, "SystemClipboardAccessHooker.install failed: ${it.javaClass.simpleName}") }
     }
 
     override fun onHotReloading(param: XposedModuleInterface.HotReloadingParam): Boolean {
@@ -149,6 +152,7 @@ class XposedClipboardEntry : XposedModule() {
                 )
                 SystemNotificationHooker.bootClassLoader?.let { state["bootLoader"] = it }
                 SystemNotificationHooker.unhook()
+                SystemClipboardAccessHooker.unhook()
                 param.setSavedInstanceState(state)
                 true
             }.getOrDefault(false)
@@ -184,6 +188,7 @@ class XposedClipboardEntry : XposedModule() {
                 val loader = saved?.get("bootLoader") as? ClassLoader ?: saved as? ClassLoader
                 SystemLocalNetworkHooker.install(this, loader, saved?.get("localNetwork") as? Map<*, *>)
                 SystemNotificationHooker.install(this, loader)
+                SystemClipboardAccessHooker.install(this, loader) { isRootMode() }
             }.onFailure { Log.w(TAG, "system_server hook reinstall failed: ${it.javaClass.simpleName}") }
             return
         }

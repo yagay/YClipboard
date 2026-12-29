@@ -11,7 +11,7 @@
 
 ## 与现有 JS 后台同步的关系
 
-- 引擎模式接管后台上传/下载：开启时应用会一次性原子关闭「后台下载远程剪贴板」和「后台上传本地剪贴板」两个 JS 开关，并在引擎开启期间禁用它们，避免重复同步。
+- 引擎模式接管后台上传/下载：切换模式只写入 `syncMode` / `enableSystemUiEngine` / `useRootNetworkModule`，保留「后台下载远程剪贴板」和「后台上传本地剪贴板」两个 JS 开关配置；引擎/Root 模式生效期间由运行时门控暂停 JS 后台同步（避免重复），切回应用内模式后原开关直接恢复。
 - 前后台交接：应用在前台时下发禁用配置，由应用自身 JS 引擎负责前台同步；应用退到后台时自动下发启用配置，由 SystemUI 引擎接管；应用进程被回收后引擎继续使用最后一次配置运行。
 - 配置推送做了合并与失败退避重试（2s 起、上限 30s）：推送期间的新配置不会丢失，SystemUI 暂时不可用时会在恢复后自动补推。
 - 懒加载：SystemUI 启动时只安装轻量引导器（配置/状态桥接），只有收到启用配置后才初始化 `SyncEngine`，未使用引擎模式的用户不会增加 SystemUI 启动开销。
@@ -29,6 +29,7 @@
 - 远端附件发布：`XposedClipboardProvider` 合并了 `xposed-clipboard` 与 `clipboard-transfer` 两个 authority（均受 `STATUS_BAR_SERVICE` 保护），配合 `FileProvider`，引擎下载的图片/文件/文件组可作为 `content://` ClipData 粘贴到其他应用
 - `system_server` 通知验证码截获（`SystemNotificationHooker` 钩住 `NotificationManagerService.enqueueNotificationInternal`，仅转发含关键词与 ≥4 位数字的正文到 SystemUI 引擎）
 - Android 17 局域网权限补充（`SystemLocalNetworkHooker` 在 BPF 权限下发时为 SystemUI 补局域网权限位）
+- 后台剪贴板访问放行（`SystemClipboardAccessHooker` 钩住 `ClipboardService` 的访问判定，root 模式下允许 SystemUI 与本应用在后台读取剪贴板，解决 Android 17 上 Xposed 桥接 `primaryClipDescription`/`primaryClip` 被拒绝返回空的问题；同时兜底钩住 `getPrimaryClip`/`getPrimaryClipDescription` 反射读取内部 ClipData）
 - KernelSU / Magisk Root 联网模块（`root-module/`，Go 守护进程负责轮询/SignalR/上传队列，SystemUI 仍负责剪贴板、设备状态与本地历史）
 - 热重载恢复：`system_server` 钩子保存/恢复 BPF 后端与网络权限状态；SystemUI 热重载后按最后一次持久化配置自动恢复 `SyncEngine`
 - 引擎事件：`EVENT_CLIPBOARD_CHANGED` / `EVENT_SYNC_STATE_CHANGED` / `EVENT_ACTION_RESULT` / `EVENT_HISTORY_SYNC_COMPLETED` 广播到应用并转发给 JS，用于诊断与状态刷新
@@ -47,7 +48,13 @@
 - **钩子启停**：非 root 模式不安装剪贴板桥、SystemUI 引擎、system_server 通知/局域网钩子与 Gboard 钩子；SystemUI 仅保留轻量引导器（接收配置与模式切换）。App 切换模式时推送含 `appMode` 的配置：非 root 时拆除剪贴板桥、关闭引擎并重新注册轻量引导器；root 时按配置重新安装桥与引擎。
 - **配置保留**：切回非 root 只切换模式，不物理清空 root 字段；所有 root 行为由 `isRootMode` 门控，切回 root 时原配置直接恢复。非 root 下 `resolveSyncMode` 恒为应用内实现，引擎历史/通知验证码/Xposed 读取均不生效。
 - **非 root 不触发 root 专属行为**：导出日志/综合诊断不调用 `su` 采集模块/LSPosed 日志；`XposedEngineTask` 在非 root 且引导器不可用时跳过重试；引擎事件/历史合并不执行。
-- **说明**：system_server 钩子按进程启动时的模式安装；从 root 切到非 root 后，通知截获/局域网补权需重启 system_server 或热重载模块后完全拆除。旧配置缺少 `appMode` 字段时按 root 兼容原有引擎行为；新安装默认非 root。
+- **说明**：system_server 钩子按进程启动时的模式安装；从 root 切到非 root 后，通知截获/局域网补权/剪贴板放行需重启 system_server 或热重载模块后完全拆除；从非 root 切到 root 后同样需要重启 system_server 或热重载模块才会安装这些钩子。旧配置缺少 `appMode` 字段时按 root 兼容原有引擎行为；新安装默认非 root。
+
+## 后台剪贴板读取
+
+- 启用 Xposed（root 模式）或 Shizuku 剪贴板读取后，应用进入后台会保留系统级剪贴板监听订阅，不再因「后台上传/后台下载」开关关闭而注销监听；`autoSync` 开启时后台变化会直接上传。
+- root 模式下 `system_server` 的 `SystemClipboardAccessHooker` 会放行 SystemUI 与应用 UID 的后台剪贴板读取：SystemUI 的 Xposed 桥接可正常读取并回传文本/图片，应用进程的后台直接读取也作为兜底。
+- 该放行依赖 LSPosed 作用域包含「系统」且处于 root 模式；首次开启 root 模式或修改作用域后需重启系统界面/设备或热重载模块生效。
 
 ## 后台同步模式
 
@@ -57,14 +64,14 @@
 - **SystemUI 引擎**：引擎接管后台上传/下载与历史同步，显示引擎状态、验证码上传实现与引擎高级设置；自动关闭 JS 后台开关避免双实现同时运行。
 - **Root 联网模块**：在 SystemUI 引擎基础上由 KernelSU/Magisk Root 联网模块代理网络请求，额外显示 Root 模式说明；需要先安装 `root-module/` 构建的模块 ZIP。
 
-切换模式会原子写入 `syncMode`、`enableSystemUiEngine`、`useRootNetworkModule` 与 JS 后台开关字段；旧配置没有 `syncMode` 时按 `enableSystemUiEngine`/`useRootNetworkModule` 自动推断。
+切换模式只写入 `syncMode`、`enableSystemUiEngine`、`useRootNetworkModule`，保留 JS 后台开关配置；引擎/Root 模式生效期间由运行时门控暂停 JS 后台同步，切回应用内模式后原开关直接恢复。旧配置没有 `syncMode` 时按 `enableSystemUiEngine`/`useRootNetworkModule` 自动推断。
 
 ## 作用域
 
 LSPosed 作用域需要包含：
 
 - `com.android.systemui`（剪贴板监听、SystemUI 引擎、附件发布）
-- `system`（通知验证码截获、Android 17 局域网权限补充）
+- `system`（通知验证码截获、Android 17 局域网权限补充、后台剪贴板访问放行）
 - `com.google.android.inputmethod.latin`（可选，Gboard 增强）
 
 ## 引擎高级设置（设置页）

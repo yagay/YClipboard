@@ -29,7 +29,7 @@ import { getClipboardChangedHandler } from './ClipboardChangedHandler';
 import { cancelRemoteClipboardNotification } from '../notification/RemoteClipboardNotification';
 import { createHistoryChangedHandler } from './historyChangedHandler';
 import { createTransferQueueChangedHandler } from './historyTransferQueueChangedHandler';
-import { isEngineModeActive } from '@/utils/syncMode';
+import { isEngineModeActive, isRootMode } from '@/utils/syncMode';
 
 class ClipboardSyncService {
   private static instance: ClipboardSyncService | null = null;
@@ -37,6 +37,7 @@ class ClipboardSyncService {
   private _isStarted = false;
   private _bgUploadEnabled = false;
   private _bgDownloadEnabled = false;
+  private _nativeClipboardRequested = false;
   private readonly _cleanups: Array<() => void> = [];
 
   private config?: AppConfig;
@@ -150,9 +151,24 @@ class ClipboardSyncService {
   }
 
   private _applyConfig(cfg: AppConfig | null): void {
+    // 引擎/Root 模式在后台接管同步时，JS 侧后台上传/下载暂停，避免双实现同时运行；
+    // 配置字段本身保留，切回应用内模式后原开关直接恢复。
     const engineActive = isEngineModeActive(cfg);
     this._bgUploadEnabled = !engineActive && !!cfg?.enableBackgroundUpload;
     this._bgDownloadEnabled = !engineActive && !!cfg?.enableBackgroundDownload;
+    // Xposed（仅 root 模式）与 Shizuku 剪贴板事件源启用时，后台保留系统级监听；
+    // 引擎/Root 模式由 SystemUI 引擎自行监听剪贴板，JS 侧无需重复保留。
+    const nativeRequested =
+      !engineActive &&
+      (cfg?.enableShizukuClipboard === true ||
+        (isRootMode(cfg) && cfg?.enableXposedClipboard === true));
+    const nativeChanged = nativeRequested !== this._nativeClipboardRequested;
+    this._nativeClipboardRequested = nativeRequested;
+    clipboardMonitor.setNativeClipboardRequested(nativeRequested);
+    if (nativeChanged && AppState.currentState === 'background') {
+      // 后台切换了剪贴板事件源开关：立即恢复或停止后台监听。
+      void clipboardMonitor.refreshListeningMode().catch(() => undefined);
+    }
     // 关闭远端文字通知开关后立即撤销仍显示的通知与复制令牌。
     if (cfg?.showRemoteClipboardNotification !== true) {
       cancelRemoteClipboardNotification();

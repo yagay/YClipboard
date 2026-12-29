@@ -54,6 +54,7 @@ async function shouldUseXposed(): Promise<boolean> {
 export async function isXposedClipboardRequested(): Promise<boolean> {
   if (Platform.OS !== 'android') return false;
   const config = await configService.getConfig();
+  // 非 root 模式不安装 LSPosed 钩子，保留的旧配置不生效。
   return isRootMode(config) && config?.enableXposedClipboard === true;
 }
 
@@ -149,6 +150,7 @@ export async function hasStringAsync(): Promise<boolean> {
       const result = await xposedModule.hasStringViaXposed();
       reportProvider('lsposed', 'read', result ? 'ok' : 'empty');
       if (!result && AppState.currentState === 'active') {
+        // 前台系统剪贴板可直接读取：Xposed 桥接返回空时用原生 API 复核，避免误判无内容。
         return Clipboard.hasStringAsync();
       }
       return result;

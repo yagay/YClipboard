@@ -1,6 +1,7 @@
 import { ClipboardMonitor } from '../../services/clipboard/ClipboardMonitor';
 import type { LocalClipboard } from '../../services/clipboard/LocalClipboard';
 import { setTimer, clearTimer } from 'native-timer';
+import { AppState } from 'react-native';
 import { isShizukuClipboardRequested, isXposedClipboardRequested } from '@/utils/clipboardProxy';
 import * as shizuku from 'shizuku-clipboard';
 import * as xposed from 'xposed-clipboard';
@@ -192,4 +193,39 @@ it('关闭全部获取开关后注销事件监听并回退轮询', async () => {
 
   expect(shizukuSubscription.cleanup).toHaveBeenCalledTimes(1);
   expect(setTimer).toHaveBeenCalledTimes(1);
+});
+
+it('Xposed 事件源启用时进入后台仍保留监听，不注销订阅', async () => {
+  jest.mocked(isXposedClipboardRequested).mockResolvedValue(true);
+  jest.mocked(isShizukuClipboardRequested).mockResolvedValue(false);
+  const { cleanup } = setupSubscription(jest.mocked(xposed.subscribeToPrimaryClipChanges), 'ready');
+
+  await monitor.start();
+  await flush();
+  monitor.setNativeClipboardRequested(true);
+  (AppState as { currentState: string }).currentState = 'background';
+
+  await monitor.handleBackground();
+  await flush();
+
+  expect(cleanup).not.toHaveBeenCalled();
+  expect(setTimer).not.toHaveBeenCalled();
+  (AppState as { currentState: string }).currentState = 'active';
+});
+
+it('未启用原生事件源且后台开关关闭时，进入后台停止监听', async () => {
+  jest.mocked(isXposedClipboardRequested).mockResolvedValue(true);
+  jest.mocked(isShizukuClipboardRequested).mockResolvedValue(false);
+  const { cleanup } = setupSubscription(jest.mocked(xposed.subscribeToPrimaryClipChanges), 'ready');
+
+  await monitor.start();
+  await flush();
+  monitor.setNativeClipboardRequested(false);
+  (AppState as { currentState: string }).currentState = 'background';
+
+  await monitor.handleBackground();
+  await flush();
+
+  expect(cleanup).toHaveBeenCalledTimes(1);
+  (AppState as { currentState: string }).currentState = 'active';
 });

@@ -38,6 +38,8 @@ export class ClipboardMonitor {
   private nativeClipboardListenerOperation: Promise<unknown> = Promise.resolve();
   private monitoringGeneration = 0;
   private lastContent: ClipboardContent | null = null;
+  /** 是否已启用 Xposed/Shizuku 剪贴板事件源：启用时进入后台仍保留监听（系统级监听不占前台读取权限）。 */
+  private nativeClipboardRequested = false;
 
   /**
    * 注入的回调集合，用于查询“后台运行是否需要持续”。
@@ -457,8 +459,13 @@ export class ClipboardMonitor {
     });
   }
 
+  /** 由同步服务在配置变化时同步原生剪贴板事件源是否启用（同步字段，供前后台判断直接读取）。 */
+  setNativeClipboardRequested(requested: boolean): void {
+    this.nativeClipboardRequested = requested;
+  }
+
   private _isBgRunningEnabled(): boolean {
-    return Array.from(this._bgRunningCheckers).some((fn) => fn());
+    return this.nativeClipboardRequested || Array.from(this._bgRunningCheckers).some((fn) => fn());
   }
 
   /**
@@ -469,7 +476,11 @@ export class ClipboardMonitor {
     if (!this._isBgRunningEnabled()) {
       console.log('[ClipboardMonitor] Background upload disabled, pausing monitoring');
       await this.stopMonitoring();
+      return;
     }
+    // 原生事件源（Xposed/Shizuku）已启用时保留后台监听，不注销系统级订阅；
+    // 轮询在事件监听就绪后已停止，若模块暂时离线则继续由轮询兜底。
+    console.log('[ClipboardMonitor] Keeping clipboard monitoring in background');
   }
 
   /**

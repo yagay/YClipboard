@@ -28,6 +28,7 @@ import {
   isXposedEngineAvailable,
   uploadTextViaXposedEngine,
 } from '../services/xposedEngine/XposedEngine';
+import { isRootMode } from '../utils/syncMode';
 
 /** 从短信正文中提取验证码（调用 Native 正则）。 */
 export function extractVerificationCode(body: string): string | null {
@@ -80,6 +81,7 @@ const dependencies: SmsCodeUploaderDependencies = {
   uploadViaEngine: async (code) => {
     const config = await loadConfig();
     if (!config || config.smsUploadImplementation !== 'engine') return false;
+    if (!isRootMode(config)) return false;
     if (!config.enableSystemUiEngine || !config.enableBackgroundTasks) return false;
     if (!(await isXposedEngineAvailable())) return false;
     return uploadTextViaXposedEngine(code, true);

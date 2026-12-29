@@ -37,7 +37,7 @@ Android 10 及以上限制应用在后台读取剪贴板。可在「设置 → �
 - **悬浮窗**：无需额外工具，通过不可见悬浮窗读取。
 - **Shizuku**：安装并授权 Shizuku 后读取。
 - **运行模式**：设置页顶部可在「非 root / root」之间切换。非 root 只显示普通应用可用选项，且不安装任何 LSPosed 钩子（剪贴板桥、引擎、通知截获、局域网补权、Gboard 增强），也不执行 root 日志采集；root 模式额外显示「LSPosed」分组并启用这些能力。切换模式保留 root 配置，切回 root 可直接恢复。
-- **Xposed（LSPosed）**：安装包内置 LSPosed 模块（libxposed API 102，需 LSPosed 2.0+）。在 LSPosed 管理器中启用 SyncClipboard 模块，作用域选择「系统界面」（使用通知验证码上传或 Android 17 局域网权限兼容时还需勾选「系统」），重启系统界面或设备后，在应用内开启「通过 Xposed 读取剪贴板」。模块在系统界面进程中监听剪贴板变化，并按需向应用提供文本和图片内容。
+- **Xposed（LSPosed）**：安装包内置 LSPosed 模块（libxposed API 102，需 LSPosed 2.0+）。在 LSPosed 管理器中启用 SyncClipboard 模块，作用域选择「系统界面」（使用通知验证码上传、Android 17 局域网权限兼容或后台剪贴板访问放行时还需勾选「系统」），重启系统界面或设备后，在应用内开启「通过 Xposed 读取剪贴板」。模块在系统界面进程中监听剪贴板变化，并按需向应用提供文本和图片内容；root 模式下 `system_server` 钩子会放行 SystemUI 与应用在后台读取剪贴板（Android 17 限制），应用进入后台仍保留剪贴板监听。
 
 ### 远端文字通知与诊断日志
 
@@ -46,7 +46,7 @@ Android 10 及以上限制应用在后台读取剪贴板。可在「设置 → �
 
 ### SystemUI 后台同步引擎（Xposed，可选）
 
-同一 APK 的 LSPosed 模块还包含移植自 syncclipboard-xposed 的纯 SystemUI 后台同步引擎。在「设置 → 后台任务」中开启「启用后台任务」后，打开「SystemUI 后台同步引擎（Xposed）」，应用会把当前服务器与同步配置加密下发到系统界面进程；之后即使应用进程被回收，系统界面仍会独立完成剪贴板监听、自动上传、远端轮询/SignalR 下载与历史同步。开启后由引擎接管后台上传/下载，应用内的 JS 后台开关会自动关闭并禁用。
+同一 APK 的 LSPosed 模块还包含移植自 syncclipboard-xposed 的纯 SystemUI 后台同步引擎。在「设置 → 后台任务」中开启「启用后台任务」后，打开「SystemUI 后台同步引擎（Xposed）」，应用会把当前服务器与同步配置加密下发到系统界面进程；之后即使应用进程被回收，系统界面仍会独立完成剪贴板监听、自动上传、远端轮询/SignalR 下载与历史同步。开启后由引擎接管后台上传/下载；切换模式只做运行时门控并保留应用内 JS 后台开关配置，切回应用内模式后原开关直接恢复。
 
 「设置 → LSPosed」顶部可选择后台同步模式（应用内 / SystemUI 引擎 / Root 联网模块），不同模式只显示对应开关；引擎模式下还可在「引擎高级设置」中配置省电/息屏/移动网络策略、SignalR 推送、引擎日志缓冲、自动保存下载媒体、通知验证码自动上传与清理、Android 17 局域网权限兼容以及 KernelSU/Magisk Root 联网模块（源码位于 `root-module/`）。引擎下载的附件会通过 `XposedClipboardProvider`（`clipboard-transfer` authority）发布为可粘贴的 `content://` 内容；不同实现通过选项切换、同一时间只启用一种：剪贴板读取（悬浮窗/Shizuku/Xposed）互斥，短信转发与通知验证码上传互斥，短信验证码上传可选应用内或 SystemUI 引擎实现，历史同步可选应用内或 SystemUI 引擎（引擎历史会合并进应用历史）。详细说明见 [docs/systemui-engine.md](docs/systemui-engine.md)。
 
