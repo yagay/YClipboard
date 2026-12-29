@@ -2,7 +2,7 @@
 <resources>
   <!-- Foreground Service -->
   <string name="fg_channel_name">后台任务</string>
-  <string name="fg_channel_desc">SyncClipboard 后台同步服务</string>
+  <string name="fg_channel_desc">YClipboard 后台同步服务</string>
   <string name="fg_notification_running">后台任务运行中</string>
   <string name="fg_notification_stopping">正在停止...</string>
   <string name="fg_action_temp_stop">临时停止</string>

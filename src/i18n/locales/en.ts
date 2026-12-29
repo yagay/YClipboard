@@ -346,7 +346,7 @@ const en: DeepString<typeof zh> = {
       'Background tasks are temporarily stopped and will resume when the app restarts',
     enableBackgroundTasksTitle: 'Enable Background Tasks',
     enableBackgroundTasksMessage:
-      'Enabling background tasks will keep the app running in the background, significantly increasing battery usage. Enable only when needed.\n\nYou may set battery optimization to "Unrestricted" and lock SyncClipboard in the multitasking screen to reduce the chance of the system killing background tasks.',
+      'Enabling background tasks will keep the app running in the background, significantly increasing battery usage. Enable only when needed.\n\nYou may set battery optimization to "Unrestricted" and lock YClipboard in the multitasking screen to reduce the chance of the system killing background tasks.',
     foregroundNotification: 'Persistent notification',
     foregroundServiceSticky: 'Automatic recovery via persistent notification',
     foregroundServiceStickyDesc:
@@ -365,14 +365,14 @@ const en: DeepString<typeof zh> = {
     shizukuRecovery: 'Restore via Shizuku',
     tileRecovery: 'Restore via Quick Settings tiles',
     tileRecoveryDesc:
-      'Recovery is attempted when SyncClipboard Quick Settings tiles become visible as you pull down the system notification shade. No tap needed.',
+      'Recovery is attempted when YClipboard Quick Settings tiles become visible as you pull down the system notification shade. No tap needed.',
     overlayKeepAlive: 'Keep-alive overlay',
     overlayKeepAlivePermission:
       'Overlay permission is required. Grant it in system settings, then return to enable this option.',
     clipboardOverlay: 'Read clipboard via an overlay window',
     enableClipboardOverlayTitle: 'Enable Overlay Window',
     enableClipboardOverlayMessage:
-      'When enabled, the app will use an invisible overlay window to read clipboard content in the background. This may cause issues with some apps due to focus problems.\n\nIf you can grant SyncClipboard background clipboard access via another tool, it is recommended to disable this option.',
+      'When enabled, the app will use an invisible overlay window to read clipboard content in the background. This may cause issues with some apps due to focus problems.\n\nIf you can grant YClipboard background clipboard access via another tool, it is recommended to disable this option.',
     confirmOk: 'OK',
     shizukuClipboard: 'Read clipboard via Shizuku',
     shizukuWebsite: 'Visit the Shizuku website',
@@ -385,16 +385,16 @@ const en: DeepString<typeof zh> = {
     shizukuGrantThenEnable: 'Please grant permission in the Shizuku dialog, then re-enable',
     xposedClipboard: 'Read clipboard via Xposed',
     xposedClipboardDesc:
-      'Requires the SyncClipboard module to be enabled in LSPosed (scope: System UI)',
+      'Requires the YClipboard module to be enabled in LSPosed (scope: System UI)',
     xposedNotActiveTitle: 'Xposed module not active',
     xposedNotActiveMessage:
-      'Enable the SyncClipboard module in LSPosed Manager (scope: System UI), restart System UI or the device, then return and turn on this switch.',
+      'Enable the YClipboard module in LSPosed Manager (scope: System UI), restart System UI or the device, then return and turn on this switch.',
     systemUiEngine: 'SystemUI background sync engine (Xposed)',
     systemUiEngineDesc:
       'Runs background upload, remote download, SignalR and history sync inside System UI even if the app process is killed. When enabled, the engine takes over background upload/download.',
     systemUiEngineUnavailableTitle: 'SystemUI background engine not ready',
     systemUiEngineUnavailableMessage:
-      'Enable the SyncClipboard module in LSPosed Manager (scope: System UI) and restart System UI or the device, then try again.',
+      'Enable the YClipboard module in LSPosed Manager (scope: System UI) and restart System UI or the device, then try again.',
     systemUiEngineStatus: 'Engine status',
     systemUiEngineStatusText: 'Running · {{connection}}',
     systemUiEngineConnected: 'server connected',
@@ -486,8 +486,8 @@ const en: DeepString<typeof zh> = {
     gboardStatus: 'LSPosed status',
     gboardNotInstalled: 'Google Gboard is not detected',
     gboardDisconnected:
-      'API 102 service unavailable. Enable SyncClipboard in LSPosed and check the framework version.',
-    gboardNotScoped: 'Add Gboard to the SyncClipboard LSPosed scope',
+      'API 102 service unavailable. Enable YClipboard in LSPosed and check the framework version.',
+    gboardNotScoped: 'Add Gboard to the YClipboard LSPosed scope',
     gboardRunning: '{{count}} injected Gboard processes detected (see logs for hook matches)',
     gboardNotRunning:
       'Scope enabled but Gboard is not injected. Reopen the keyboard or restart Gboard.',
@@ -537,7 +537,7 @@ const en: DeepString<typeof zh> = {
     gboardImport: 'Import selected',
     gboardSelected: '{{count}} selected',
     gboardImportConfirm:
-      'Only selected texts are added to SyncClipboard history. If history sync is enabled, new entries may be synced to your configured server. Continue?',
+      'Only selected texts are added to YClipboard history. If history sync is enabled, new entries may be synced to your configured server. Continue?',
     gboardImportResult: 'Added {{added}}, duplicates {{duplicate}}, skipped {{skipped}}',
     gboardNativeStatus: 'Gboard native list',
     gboardNativeResult:
@@ -545,16 +545,16 @@ const en: DeepString<typeof zh> = {
     gboardMergeStatus: 'Merged history hook (device validation pending)',
     gboardMergeResult:
       '{{matched}} · {{observed}} queries · {{rejected}} incompatible · {{count}} merged',
-    gboardMerge: 'Show SyncClipboard history in Gboard',
+    gboardMerge: 'Show YClipboard history in Gboard',
     gboardMergeDesc:
       'Up to 30 complete text items; temporary display without Gboard database writes. Requires a recognized query schema.',
     gboardMergeConsent:
       'Share up to 30 text history items with Gboard. Old history may lack sensitive metadata; filtering cannot identify all secrets. Enable?',
-    gboardAutoImport: 'Automatically sync Gboard to SyncClipboard',
+    gboardAutoImport: 'Automatically sync Gboard to YClipboard',
     gboardAutoImportDesc:
       'Read recognized native text history when its panel queries; deduplicate by hash without changing the system clipboard.',
     gboardAutoImportConsent:
-      'Native text history will be saved in SyncClipboard and may be synced to your configured server if history sync is enabled. Enable?',
+      'Native text history will be saved in YClipboard and may be synced to your configured server if history sync is enabled. Enable?',
     gboardSyncNow: 'Sync history now',
     gboardPrivacy:
       'No keystroke collection or direct private database writes. History exchange is opt-in; sensitive metadata may be missing from old history.',
@@ -760,7 +760,7 @@ const en: DeepString<typeof zh> = {
     updateChannel: 'Update Channel',
     privacyPolicy: 'Privacy Policy',
     privacyPolicyUrl: 'https://syncclipboard.top/en/privacy',
-    openSource: 'SyncClipboard is open source software',
+    openSource: 'YClipboard is open source software',
     cancelDownloadTitle: 'Cancel Download',
     cancelDownloadMessage: 'Cancel the current download?',
     continueDownload: 'Continue downloading',
@@ -774,7 +774,7 @@ const en: DeepString<typeof zh> = {
     debugColdStartToast: 'Cold start toast',
     debugColdStartToastDesc:
       'Show a toast once on the next cold start, including automatic background service recovery',
-    coldStartToast: 'SyncClipboard cold started',
+    coldStartToast: 'YClipboard cold started',
     debugSmsTest: 'Test verification code SMS',
     debugUpdateCheckNoLimit: 'Unlimited update checks',
     debugUpdateCheckNoLimitDesc: 'Check for updates on every launch, not limited to once per day',
@@ -939,7 +939,7 @@ const en: DeepString<typeof zh> = {
     capturedAt: 'Detected at',
     copied: 'Copied',
     loadingFailed: 'Could not read the network: {{message}}',
-    notificationTitle: 'SyncClipboard server switched',
+    notificationTitle: 'YClipboard server switched',
     notificationRemoved: 'No sync server is currently in use',
     notificationRule: '{{rule}} → {{server}}',
     notificationDefault: 'Default server → {{server}}',
@@ -994,14 +994,14 @@ const en: DeepString<typeof zh> = {
     checkNetwork: 'Check Network',
     networkHint: {
       wifiDenied:
-        'Wi-Fi access is restricted. Check that SyncClipboard can use Wi-Fi in Settings, then try again.',
+        'Wi-Fi access is restricted. Check that YClipboard can use Wi-Fi in Settings, then try again.',
       cellularDenied:
-        'Cellular access is restricted. Allow cellular data for SyncClipboard in Settings or connect to Wi-Fi, then try again.',
+        'Cellular access is restricted. Allow cellular data for YClipboard in Settings or connect to Wi-Fi, then try again.',
       localNetworkDenied:
-        'Local network access is restricted. Allow access when prompted or turn on Local Network for SyncClipboard in Settings, then try again.',
+        'Local network access is restricted. Allow access when prompted or turn on Local Network for YClipboard in Settings, then try again.',
       vpnInactive: 'The required VPN is disconnected. Connect to the VPN and try again.',
       unknown:
-        'Could not determine whether network access is restricted. Check the server address, your connection, and network access for SyncClipboard in Settings, then try again.',
+        'Could not determine whether network access is restricted. Check the server address, your connection, and network access for YClipboard in Settings, then try again.',
     },
     confirmDeleteTitle: 'Confirm Delete',
     confirmDeleteMessage: 'Delete server "{{name}}"?',

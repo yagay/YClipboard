@@ -25,7 +25,7 @@ const updateResult: UpdateCheckResult = {
   channel: 'github',
   assets: [
     {
-      name: 'SyncClipboard-9.9.9-universal.apk',
+      name: 'YClipboard-9.9.9-universal.apk',
       githubDownloadUrl: 'https://example.com/github.apk',
       giteeDownloadUrl: 'https://example.com/gitee.apk',
     },
@@ -34,11 +34,11 @@ const updateResult: UpdateCheckResult = {
 };
 
 const ipaAsset = {
-  name: 'SyncClipboard.ipa',
+  name: 'YClipboard.ipa',
   githubDownloadUrl: 'https://example.com/github.ipa',
   giteeDownloadUrl: 'https://example.com/gitee.ipa',
 };
-const ipaFile = { uri: 'file:///cache/SyncClipboard.ipa', name: ipaAsset.name };
+const ipaFile = { uri: 'file:///cache/YClipboard.ipa', name: ipaAsset.name };
 
 function createDependencies(
   overrides: Partial<UpdateServiceDependencies> = {}
@@ -263,8 +263,8 @@ describe('UpdateService', () => {
         state: channel === 'github' ? 'uploaded' : undefined,
       })),
     });
-    const apk = 'SyncClipboard-universal.apk';
-    const ipa = 'SyncClipboard.ipa';
+    const apk = 'YClipboard-universal.apk';
+    const ipa = 'YClipboard.ipa';
     const mockReleases = (releases: unknown[]) => {
       global.fetch = jest.fn(async () => ({ ok: true, json: async () => releases }) as Response);
     };
@@ -364,7 +364,7 @@ describe('UpdateService', () => {
     if (channel === 'github') {
       it('Android 不缓存只有其他架构可用的附件列表，允许重新检查', async () => {
         const { service } = createService('android');
-        const partial = release('v2.0.0', ['SyncClipboard-x86_64.apk', apk]);
+        const partial = release('v2.0.0', ['YClipboard-x86_64.apk', apk]);
         partial.assets[1].state = 'starter';
         mockReleases([partial]);
         await expect(service.checkForUpdates()).resolves.toMatchObject({ hasUpdate: false });
@@ -393,6 +393,12 @@ describe('UpdateService', () => {
         });
       });
     }
+
+    it('跳过属于上游应用的安装包', async () => {
+      const { service } = createService('android');
+      mockReleases([release('v2.0.0', ['SyncClipboard-universal.apk'])]);
+      await expect(service.checkForUpdates()).resolves.toMatchObject({ hasUpdate: false });
+    });
 
     it('手动检查不将无 IPA 或同版本识别为 iOS 更新', async () => {
       const { service } = createService('ios');

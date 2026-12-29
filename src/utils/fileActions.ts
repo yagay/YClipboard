@@ -18,7 +18,7 @@ import {
 } from 'native-util';
 import i18n from '@/i18n';
 
-const APP_PACKAGE = 'com.jericx.syncclipboardmobile';
+const APP_PACKAGE = 'com.yagay.yclipboard';
 
 let pickingSaveDirectory = false;
 

@@ -5,10 +5,10 @@
 
 import i18n from '@/i18n';
 
-const GITHUB_RELEASES_API = 'https://api.github.com/repos/Jeric-X/syncclipboard-mobile/releases';
+const GITHUB_RELEASES_API = 'https://api.github.com/repos/yagay/YClipboard/releases';
 const GITEE_RELEASES_API =
   'https://gitee.com/api/v5/repos/JericX/syncclipboard-mobile/releases?page=1&per_page=20&direction=desc';
-const RELEASES_PAGE_URL = 'https://github.com/Jeric-X/syncclipboard-mobile/releases';
+const RELEASES_PAGE_URL = 'https://github.com/yagay/YClipboard/releases';
 const GITEE_RELEASES_PAGE_URL = 'https://gitee.com/JericX/syncclipboard-mobile/releases';
 
 export interface ParsedVersion {
@@ -136,7 +136,8 @@ export async function checkForUpdate(
     if (github && asset.state !== 'uploaded') {
       return false;
     }
-    return asset.name.toLowerCase().endsWith(extension);
+    const filename = asset.name.toLowerCase();
+    return /^yclipboard(?:[-_.]|$)/.test(filename) && filename.endsWith(extension);
   };
   const currentParsed = parseVersion(currentVersionStr);
   let isFallback = false;

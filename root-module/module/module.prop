@@ -1,6 +1,6 @@
 id=syncclipboard_root_network
-name=SyncClipboard Root Network
+name=YClipboard Root Network
 version=v0.1.11
 versionCode=12
 author=Erenche (shaklow)
-description=Background sync engine for SyncClipboard Mobile (Xposed SystemUI engine). Supports SignalR, history, long text, images and file groups.
+description=Background sync engine for YClipboard (Xposed SystemUI engine). Supports SignalR, history, long text, images and file groups.

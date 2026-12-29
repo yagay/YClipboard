@@ -1,10 +1,14 @@
-<h1 align="center">SyncClipboard</h1>
+<h1 align="center">YClipboard</h1>
+
+YClipboard 是基于 Jeric-X/SyncClipboard Mobile 的分支，保留原项目功能和 MIT 许可。Android 包名为 `com.yagay.yclipboard`。
+
+[GitHub Actions](https://github.com/yagay/YClipboard/actions/workflows/yclipboard-debug.yml?query=branch%3Arewrite) 为 `rewrite` 构建内置 JavaScript 的 arm64-v8a Debug APK，构建产物为 `YClipboard-arm64-debug`。
 
 <p align="center">中文 | <a href="README_EN.md">English</a></p>
 
 <p align="center"><strong>适用于 Android 和 iOS 的剪贴板同步与历史记录管理工具</strong></p>
 
-<p align="center"><a href="https://syncclipboard.top/mobile/">使用文档</a> · <a href="https://github.com/Jeric-X/syncclipboard-mobile/releases/latest">下载最新版本</a></p>
+<p align="center"><a href="https://syncclipboard.top/mobile/">使用文档</a> · <a href="https://github.com/yagay/YClipboard/actions/workflows/yclipboard-debug.yml?query=branch%3Arewrite">下载最新版本</a></p>
 
 <p align="center">
   <picture>

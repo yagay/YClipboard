@@ -17,7 +17,7 @@
 - 懒加载：SystemUI 启动时只安装轻量引导器（配置/状态桥接），只有收到启用配置后才初始化 `SyncEngine`，未使用引擎模式的用户不会增加 SystemUI 启动开销。
 - 设置页在引擎开启后显示引擎状态，并提供「立即同步」与「清理引擎数据」操作。
 - 前台界面的手动同步、历史浏览仍由应用自身 JS 引擎处理；引擎使用独立的 SystemUI 私有历史库（`filesDir/SyncClipboard/`），不会写入应用的历史数据库。
-- 引擎通过 `com.jericx.syncclipboardmobile.permission.ENGINE_BRIDGE` 签名权限广播与应用通信；配置仅在 SystemUI 进程内加密保存。
+- 引擎通过 `com.yagay.yclipboard.permission.ENGINE_BRIDGE` 签名权限广播与应用通信；配置仅在 SystemUI 进程内加密保存。
 
 ## 已移植能力
 

@@ -73,10 +73,10 @@ class GboardMergeTest {
         val columns = GboardMerge.nativeColumns + "mime_type"
         val id = GboardMerge.virtualId("image-content-hash")
         val row = GboardMerge.imageRow(
-            columns, "content://com.jericx.syncclipboardmobile.gboard.images/abc",
+            columns, "content://com.yagay.yclipboard.gboard.images/abc",
             "image/png", id, 123L, 7
         )
-        assertEquals("content://com.jericx.syncclipboardmobile.gboard.images/abc", row[columns.indexOf("uri")])
+        assertEquals("content://com.yagay.yclipboard.gboard.images/abc", row[columns.indexOf("uri")])
         assertEquals("image/png", row[columns.indexOf("mime_type")])
         assertEquals(7, row[columns.indexOf("item_type")])
         assertNull(row[columns.indexOf("text")])

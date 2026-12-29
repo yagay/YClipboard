@@ -18,7 +18,7 @@ import expo.modules.nativeutil.NativeLogger
 class SyncForegroundService : Service() {
     companion object {
         private const val TAG = "SyncForegroundService"
-        private const val APP_PACKAGE = "com.jericx.syncclipboardmobile"
+        private const val APP_PACKAGE = "com.yagay.yclipboard"
         private const val PREFS = "sync_foreground_runtime"
         private const val STOP_REASON = "stop_reason"
         private const val STICKY_ENABLED = "sticky_enabled"

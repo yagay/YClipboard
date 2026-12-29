@@ -1,0 +1,64 @@
+name: YClipboard arm64 Debug
+
+on:
+  push:
+    branches: [rewrite]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/rewrite'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '26.x'
+          cache: npm
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v6
+      - run: npm ci
+      - run: npm run plugin:build
+      - run: npm run prebuild:android -- --no-install
+      - name: Build standalone arm64 Debug APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:assembleDebug -PreactNativeArchitectures=arm64-v8a -PyclipboardStandaloneDebug=true --console=plain
+      - name: Verify app ID, native libraries, bundled JS and LSPosed metadata
+        run: |
+          apk=android/app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
+          aapt="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -n 1)"
+          test -x "$aapt"
+          "$aapt" dump badging "$apk" > apk-badging.txt
+          grep -q "^package: name='com.yagay.yclipboard' " apk-badging.txt
+          grep -qx 'application-debuggable' apk-badging.txt
+          python3 - "$apk" <<'PYTHON'
+          from pathlib import Path
+          import sys
+          from zipfile import ZipFile
+
+          source = Path("modules/xposed-clipboard/android/src/main/resources/META-INF/xposed")
+          with ZipFile(sys.argv[1]) as apk:
+              assert apk.getinfo("assets/index.android.bundle").file_size > 0, "Missing JS bundle"
+              abis = {entry.split("/")[1] for entry in apk.namelist()
+                      if entry.startswith("lib/") and entry.endswith(".so")}
+              assert abis == {"arm64-v8a"}, f"Unexpected native ABIs: {abis}"
+              for name in ("scope.list", "java_init.list", "module.prop"):
+                  actual = apk.read(f"META-INF/xposed/{name}").decode().splitlines()
+                  expected = (source / name).read_text().splitlines()
+                  assert actual == expected, f"Unexpected LSPosed metadata: {name}"
+          PYTHON
+          mkdir -p dist
+          cp "$apk" dist/YClipboard-arm64-v8a-debug.apk
+      - uses: actions/upload-artifact@v7
+        with:
+          name: YClipboard-arm64-debug
+          path: dist/YClipboard-arm64-v8a-debug.apk
+          if-no-files-found: error

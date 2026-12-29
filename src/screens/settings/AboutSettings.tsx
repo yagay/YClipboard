@@ -44,7 +44,7 @@ export const AboutSettings = ({ showMessage }: SettingsModuleProps) => {
 
       <SettingItem description={t('settings.openSource')}>
         <TouchableOpacity
-          onPress={() => Linking.openURL('https://github.com/Jeric-X/syncclipboard-mobile')}
+          onPress={() => Linking.openURL('https://github.com/yagay/YClipboard/tree/rewrite')}
           hitSlop={{ top: 10, right: 10, bottom: 10, left: 10 }}
         >
           <MaterialCommunityIcons name="github" size={24} color={theme.colors.textTertiary} />

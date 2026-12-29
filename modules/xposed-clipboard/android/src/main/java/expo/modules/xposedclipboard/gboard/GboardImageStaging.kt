@@ -13,7 +13,7 @@ internal object GboardImageStaging {
         "image/png" to "png", "image/jpeg" to "jpg",
         "image/webp" to "webp", "image/gif" to "gif"
     )
-    private const val AUTHORITY = "com.jericx.syncclipboardmobile.gboard.images"
+    private const val AUTHORITY = "com.yagay.yclipboard.gboard.images"
 
     fun stage(context: Context, sourceUri: String, mimeType: String): Uri {
         val ext = extensions[mimeType] ?: throw IllegalArgumentException("Unsupported image MIME")

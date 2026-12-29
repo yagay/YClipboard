@@ -15,7 +15,7 @@ import java.io.OutputStream
  */
 object XposedClipboardProtocol {
     const val SYSTEM_UI_PACKAGE = "com.android.systemui"
-    const val APP_PACKAGE = "com.jericx.syncclipboardmobile"
+    const val APP_PACKAGE = "com.yagay.yclipboard"
     const val PROVIDER_AUTHORITY = "$APP_PACKAGE.xposed-clipboard"
     const val PERMISSION_BRIDGE = "$APP_PACKAGE.permission.XPOSED_BRIDGE"
     const val PERMISSION_SYSTEM_EVENT = "android.permission.STATUS_BAR_SERVICE"

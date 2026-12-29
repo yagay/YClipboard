@@ -31,9 +31,9 @@ import io.github.libxposed.api.XposedModule
 import java.util.concurrent.atomic.AtomicBoolean
 
 internal object GboardIpc {
-    const val REQUEST = "com.jericx.syncclipboardmobile.GBOARD_HISTORY_REQUEST"
-    const val PERMISSION = "com.jericx.syncclipboardmobile.permission.CLIPBOARD_REQUEST"
-    const val APP = "com.jericx.syncclipboardmobile"
+    const val REQUEST = "com.yagay.yclipboard.GBOARD_HISTORY_REQUEST"
+    const val PERMISSION = "com.yagay.yclipboard.permission.CLIPBOARD_REQUEST"
+    const val APP = "com.yagay.yclipboard"
     const val REPLY = "reply"
     const val MAX_ROWS = 30
     const val MAX_TEXT = 4000

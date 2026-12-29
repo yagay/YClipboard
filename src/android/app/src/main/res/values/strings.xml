@@ -2,7 +2,7 @@
 <resources>
   <!-- Foreground Service -->
   <string name="fg_channel_name">Background Service</string>
-  <string name="fg_channel_desc">SyncClipboard background sync service</string>
+  <string name="fg_channel_desc">YClipboard background sync service</string>
   <string name="fg_notification_running">Background service running</string>
   <string name="fg_notification_stopping">Stopping...</string>
   <string name="fg_action_temp_stop">Pause</string>

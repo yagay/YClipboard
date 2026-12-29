@@ -1,6 +1,5 @@
-package com.jericx.syncclipboardmobile.processtext
+package com.yagay.yclipboard.servicerestart
 
-import android.content.res.Configuration
 import android.os.Bundle
 
 import com.facebook.react.ReactActivity
@@ -8,22 +7,21 @@ import com.facebook.react.ReactActivityDelegate
 import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint.fabricEnabled
 import com.facebook.react.defaults.DefaultReactActivityDelegate
 
-import com.jericx.syncclipboardmobile.BuildConfig
+import android.content.res.Configuration
+import com.yagay.yclipboard.BuildConfig
 import expo.modules.ReactActivityDelegateWrapper
 
 /**
- * Transparent Activity for Android "Process Text" floating toolbar action.
- * Receives the selected text via PROCESS_TEXT intent and renders
- * a semi-transparent overlay for uploading without showing the main app UI.
- * Reuses QuickActionApp component with text parameter.
+ * 轻量级透明 Activity，用于后台服务被系统重启后引导 JS 运行时启动。
+ * 显示一个简短的"服务已恢复"提示，0.5 秒后自动关闭。
  */
-class ProcessTextActivity : ReactActivity() {
+class ServiceRestartActivity : ReactActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(null)
     }
 
-    override fun getMainComponentName(): String = "quickAction"
+    override fun getMainComponentName(): String = "serviceRestart"
 
     override fun createReactActivityDelegate(): ReactActivityDelegate {
         return ReactActivityDelegateWrapper(
@@ -36,9 +34,7 @@ class ProcessTextActivity : ReactActivity() {
             ) {
                 override fun getLaunchOptions(): Bundle? {
                     val isDarkMode = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-                    val text = intent?.getCharSequenceExtra(android.content.Intent.EXTRA_PROCESS_TEXT)?.toString() ?: ""
                     return Bundle().apply {
-                        putString("text", text)
                         putString("systemTheme", if (isDarkMode) "dark" else "light")
                     }
                 }

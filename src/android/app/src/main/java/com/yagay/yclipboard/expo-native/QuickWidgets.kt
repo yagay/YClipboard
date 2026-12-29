@@ -1,4 +1,4 @@
-package com.jericx.syncclipboardmobile.widgets
+package com.yagay.yclipboard.widgets
 
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
@@ -15,8 +15,8 @@ import android.graphics.Shader
 import android.util.Log
 import android.widget.RemoteViews
 import java.io.IOException
-import com.jericx.syncclipboardmobile.R
-import com.jericx.syncclipboardmobile.quickaction.QuickActionActivity
+import com.yagay.yclipboard.R
+import com.yagay.yclipboard.quickaction.QuickActionActivity
 
 /** 三种小组件使用同一套按钮，剪贴板操作由前台快捷界面完成。 */
 abstract class QuickWidget(private val layout: Int) : AppWidgetProvider() {

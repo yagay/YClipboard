@@ -1,10 +1,14 @@
-<h1 align="center">SyncClipboard</h1>
+<h1 align="center">YClipboard</h1>
+
+YClipboard is based on Jeric-X/SyncClipboard Mobile and retains its features and MIT license. The Android application ID is `com.yagay.yclipboard`.
+
+[GitHub Actions](https://github.com/yagay/YClipboard/actions/workflows/yclipboard-debug.yml?query=branch%3Arewrite) builds a self-contained arm64-v8a Debug APK for `rewrite` as the `YClipboard-arm64-debug` artifact.
 
 <p align="center"><a href="README.md">中文</a> | English</p>
 
 <p align="center"><strong>Clipboard sync and history for Android and iOS</strong></p>
 
-<p align="center"><a href="https://syncclipboard.top/en/mobile/">Documentation</a> · <a href="https://github.com/Jeric-X/syncclipboard-mobile/releases/latest">Download the latest release</a></p>
+<p align="center"><a href="https://syncclipboard.top/en/mobile/">Documentation</a> · <a href="https://github.com/yagay/YClipboard/actions/workflows/yclipboard-debug.yml?query=branch%3Arewrite">Download the latest release</a></p>
 
 <p align="center">
   <picture>

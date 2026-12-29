@@ -333,7 +333,7 @@ const zh = {
     backgroundTasksTempStopped: '后台任务已临时停止，重启应用后恢复开启状态',
     enableBackgroundTasksTitle: '开启后台任务',
     enableBackgroundTasksMessage:
-      '启用后台任务后，应用将在后台持续运行相关服务，大幅增加电量消耗，强烈建议按需开启。\n\n如有需要，可以在系统设置中将 SyncClipboard 的电池优化设为「不受限制」，并在多任务界面锁定 SyncClipboard，减少系统关闭后台任务的概率。',
+      '启用后台任务后，应用将在后台持续运行相关服务，大幅增加电量消耗，强烈建议按需开启。\n\n如有需要，可以在系统设置中将 YClipboard 的电池优化设为「不受限制」，并在多任务界面锁定 YClipboard，减少系统关闭后台任务的概率。',
     foregroundNotification: '常驻通知',
     foregroundServiceSticky: '常驻通知自动恢复',
     foregroundServiceStickyDesc:
@@ -348,16 +348,16 @@ const zh = {
     backgroundUpload: '后台上传本地剪贴板',
     enableBackgroundUploadTitle: '开启后台上传本地剪贴板',
     enableBackgroundUploadMessage:
-      '无需启用此选项，SyncClipboard 也支持从选中文字弹出的菜单直接上传文字。\n\nAndroid 10 及以上的系统，应用在后台无法直接获取本地剪贴板内容，你可能需要启用悬浮窗或使用其他工具绕过此限制。',
+      '无需启用此选项，YClipboard 也支持从选中文字弹出的菜单直接上传文字。\n\nAndroid 10 及以上的系统，应用在后台无法直接获取本地剪贴板内容，你可能需要启用悬浮窗或使用其他工具绕过此限制。',
     shizukuRecovery: '通过 Shizuku 恢复',
     tileRecovery: '通过快捷操作磁贴恢复',
-    tileRecoveryDesc: '下拉系统通知中心，显示 SyncClipboard 快捷磁贴时即会尝试恢复，无需点击',
+    tileRecoveryDesc: '下拉系统通知中心，显示 YClipboard 快捷磁贴时即会尝试恢复，无需点击',
     overlayKeepAlive: '悬浮窗保活',
     overlayKeepAlivePermission: '需要悬浮窗权限。请先授权，再回来启用此选项。',
     clipboardOverlay: '通过悬浮窗读取剪贴板',
     enableClipboardOverlayTitle: '启用悬浮窗获取剪贴板',
     enableClipboardOverlayMessage:
-      '启用后，应用将通过不可见的悬浮窗在后台获取剪贴板内容。这可能导致部分应用因焦点问题产生功能异常以及其他问题。\n\n如果您可以通过其他工具授予 SyncClipboard 后台读取剪贴板的权限，建议关闭此选项。',
+      '启用后，应用将通过不可见的悬浮窗在后台获取剪贴板内容。这可能导致部分应用因焦点问题产生功能异常以及其他问题。\n\n如果您可以通过其他工具授予 YClipboard 后台读取剪贴板的权限，建议关闭此选项。',
     confirmOk: '确定',
     shizukuClipboard: '通过 Shizuku 读取剪贴板',
     shizukuWebsite: '前往 Shizuku 官网',
@@ -368,16 +368,16 @@ const zh = {
     shizukuPermissionRequestFailed: '无法请求 Shizuku 权限，请确认 Shizuku 版本支持。',
     shizukuGrantThenEnable: '请在 Shizuku 弹窗中授予权限后重新启用',
     xposedClipboard: '通过 Xposed 读取剪贴板',
-    xposedClipboardDesc: '需在 LSPosed 中启用 SyncClipboard 模块（作用域：系统界面）',
+    xposedClipboardDesc: '需在 LSPosed 中启用 YClipboard 模块（作用域：系统界面）',
     xposedNotActiveTitle: 'Xposed 模块未激活',
     xposedNotActiveMessage:
-      '请先在 LSPosed 管理器中启用 SyncClipboard 模块（作用域选择「系统界面」），然后重启系统界面或设备，再返回开启此开关。',
+      '请先在 LSPosed 管理器中启用 YClipboard 模块（作用域选择「系统界面」），然后重启系统界面或设备，再返回开启此开关。',
     systemUiEngine: 'SystemUI 后台同步引擎（Xposed）',
     systemUiEngineDesc:
       '在系统界面进程中独立完成后台上传、远端下载、SignalR 与历史同步，应用进程被杀后仍可继续；开启后由引擎接管后台上传/下载。',
     systemUiEngineUnavailableTitle: 'SystemUI 后台引擎未就绪',
     systemUiEngineUnavailableMessage:
-      '请先在 LSPosed 管理器中启用 SyncClipboard 模块（作用域：系统界面），重启系统界面或设备后再开启。',
+      '请先在 LSPosed 管理器中启用 YClipboard 模块（作用域：系统界面），重启系统界面或设备后再开启。',
     systemUiEngineStatus: '引擎状态',
     systemUiEngineStatusText: '运行中 · {{connection}}',
     systemUiEngineConnected: '已连接服务器',
@@ -463,8 +463,8 @@ const zh = {
     gboardHookUnavailable: '尚未收到 Gboard 主进程诊断。打开键盘历史后刷新。',
     gboardStatus: 'LSPosed 状态',
     gboardNotInstalled: '未检测到 Google Gboard',
-    gboardDisconnected: '未连接 API 102 服务。请在 LSPosed 启用 SyncClipboard 并检查框架版本。',
-    gboardNotScoped: '请将 Gboard 加入 SyncClipboard 的 LSPosed 作用域',
+    gboardDisconnected: '未连接 API 102 服务。请在 LSPosed 启用 YClipboard 并检查框架版本。',
+    gboardNotScoped: '请将 Gboard 加入 YClipboard 的 LSPosed 作用域',
     gboardRunning: '检测到 {{count}} 个 Gboard 注入进程（Hook 命中情况见日志）',
     gboardNotRunning: '已授权作用域，但 Gboard 尚未注入。请重新打开键盘或重启 Gboard。',
     gboardEnabled: '启用 Gboard 增强',
@@ -508,7 +508,7 @@ const zh = {
     gboardImport: '导入选中项',
     gboardSelected: '已选 {{count}} 条',
     gboardImportConfirm:
-      '仅导入你选择的文本到 SyncClipboard 历史；若已开启历史同步，新记录可能同步到已配置服务器。继续？',
+      '仅导入你选择的文本到 YClipboard 历史；若已开启历史同步，新记录可能同步到已配置服务器。继续？',
     gboardImportResult: '新增 {{added}} 条，重复 {{duplicate}} 条，跳过 {{skipped}} 条',
     gboardNativeStatus: 'Gboard 原生列表',
     gboardNativeResult:
@@ -516,15 +516,15 @@ const zh = {
     gboardMergeStatus: '合并历史 Hook（真机待验证）',
     gboardMergeResult:
       '{{matched}} · 查询 {{observed}} 次 · 不兼容 {{rejected}} 次 · 合并 {{count}} 条',
-    gboardMerge: '在 Gboard 合并显示 SyncClipboard 历史',
+    gboardMerge: '在 Gboard 合并显示 YClipboard 历史',
     gboardMergeDesc:
       '最近最多 30 条完整纯文本；临时显示，不写入 Gboard 数据库。需要兼容的查询结构。',
     gboardMergeConsent:
       '将最多 30 条历史纯文本提供给 Gboard。旧历史可能没有敏感标记，过滤并不保证识别所有密码。确认启用？',
-    gboardAutoImport: '自动同步 Gboard → SyncClipboard',
+    gboardAutoImport: '自动同步 Gboard → YClipboard',
     gboardAutoImportDesc: '打开 Gboard 剪贴板时读取识别到的原生文本，按哈希去重；不改系统剪贴板。',
     gboardAutoImportConsent:
-      '原生历史文本将保存到 SyncClipboard；若已开启服务器历史同步，可能同步到服务器。确认启用？',
+      '原生历史文本将保存到 YClipboard；若已开启服务器历史同步，可能同步到服务器。确认启用？',
     gboardSyncNow: '立即同步历史',
     gboardPrivacy: '不采集按键，不直接写入私有数据库。历史交换需单独授权；旧历史可能缺失敏感标记。',
     gboardEmpty: '未发现可导入的文本',
@@ -724,7 +724,7 @@ const zh = {
     updateChannel: '更新通道',
     privacyPolicy: '隐私政策',
     privacyPolicyUrl: 'https://syncclipboard.top/privacy',
-    openSource: 'SyncClipboard 是开源软件',
+    openSource: 'YClipboard 是开源软件',
     cancelDownloadTitle: '取消下载',
     cancelDownloadMessage: '确定要取消下载吗？',
     continueDownload: '继续下载',
@@ -737,7 +737,7 @@ const zh = {
     debugUrlScheme: '显示 URL Scheme 调用',
     debugColdStartToast: '冷启动提示',
     debugColdStartToastDesc: '下次冷启动时显示 Toast，包括系统自动拉起后台服务；每次启动仅提示一次',
-    coldStartToast: 'SyncClipboard 已冷启动',
+    coldStartToast: 'YClipboard 已冷启动',
     debugSmsTest: '测试验证码短信',
     debugUpdateCheckNoLimit: '更新检查不限次数',
     debugUpdateCheckNoLimitDesc: '开启后每次启动均检查更新，不限每天一次',
@@ -901,7 +901,7 @@ const zh = {
     capturedAt: '检测时间',
     copied: '已复制',
     loadingFailed: '读取网络失败：{{message}}',
-    notificationTitle: 'SyncClipboard 服务器已切换',
+    notificationTitle: 'YClipboard 服务器已切换',
     notificationRemoved: '当前不使用同步服务器',
     notificationRule: '{{rule}} → {{server}}',
     notificationDefault: '默认服务器 → {{server}}',
@@ -955,14 +955,14 @@ const zh = {
     checkNetwork: '检查网络',
     networkHint: {
       wifiDenied:
-        '当前 Wi-Fi 访问受限。请在设置中检查是否允许 SyncClipboard 使用无线局域网，然后重试。',
+        '当前 Wi-Fi 访问受限。请在设置中检查是否允许 YClipboard 使用无线局域网，然后重试。',
       cellularDenied:
-        '当前蜂窝数据访问受限。请在设置中检查是否允许 SyncClipboard 使用蜂窝数据，或连接 Wi-Fi 后重试。',
+        '当前蜂窝数据访问受限。请在设置中检查是否允许 YClipboard 使用蜂窝数据，或连接 Wi-Fi 后重试。',
       localNetworkDenied:
-        '当前本地网络访问受限。请在系统询问时允许访问，或在设置中为 SyncClipboard 开启「本地网络」后重试。',
+        '当前本地网络访问受限。请在系统询问时允许访问，或在设置中为 YClipboard 开启「本地网络」后重试。',
       vpnInactive: '当前网络需要的 VPN 尚未连接。请连接 VPN 后重试。',
       unknown:
-        '无法确定是否受网络权限限制。请检查服务器地址、网络连接和 SyncClipboard 的联网设置后重试。',
+        '无法确定是否受网络权限限制。请检查服务器地址、网络连接和 YClipboard 的联网设置后重试。',
     },
     confirmDeleteTitle: '确认删除',
     confirmDeleteMessage: '确定要删除服务器 "{{name}}" 吗？',

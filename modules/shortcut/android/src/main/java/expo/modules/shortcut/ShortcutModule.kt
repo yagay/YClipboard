@@ -26,7 +26,7 @@ class ShortcutModule : Module() {
     private data class ShortcutColors(val background: String, val foreground: String)
 
     companion object {
-        private const val APP_PACKAGE = "com.jericx.syncclipboardmobile"
+        private const val APP_PACKAGE = "com.yagay.yclipboard"
         private const val DOWNLOAD_SHORTCUT_ID = "shortcut_download"
         private const val DOWNLOAD_DIRECTION = "download"
         private const val DOWNLOAD_ICON_RES = "ic_tile_download"
@@ -35,7 +35,7 @@ class ShortcutModule : Module() {
         private const val UPLOAD_DIRECTION = "upload"
         private const val UPLOAD_ICON_RES = "ic_tile_upload"
 
-        private const val QUICK_ACTION_ACTIVITY = "com.jericx.syncclipboardmobile.quickaction.QuickActionActivity"
+        private const val QUICK_ACTION_ACTIVITY = "com.yagay.yclipboard.quickaction.QuickActionActivity"
 
         private fun getAppString(context: Context, name: String): String {
             val resId = context.resources.getIdentifier(name, "string", APP_PACKAGE)

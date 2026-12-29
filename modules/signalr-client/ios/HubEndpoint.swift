@@ -33,7 +33,7 @@ struct HubEndpoint {
 
 /// SDK 的传输诊断可能包含完整 URL 和连接令牌，只公开日志来源。
 private struct SignalRLogHandler: LogHandler {
-  private let logger = Logger(subsystem: "com.jericx.syncclipboardmobile", category: "SignalR")
+  private let logger = Logger(subsystem: "com.yagay.yclipboard", category: "SignalR")
 
   func log(logLevel: LogLevel, message: LogMessage, file: String, function: String, line: UInt) {
     let level: OSLogType = logLevel == .error ? .error : .default

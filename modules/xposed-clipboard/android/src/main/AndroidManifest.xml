@@ -7,22 +7,22 @@
 
     <!-- 仅本应用（同签名）可向系统界面中的 Xposed 钩子发送请求广播 -->
     <permission
-        android:name="com.jericx.syncclipboardmobile.permission.XPOSED_BRIDGE"
+        android:name="com.yagay.yclipboard.permission.XPOSED_BRIDGE"
         android:protectionLevel="signature" />
 
     <!-- 仅本应用（同签名）可向 Gboard 进程中的钩子发送历史交换/预览广播 -->
     <permission
-        android:name="com.jericx.syncclipboardmobile.permission.CLIPBOARD_REQUEST"
+        android:name="com.yagay.yclipboard.permission.CLIPBOARD_REQUEST"
         android:protectionLevel="signature" />
 
     <!-- 仅本应用（同签名）可与 SystemUI 中的后台同步引擎 IPC 通信 -->
     <permission
-        android:name="com.jericx.syncclipboardmobile.permission.ENGINE_BRIDGE"
+        android:name="com.yagay.yclipboard.permission.ENGINE_BRIDGE"
         android:protectionLevel="signature" />
 
-    <uses-permission android:name="com.jericx.syncclipboardmobile.permission.XPOSED_BRIDGE" />
-    <uses-permission android:name="com.jericx.syncclipboardmobile.permission.CLIPBOARD_REQUEST" />
-    <uses-permission android:name="com.jericx.syncclipboardmobile.permission.ENGINE_BRIDGE" />
+    <uses-permission android:name="com.yagay.yclipboard.permission.XPOSED_BRIDGE" />
+    <uses-permission android:name="com.yagay.yclipboard.permission.CLIPBOARD_REQUEST" />
+    <uses-permission android:name="com.yagay.yclipboard.permission.ENGINE_BRIDGE" />
 
     <queries>
         <package android:name="com.google.android.inputmethod.latin" />

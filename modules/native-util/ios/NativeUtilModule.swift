@@ -593,7 +593,7 @@ public final class NativeUtilModule: Module {
   }
 
   static let queue = DispatchQueue(label: "SyncClipboard.NativeLogger")
-  private static let diagnostics = Logger(subsystem: "com.jericx.syncclipboardmobile", category: "NativeLogger")
+  private static let diagnostics = Logger(subsystem: "com.yagay.yclipboard", category: "NativeLogger")
   private static let formatter: DateFormatter = {
     let formatter = DateFormatter()
     formatter.locale = Locale(identifier: "en_US_POSIX")
