@@ -1,7 +1,7 @@
 package expo.modules.xposedclipboard.hook
 
 import android.content.Context
-import android.os.Binder
+import android.os.Process
 import io.github.erenche.syncclipboard.common.PackageNames
 import io.github.erenche.syncclipboard.common.util.Logger
 import io.github.libxposed.api.XposedInterface
@@ -17,8 +17,7 @@ import java.util.concurrent.ConcurrentHashMap
  *
  * 这里在 system_server 中钩住 ClipboardService 的访问判定：
  * - 调用方 UID 属于 SystemUI 或本应用时，直接放行（仅 root 模式生效）；
- * - 同时兜底钩住 getPrimaryClip / getPrimaryClipDescription，若原方法仍返回 null，
- *   则反射读取 ClipboardService 内部保存的 ClipData 返回，兼容 OEM 改名或内联检查。
+ * - 不反射读取 ClipboardService 内部数据，保持原生用户隔离与 URI 授权。
  *
  * 这样 SystemUI 中的 Xposed 桥接可以在后台读取剪贴板，应用进程在后台直接读取剪贴板
  * 也不再被系统拒绝，两条读取路径互为兜底。
@@ -36,7 +35,6 @@ object SystemClipboardAccessHooker {
     /** 允许后台读取剪贴板的 App ID（SystemUI 与本应用）；按 appId 匹配以兼容多用户。 */
     @Volatile
     private var allowedAppIds: Set<Int> = emptySet()
-    private val uidDecisionCache = ConcurrentHashMap<Int, Boolean>()
     private val loggedBypassUids = ConcurrentHashMap.newKeySet<Int>()
 
     /** 安装剪贴板访问放行钩子（幂等）。@param isRootMode 每次判定时读取当前运行模式 */
@@ -65,7 +63,7 @@ object SystemClipboardAccessHooker {
                                 val args = chain.args
                                 val infoMissing = infoIndex >= 0 &&
                                     (args == null || infoIndex >= args.size || args[infoIndex] == null)
-                                if (!infoMissing && shouldBypass(isRootMode)) {
+                                if (!infoMissing && shouldBypass(isRootMode, chain.executable.parameterTypes, args)) {
                                     logBypassOnce()
                                     true
                                 } else {
@@ -98,7 +96,6 @@ object SystemClipboardAccessHooker {
         hookHandles.forEach { runCatching { it.unhook() } }
         hookHandles.clear()
         installed = false
-        uidDecisionCache.clear()
     }
 
     private fun isAccessCheckName(name: String): Boolean {
@@ -109,29 +106,55 @@ object SystemClipboardAccessHooker {
             lower.contains("isclipboardaccesspermitted")
     }
 
-    /** 调用方为 SystemUI 或本应用且处于 root 模式时放行；结果按 UID 缓存。 */
-    private fun shouldBypass(isRootMode: () -> Boolean): Boolean {
-        if (!isRootMode()) return false
-        val uid = runCatching { Binder.getCallingUid() }.getOrDefault(-1)
-        if (uid < 0) return false
-        uidDecisionCache[uid]?.let { return it }
+    /**
+     * ClipboardService may call the access check internally with a cleared Binder
+     * identity. Prefer the UID explicitly passed to the check over Binder.getCallingUid().
+     * Require the package name when available to prevent an unrelated package sharing
+     * a UID from inheriting the clipboard exception.
+     */
+    private fun shouldBypass(
+        isRootMode: () -> Boolean,
+        parameterTypes: Array<Class<*>>,
+        args: Array<Any?>?
+    ): Boolean {
+        if (!isRootMode() || args == null) return false
         val appIds = allowedAppIds
         if (appIds.isEmpty()) return false
-        // Do not authorize system/root callers by appId: Binder's caller identity
-        // can be absent or changed for internal service invocations.
-        if (uid == android.os.Process.SYSTEM_UID || uid == android.os.Process.ROOT_UID) return false
-        val allowed = appIds.contains(appIdOf(uid))
-        if (uidDecisionCache.size < 256) {
-            uidDecisionCache[uid] = allowed
+
+        val packageArg = parameterTypes.indices.firstNotNullOfOrNull { index ->
+            if (parameterTypes[index] == String::class.java) {
+                (args.getOrNull(index) as? String)?.takeIf {
+                    it == PackageNames.SYSTEM_UI || it == PackageNames.APPLICATION
+                }
+            } else null
         }
-        return allowed
+
+        // Prefer the UID argument associated with the package, not Binder identity.
+        // When no explicit UID is present, fail closed instead of granting a global
+        // exception to system_server's own UID.
+        val uidArgs = parameterTypes.indices.mapNotNull { index ->
+            if (parameterTypes[index] == Int::class.javaPrimitiveType ||
+                parameterTypes[index] == Int::class.javaObjectType) {
+                args.getOrNull(index) as? Int
+            } else null
+        }
+        val matchingUid = uidArgs.firstOrNull { uid ->
+            uid >= 0 && appIds.contains(appIdOf(uid)) &&
+                (uid != Process.SYSTEM_UID || packageArg == PackageNames.SYSTEM_UI)
+        } ?: return false
+
+        // Do not grant an exception to an unknown package when the method exposes
+        // package attribution. For UID-only checks, require an unambiguous app UID.
+        if (parameterTypes.any { it == String::class.java } && packageArg == null) return false
+        if (packageArg == PackageNames.APPLICATION && matchingUid == Process.SYSTEM_UID) return false
+        return true
     }
 
     /** 与 UserHandle.getAppId 等价：UID = userId * PER_USER_RANGE + appId。 */
     private fun appIdOf(uid: Int): Int = uid % 100000
 
     private fun logBypassOnce() {
-        val uid = runCatching { Binder.getCallingUid() }.getOrDefault(-1)
+        val uid = runCatching { android.os.Binder.getCallingUid() }.getOrDefault(-1)
         if (uid >= 0 && loggedBypassUids.add(uid)) {
             Logger.info(TAG, "Background clipboard read allowed for uid=$uid")
         }
@@ -152,7 +175,6 @@ object SystemClipboardAccessHooker {
                     }
                     if (ids.size >= 2) {
                         allowedAppIds = ids
-                        uidDecisionCache.clear()
                         Logger.info(TAG, "Clipboard background access allowed appIds=$ids")
                         return@Thread
                     }
