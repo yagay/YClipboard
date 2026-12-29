@@ -93,7 +93,7 @@ test('切服保存期间读取新配置时，切服通知已送达', async () =>
 
 test('加载旧的剪贴板读取设置时移除 Xposed 选项并保留 Shizuku', async () => {
   const config = await configService.importConfig(
-    JSON.stringify({ enableXposedClipboard: true, enableShizukuClipboard: true })
+    JSON.stringify({ servers: [], enableXposedClipboard: true, enableShizukuClipboard: true })
   );
 
   expect(config).not.toHaveProperty('enableXposedClipboard');
