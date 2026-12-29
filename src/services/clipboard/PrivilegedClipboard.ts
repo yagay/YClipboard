@@ -84,8 +84,7 @@ export async function subscribePrivilegedEvents(
     bridge.addListener('onClipChanged', (payload) => {
       if (payload && typeof payload === 'object') {
         const { kind, text } = payload as { kind?: unknown; text?: unknown };
-        if (kind === 'blocked' || kind === 'empty' || kind === 'payload')
-          return onChange({ kind });
+        if (kind === 'blocked' || kind === 'empty' || kind === 'payload') return onChange({ kind });
         if (kind === 'text' && typeof text === 'string' && text.length > 0 && text.length <= 100000)
           return onChange({ kind, text });
       }
