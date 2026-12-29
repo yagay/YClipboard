@@ -360,9 +360,15 @@ export class ClipboardMonitor {
     const capture = this.pendingNativeCapture;
     this.pendingNativeCapture = undefined;
     try {
-      if (capture?.kind === 'blocked' || capture?.kind === 'empty') {
-        recordDiagnostic('clipboard', 'detect', capture.kind);
+      if (capture?.kind === 'blocked') {
+        recordDiagnostic('clipboard', 'detect', 'blocked');
         return;
+      }
+      if (capture?.kind === 'empty') {
+        // A callback's empty snapshot is not authoritative: the Root listener
+        // may have observed a change before the content snapshot was readable.
+        // Re-read through the configured providers rather than dropping the event.
+        recordDiagnostic('clipboard', 'detect', 'fallback');
       }
       const content = await measureStartup('local.readContent', () =>
         capture?.kind === 'text'
