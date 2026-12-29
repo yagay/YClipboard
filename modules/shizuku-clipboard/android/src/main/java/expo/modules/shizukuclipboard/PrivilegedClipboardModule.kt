@@ -282,6 +282,10 @@ class PrivilegedClipboardModule : Module() {
             kind == "text" && !text.isNullOrEmpty() &&
                 text.length <= PrivilegedClipboardProtocol.MAX_TEXT_LENGTH -> mapOf("kind" to kind, "text" to text)
             kind == "blocked" || kind == "empty" -> mapOf("kind" to kind)
+            // A URI payload cannot be sent over the text-only event channel.
+            // Explicitly ask the JS monitor to capture it through the authorized
+            // native snapshot path, rather than treating it as an empty clip.
+            kind == "payload" -> mapOf("kind" to "payload")
             else -> emptyMap()
         }
         sendEvent("onClipChanged", payload)
