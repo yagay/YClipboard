@@ -205,8 +205,17 @@ class ClipboardUserService @JvmOverloads constructor(private val uriContext: Con
         return try {
             val clipboard = getClipboardService() ?: return PrivilegedClipboardProtocol.unavailable()
             val clip = findAndInvokeMethod(clipboard, "getPrimaryClip", throwOnFailure = true) as? ClipData
-            PrivilegedClipboardProtocol.snapshot(clip)
-        } catch (_: Exception) {
+            if (clip == null) {
+                // Hidden IClipboard may return null when the calling identity
+                // cannot access clipboard contents. Null is NOT proof that the
+                // clipboard is empty, so let the client retry another provider.
+                android.util.Log.w(TAG, "getPrimaryClip returned null; treating as unavailable")
+                PrivilegedClipboardProtocol.unavailable()
+            } else {
+                PrivilegedClipboardProtocol.snapshot(clip)
+            }
+        } catch (e: Exception) {
+            android.util.Log.w(TAG, "getPrimaryClip failed: ${e.javaClass.simpleName}")
             PrivilegedClipboardProtocol.unavailable()
         }
     }
