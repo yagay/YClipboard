@@ -5,28 +5,19 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.database.Cursor
-import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Binder
 import android.os.Build
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import androidx.core.content.FileProvider
+import io.github.erenche.syncclipboard.common.PackageNames
 import io.github.erenche.syncclipboard.common.util.ClipboardGroup
 import java.io.File
-import java.io.FileOutputStream
 import java.util.UUID
 import java.util.zip.ZipFile
 
-/**
- * 系统界面（Xposed 钩子 / 引擎）与本应用之间的文件通道。
- *
- * - `xposed-clipboard` authority：接收系统界面回传的剪贴板文件/文本（writeFile / writeText）；
- * - `clipboard-transfer` authority：引擎把远端附件发布为可粘贴的 content:// ClipData（publish）。
- *
- * 两个 authority 共用同一实现与校验逻辑：仅持有 android.permission.STATUS_BAR_SERVICE
- * 且 UID 为系统界面的进程可以调用，第三方应用即使知道 authority 也无法调用。
- */
+/** 发布 SystemUI 引擎下载的远端附件。调用方须通过系统权限及 SystemUI 身份校验。 */
 class XposedClipboardProvider : ContentProvider() {
 
     override fun onCreate(): Boolean = true
@@ -36,8 +27,6 @@ class XposedClipboardProvider : ContentProvider() {
         verifyCaller(ctx)
         val args = extras ?: throw IllegalArgumentException("Missing extras")
         return when (method) {
-            XposedClipboardProtocol.PROVIDER_METHOD_WRITE_FILE -> writeFile(ctx, args)
-            XposedClipboardProtocol.PROVIDER_METHOD_WRITE_TEXT -> writeText(ctx, args)
             METHOD_PUBLISH -> publish(ctx, args)
             else -> throw IllegalArgumentException("Unknown method: $method")
         }
@@ -67,7 +56,7 @@ class XposedClipboardProvider : ContentProvider() {
             val uris = files.map { file ->
                 FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", file).also {
                     ctx.grantUriPermission(
-                        XposedClipboardProtocol.SYSTEM_UI_PACKAGE,
+                        PackageNames.SYSTEM_UI,
                         it,
                         Intent.FLAG_GRANT_READ_URI_PERMISSION
                     )
@@ -115,88 +104,23 @@ class XposedClipboardProvider : ContentProvider() {
     }
 
     private fun verifyCaller(ctx: Context) {
-        if (callingPackage != XposedClipboardProtocol.SYSTEM_UI_PACKAGE) {
+        if (callingPackage != PackageNames.SYSTEM_UI) {
             throw SecurityException("Clipboard publisher is not SystemUI")
         }
         val systemUiUid = runCatching {
-            ctx.packageManager.getApplicationInfo(XposedClipboardProtocol.SYSTEM_UI_PACKAGE, 0).uid
+            ctx.packageManager.getApplicationInfo(PackageNames.SYSTEM_UI, 0).uid
         }.getOrDefault(-1)
         if (systemUiUid >= 0 && Binder.getCallingUid() != systemUiUid) {
             throw SecurityException("Clipboard publisher UID mismatch")
         }
     }
 
-    private fun writeFile(ctx: Context, args: Bundle): Bundle {
-        val pfd = requireDescriptor(args)
-        val mimeType = args.getString(XposedClipboardProtocol.EXTRA_MIME_TYPE) ?: "application/octet-stream"
-        val dir = requireDestination(ctx, args)
-        val extension = XposedClipboardFiles.extensionForMimeType(mimeType)
-        val file = File(dir, "xposed_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}.$extension")
-        try {
-            ParcelFileDescriptor.AutoCloseInputStream(pfd).use { input ->
-                FileOutputStream(file).use { output ->
-                    XposedClipboardFiles.copyBounded(
-                        input,
-                        output,
-                        XposedClipboardProtocol.MAX_TRANSFER_BYTES
-                    )
-                }
-            }
-        } catch (t: Throwable) {
-            file.delete()
-            throw t
-        }
-        return Bundle().apply {
-            putString(XposedClipboardProtocol.KEY_PATH, file.absolutePath)
-            putString(XposedClipboardProtocol.KEY_MIME_TYPE, mimeType)
-            if (mimeType.startsWith("image/")) {
-                // 仅读取尺寸，不分配像素内存。
-                val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeFile(file.absolutePath, options)
-                putInt(XposedClipboardProtocol.KEY_WIDTH, options.outWidth.coerceAtLeast(0))
-                putInt(XposedClipboardProtocol.KEY_HEIGHT, options.outHeight.coerceAtLeast(0))
-            }
-        }
-    }
-
-    private fun writeText(ctx: Context, args: Bundle): Bundle {
-        val pfd = requireDescriptor(args)
-        val dir = requireDestination(ctx, args)
-        val file = File(dir, "xposed_${UUID.randomUUID()}.txt")
-        try {
-            ParcelFileDescriptor.AutoCloseInputStream(pfd).use { input ->
-                FileOutputStream(file).use { output ->
-                    XposedClipboardFiles.copyBounded(
-                        input,
-                        output,
-                        XposedClipboardProtocol.MAX_TRANSFER_BYTES
-                    )
-                }
-            }
-        } catch (t: Throwable) {
-            file.delete()
-            throw t
-        }
-        return Bundle().apply { putString(XposedClipboardProtocol.KEY_PATH, file.absolutePath) }
-    }
-
-    private fun requireDestination(ctx: Context, args: Bundle): File {
-        val destDir = args.getString(XposedClipboardProtocol.EXTRA_DEST_DIR)
-            ?: throw IllegalArgumentException("Missing destination directory")
-        val dir = XposedClipboardFiles.resolveAllowedDir(ctx, destDir)
-            ?: throw SecurityException("Destination outside app storage")
-        if (!dir.exists() && !dir.mkdirs()) {
-            throw IllegalStateException("Cannot create destination directory")
-        }
-        return dir
-    }
-
     private fun requireDescriptor(args: Bundle): ParcelFileDescriptor {
         val pfd = if (Build.VERSION.SDK_INT >= 33) {
-            args.getParcelable(XposedClipboardProtocol.EXTRA_FILE, ParcelFileDescriptor::class.java)
+            args.getParcelable("file", ParcelFileDescriptor::class.java)
         } else {
             @Suppress("DEPRECATION")
-            args.getParcelable(XposedClipboardProtocol.EXTRA_FILE)
+            args.getParcelable("file")
         }
         return pfd ?: throw IllegalArgumentException("Missing file descriptor")
     }

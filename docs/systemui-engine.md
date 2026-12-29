@@ -26,7 +26,7 @@
 - 远端轮询、下载、冲突处理、省电/熄屏/移动网络策略（设置页「引擎高级设置」可逐项开关）
 - SystemUI 内的 Room 历史库与历史同步、上传重试队列、历史删除队列
 - 明文 HTTP 放行钩子（局域网 `http://` 服务器）
-- 远端附件发布：`XposedClipboardProvider` 合并了 `xposed-clipboard` 与 `clipboard-transfer` 两个 authority（均受 `STATUS_BAR_SERVICE` 保护），配合 `FileProvider`，引擎下载的图片/文件/文件组可作为 `content://` ClipData 粘贴到其他应用
+- 远端附件发布：`XposedClipboardProvider` 通过 `clipboard-transfer` authority 发布附件（受 `STATUS_BAR_SERVICE` 保护），配合 `FileProvider`，引擎下载的图片/文件/文件组可作为 `content://` ClipData 粘贴到其他应用
 - `system_server` 通知验证码截获（`SystemNotificationHooker` 钩住 `NotificationManagerService.enqueueNotificationInternal`，仅转发含关键词与 ≥4 位数字的正文到 SystemUI 引擎）
 - Android 17 局域网权限补充（`SystemLocalNetworkHooker` 在 BPF 权限下发时为 SystemUI 补局域网权限位）
 - KernelSU / Magisk Root 联网模块（`root-module/`，Go 守护进程负责轮询/SignalR/上传队列，SystemUI 仍负责剪贴板、设备状态与本地历史）
@@ -38,14 +38,14 @@
 
 设置页顶部「运行模式」用于切换整个应用的运行模式：
 
-- **非 root**（默认）：只显示普通应用可用的选项；隐藏「LSPosed」分组（Xposed 读取、SystemUI 引擎、Root 联网模块、Gboard 增强）与引擎高级设置，后台同步固定走应用内实现。
-- **root**：额外显示「LSPosed」分组及 Root/LSPosed 特有选项（Xposed 读取、SystemUI 引擎、后台同步模式、Root 联网模块、Gboard 增强、通知验证码等）。
+- **非 root**（默认）：只显示普通应用可用的选项；隐藏「LSPosed」分组（SystemUI 引擎、Root 联网模块、Gboard 增强）与引擎高级设置，后台同步固定走应用内实现。
+- **root**：额外显示「LSPosed」分组及 Root/LSPosed 特有选项（SystemUI 引擎、后台同步模式、Root 联网模块、Gboard 增强、通知验证码等）。
 
 单 APK 双模式的具体隔离方式：
 
 - **模式共享**：App 通过 LSPosed 远程偏好（组 `syncclipboard_mode`，键 `appMode`）写入当前模式，并在下发给 SystemUI 的配置中携带 `appMode`；SystemUI / system_server / Gboard 的钩子启动时读取该偏好，未写入时按 root 兼容旧行为。
-- **钩子启停**：非 root 模式不安装剪贴板桥、SystemUI 引擎、system_server 通知/局域网钩子与 Gboard 钩子；SystemUI 仅保留轻量引导器（接收配置与模式切换）。App 切换模式时推送含 `appMode` 的配置：非 root 时拆除剪贴板桥、关闭引擎并重新注册轻量引导器；root 时按配置重新安装桥与引擎。
-- **配置保留**：切回非 root 只切换模式，不物理清空 root 字段；所有 root 行为由 `isRootMode` 门控，切回 root 时原配置直接恢复。非 root 下 `resolveSyncMode` 恒为应用内实现，引擎历史/通知验证码/Xposed 读取均不生效。
+- **钩子启停**：非 root 模式不安装 SystemUI 引擎、system_server 通知/局域网钩子与 Gboard 钩子；SystemUI 仅保留轻量引导器（接收配置与模式切换）。App 切换模式时推送含 `appMode` 的配置：非 root 时拆除关闭引擎并重新注册轻量引导器；root 时按配置恢复引擎。
+- **配置保留**：切回非 root 只切换模式，不物理清空 root 字段；所有 root 行为由 `isRootMode` 门控，切回 root 时原配置直接恢复。非 root 下 `resolveSyncMode` 恒为应用内实现，引擎历史/通知验证码均不生效。
 - **非 root 不触发 root 专属行为**：导出日志/综合诊断不调用 `su` 采集模块/LSPosed 日志；`XposedEngineTask` 在非 root 且引导器不可用时跳过重试；引擎事件/历史合并不执行。
 - **说明**：system_server 钩子按进程启动时的模式安装；从 root 切到非 root 后，通知截获/局域网补权需重启 system_server 或热重载模块后完全拆除。旧配置缺少 `appMode` 字段时按 root 兼容原有引擎行为；新安装默认非 root。
 
@@ -69,7 +69,7 @@ LSPosed 作用域需要包含：
 
 ## 引擎高级设置（设置页）
 
-引擎开启后可在「设置 → LSPosed → 引擎高级设置」中调整并随配置下发给引擎（Xposed 读取、SystemUI 引擎、验证码上传实现、历史同步实现与 Root 联网均集中在「LSPosed」分组）：
+引擎开启后可在「设置 → LSPosed → 引擎高级设置」中调整并随配置下发给引擎（SystemUI 引擎、验证码上传实现、历史同步实现与 Root 联网均集中在「LSPosed」分组）：
 
 - 省电策略：省电模式暂停轮询、熄屏暂停轮询、息屏断开推送延迟（0/15/30/60/120 秒）、移动网络下暂停推送/轮询
 - 自动保存引擎下载的图片/文件（`enableAutoSave`）
@@ -84,7 +84,7 @@ LSPosed 作用域需要包含：
 
 不同实现通过选项切换，同一时间只启用一种：
 
-- **剪贴板读取**：悬浮窗 / Shizuku / Xposed 三种实现互斥，打开一个会原子关闭其余实现；全部关闭时前台直接读取。
+- **剪贴板读取**：悬浮窗 / Shizuku 两种实现互斥，打开一个会原子关闭其余实现；全部关闭时前台直接读取。
 - **验证码来源**：短信转发（App 静态接收器）与通知验证码上传（`system_server` 钩子）互斥，开启一个会关闭另一个。
 - **验证码上传实现**：「设置 → LSPosed」中可选 **应用内上传**（默认，沿用 mobile 原有 Headless JS 流程）或 **SystemUI 引擎**（经 `UPLOAD_TEXT` 交由引擎受理，去重与自动清理由引擎处理）；选中引擎时不再执行应用内上传，引擎不可用则上传失败。
 - **历史同步实现**：「引擎高级设置」中可选 **应用内同步**（默认，`HistorySyncService`）或 **SystemUI 引擎**（引擎负责历史同步，`HistorySyncService` 停用避免双写）。引擎模式下通过新增适配层 `src/services/history/EngineHistorySync.ts` 把引擎历史合并进应用历史（按 profileHash 去重，应用历史仍是唯一 UI 数据源），应用侧收藏/置顶/删除通过 bridge 回写引擎历史库；历史页手动同步会触发引擎同步并在完成后自动合并。

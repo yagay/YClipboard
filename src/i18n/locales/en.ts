@@ -383,12 +383,7 @@ const en: DeepString<typeof zh> = {
     shizukuPermissionRequestFailed:
       'Cannot request Shizuku permission. Please verify Shizuku version compatibility.',
     shizukuGrantThenEnable: 'Please grant permission in the Shizuku dialog, then re-enable',
-    xposedClipboard: 'Read clipboard via Xposed',
-    xposedClipboardDesc:
-      'Requires the YClipboard module to be enabled in LSPosed (scope: System UI)',
-    xposedNotActiveTitle: 'Xposed module not active',
-    xposedNotActiveMessage:
-      'Enable the YClipboard module in LSPosed Manager (scope: System UI), restart System UI or the device, then return and turn on this switch.',
+
     systemUiEngine: 'SystemUI background sync engine (Xposed)',
     systemUiEngineDesc:
       'Runs background upload, remote download, SignalR and history sync inside System UI even if the app process is killed. When enabled, the engine takes over background upload/download.',
@@ -420,7 +415,7 @@ const en: DeepString<typeof zh> = {
     appModeSection: 'App mode',
     appMode: 'App mode',
     appModeDesc:
-      'Non-root mode only shows features available to regular apps; root mode additionally shows LSPosed and Root options (Xposed clipboard read, SystemUI engine, Root network module, Gboard enhancement). Switching back to non-root disables those implementations',
+      'Non-root mode only shows features available to regular apps; root mode additionally shows LSPosed and Root options (SystemUI engine, Root network module, Gboard enhancement). Switching back to non-root disables those implementations',
     appModeNonRoot: 'Non-root',
     appModeRoot: 'Root',
     syncMode: 'Background sync mode',

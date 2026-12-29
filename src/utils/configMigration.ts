@@ -93,7 +93,8 @@ function migrateServers(value: unknown): ServerConfig[] {
  * 迁移保留失效的规则引用供 UI 显示，不会静默改指向其他服务器。
  */
 export function migrateAppConfig(value: unknown, defaults: AppConfig): AppConfig {
-  const raw = objectValue(value);
+  const raw = { ...objectValue(value) };
+  delete raw.enableXposedClipboard;
   const servers = migrateServers(raw.servers);
   const requestedIndex =
     typeof raw.activeServerIndex === 'number' && Number.isInteger(raw.activeServerIndex)

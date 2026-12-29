@@ -1,8 +1,8 @@
 /**
  * Clipboard Proxy
- * 剪贴板代理 - 在 Android 后台时通过 Xposed、Shizuku 或悬浮窗获取剪贴板，其他情况直接调用 expo-clipboard
+ * 剪贴板代理 - 在 Android 后台时通过 Shizuku 或悬浮窗获取剪贴板，其他情况直接调用 expo-clipboard
  *
- * 优先级：Xposed > Shizuku > 悬浮窗 > 直接调用
+ * 优先级：Shizuku > 悬浮窗 > 直接调用
  *
  * 当启用后台同步+悬浮窗模式时，悬浮窗按需显示（不可见的 1px 窗口），
  * 每次读取剪贴板时只是 focus 到悬浮窗读取后 unfocus，而非反复创建/销毁。
@@ -12,8 +12,7 @@
 import * as Clipboard from 'expo-clipboard';
 import * as overlayModule from 'clipboard-overlay';
 import * as shizukuModule from 'shizuku-clipboard';
-import * as xposedModule from 'xposed-clipboard';
-import { AppState, Platform } from 'react-native';
+import { Platform } from 'react-native';
 import { configService } from '@/services/ConfigService';
 import {
   acquireClipboardOverlay,
@@ -23,7 +22,7 @@ import { nativeHasClipboardImage, nativeSaveClipboardImageToFile } from 'native-
 import { recordDiagnostic } from '@/utils/DiagnosticEvents';
 
 function reportProvider(
-  provider: 'lsposed' | 'shizuku' | 'overlay' | 'native',
+  provider: 'shizuku' | 'overlay' | 'native',
   action: 'read' | 'image',
   outcome: 'ok' | 'fallback' | 'unavailable' | 'empty'
 ): void {
@@ -33,26 +32,6 @@ function reportProvider(
 /** 释放剪贴板对共享悬浮窗的占用。 */
 export async function dismissOverlay(): Promise<void> {
   await dismissClipboardOverlay();
-}
-
-/**
- * 判断是否应该使用 Xposed 模块获取剪贴板
- * 条件：Android + 设置启用 + 系统界面中的模块在线
- * Xposed 优先级高于 Shizuku 与悬浮窗
- */
-async function shouldUseXposed(): Promise<boolean> {
-  if (Platform.OS !== 'android' || !xposedModule) return false;
-  const config = await configService.getConfig();
-  if (!(config?.enableXposedClipboard ?? false)) return false;
-  if (!xposedModule.isXposedModuleSupported()) return false;
-  return xposedModule.isXposedModuleActive();
-}
-
-/** 监听需求只由获取开关决定；Xposed 模块暂时未激活时保留订阅等待恢复。 */
-export async function isXposedClipboardRequested(): Promise<boolean> {
-  if (Platform.OS !== 'android') return false;
-  const config = await configService.getConfig();
-  return config?.enableXposedClipboard === true;
 }
 
 /**
@@ -80,20 +59,6 @@ export async function isShizukuClipboardRequested(): Promise<boolean> {
  * 获取剪贴板文本
  */
 export async function getStringAsync(options?: Clipboard.GetStringOptions): Promise<string> {
-  if (await shouldUseXposed()) {
-    try {
-      const result = await xposedModule.getStringViaXposed();
-      if (result && result.length > 0) {
-        reportProvider('lsposed', 'read', 'ok');
-        return result;
-      }
-      reportProvider('lsposed', 'read', 'empty');
-      console.warn('[ClipboardProxy] Xposed getStringAsync returned empty, falling back');
-    } catch (e) {
-      reportProvider('lsposed', 'read', 'fallback');
-      console.warn('[ClipboardProxy] Xposed getStringAsync failed, falling back:', e);
-    }
-  }
   if (await shouldUseShizuku()) {
     try {
       const result = await shizukuModule!.getStringViaShizuku();
@@ -142,19 +107,6 @@ export async function setStringAsync(
  * 检查剪贴板是否有文本
  */
 export async function hasStringAsync(): Promise<boolean> {
-  if (await shouldUseXposed()) {
-    try {
-      const result = await xposedModule.hasStringViaXposed();
-      reportProvider('lsposed', 'read', result ? 'ok' : 'empty');
-      if (!result && AppState.currentState === 'active') {
-        return Clipboard.hasStringAsync();
-      }
-      return result;
-    } catch (e) {
-      reportProvider('lsposed', 'read', 'fallback');
-      console.warn('[ClipboardProxy] Xposed hasStringAsync failed, falling back:', e);
-    }
-  }
   if (await shouldUseShizuku()) {
     try {
       return await shizukuModule!.hasStringViaShizuku();
@@ -179,19 +131,6 @@ export async function hasStringAsync(): Promise<boolean> {
  * 检查剪贴板是否有图片
  */
 export async function hasImageAsync(): Promise<boolean> {
-  if (await shouldUseXposed()) {
-    try {
-      const result = await xposedModule.hasImageViaXposed();
-      reportProvider('lsposed', 'image', result ? 'ok' : 'empty');
-      if (!result && AppState.currentState === 'active') {
-        return nativeHasClipboardImage() ?? Clipboard.hasImageAsync();
-      }
-      return result;
-    } catch (e) {
-      reportProvider('lsposed', 'image', 'fallback');
-      console.warn('[ClipboardProxy] Xposed hasImageAsync failed, falling back:', e);
-    }
-  }
   if (await shouldUseShizuku()) {
     try {
       return await shizukuModule!.hasImageViaShizuku();
@@ -246,20 +185,6 @@ export async function getImageAsync(
 export async function saveImageToFileAsync(
   destDirPath: string
 ): Promise<{ filePath: string; mimeType: string; fileExtension?: string } | null> {
-  if (await shouldUseXposed()) {
-    try {
-      const result = await xposedModule.saveImageToFileViaXposed(destDirPath);
-      if (result) {
-        reportProvider('lsposed', 'image', 'ok');
-        return { filePath: result.filePath, mimeType: result.mimeType };
-      }
-      reportProvider('lsposed', 'image', 'empty');
-      // 剪贴板没有图片或模块未返回文件时继续尝试后续来源
-    } catch (e) {
-      reportProvider('lsposed', 'image', 'fallback');
-      console.warn('[ClipboardProxy] Xposed saveImageToFileAsync failed, falling back:', e);
-    }
-  }
   const releaseOverlay = await acquireClipboardOverlay();
   if (releaseOverlay) {
     try {

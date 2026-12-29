@@ -39,7 +39,7 @@ const menuSections: {
   { section: 'syncAndHistorySection' },
   { section: 'networkAutoSwitch' },
   { section: 'backgroundTasksSection', isVisible: () => Platform.OS === 'android' },
-  // LSPosed 分组（Xposed 读取、SystemUI 引擎、Root 联网、Gboard 增强）仅在 root 模式显示。
+  // LSPosed 分组（SystemUI 引擎、Root 联网、Gboard 增强）仅在 root 模式显示。
   {
     section: 'xposedRootSection',
     isVisible: (mode) => Platform.OS === 'android' && mode === 'root',

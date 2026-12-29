@@ -28,7 +28,7 @@ internal object RootModuleLogs {
 echo "===== SyncClipboard module / LSPosed logcat ====="
 logcat -d -v threadtime -s XposedClipboard:V XposedEngineBootstrap:V SyncClipboardGboard:V SyncClipboard:V LSPosed:V LSPosed-Bridge:V LSPosedManager:V Xposed:V XposedBridge:V 2>/dev/null | tail -n 3000
 echo "===== SyncClipboard / module related logcat ====="
-logcat -d -v threadtime 2>/dev/null | grep -E "XposedClipboard|XposedEngineBootstrap|SyncClipboardGboard|SyncClipboard|LSPosed|XposedBridge|SystemUiClipboardBridge|GboardHooks|XposedClipboardEntry" | tail -n 3000
+logcat -d -v threadtime 2>/dev/null | grep -E "XposedClipboard|XposedEngineBootstrap|SyncClipboardGboard|SyncClipboard|LSPosed|XposedBridge|GboardHooks|XposedClipboardEntry" | tail -n 3000
 echo "===== Root environment ====="
 id 2>/dev/null
 getprop ro.build.version.release 2>/dev/null

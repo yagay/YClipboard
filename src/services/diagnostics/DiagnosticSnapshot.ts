@@ -3,7 +3,6 @@ import { AppState, Platform } from 'react-native';
 import * as ForegroundService from 'foreground-service';
 import * as Shizuku from 'shizuku-clipboard';
 import * as Overlay from 'clipboard-overlay';
-import { isXposedModuleActive, isXposedModuleSupported } from 'xposed-clipboard';
 import { configService } from '@/services/ConfigService';
 import { backgroundRuntimeState } from '@/services/BackgroundRuntimeState';
 import { clipboardMonitor } from '@/services/clipboard/ClipboardMonitor';
@@ -108,13 +107,6 @@ export async function getDiagnosticSnapshot() {
   }
 
   const engineStatus = await getXposedEngineStatus().catch(() => null);
-  let xposedActive = false;
-  try {
-    xposedActive = isXposedModuleSupported() && (await isXposedModuleActive());
-  } catch {
-    xposedActive = false;
-  }
-
   return {
     schemaVersion: 1,
     configAvailable: loadedConfig !== null,
@@ -127,9 +119,6 @@ export async function getDiagnosticSnapshot() {
     },
     clipboard: {
       monitoring: clipboardMonitor.isActive(),
-      xposedClipboardEnabled: config.enableXposedClipboard === true,
-      xposedModuleSupported: isXposedModuleSupported(),
-      xposedModuleActive: xposedActive,
       shizukuClipboardEnabled: config.enableShizukuClipboard === true,
       shizukuAvailable: safeBoolean(Shizuku.isShizukuAvailable),
       shizukuPermission: safeBoolean(Shizuku.hasShizukuPermission),

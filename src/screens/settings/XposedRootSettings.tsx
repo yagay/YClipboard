@@ -7,7 +7,6 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert, Platform } from 'react-native';
 import { ChevronRight } from 'react-native-feather';
-import { isXposedModuleActive } from 'xposed-clipboard';
 import {
   clearXposedEngineData,
   getLastEngineApplyState,
@@ -27,7 +26,7 @@ import {
 import type { ConfigModuleUpdates } from '@/types/configModules';
 import type { SettingsModuleProps } from './types';
 
-/** LSPosed 模块与 Root 联网相关设置（Xposed 剪贴板、后台同步模式、引擎、Root 模块、Gboard 增强入口等）。 */
+/** LSPosed 模块与 Root 联网相关设置（后台同步模式、引擎、Root 模块、Gboard 增强入口等）。 */
 export const XposedRootSettings = ({
   showMessage,
   onOpenGboard,
@@ -35,22 +34,12 @@ export const XposedRootSettings = ({
   const { t } = useTranslation();
   const { theme } = useTheme();
 
-  const {
-    config,
-    updateModule,
-    setEnableXposedClipboard,
-    setSyncMode,
-    isTempDisabledBackgroundTasks,
-  } = useSettingsStore();
+  const { config, updateModule, setSyncMode, isTempDisabledBackgroundTasks } = useSettingsStore();
 
   const backgroundTasksEnabled =
     (config?.enableBackgroundTasks ?? false) && !isTempDisabledBackgroundTasks;
   const syncMode = resolveSyncMode(config);
   const engineActive = backgroundTasksEnabled && syncMode !== 'app';
-
-  const [localXposedClipboardEnabled, setLocalXposedClipboardEnabled] = useState(
-    config?.enableXposedClipboard ?? false
-  );
 
   const [engineStatus, setEngineStatus] = useState<XposedEngineStatus>(unavailableEngineStatus);
   const [engineApplyState, setEngineApplyState] =
@@ -58,10 +47,6 @@ export const XposedRootSettings = ({
   const [localNetworkStatus, setLocalNetworkStatus] = useState<SystemUiLocalNetworkStatus>({
     supported: false,
   });
-
-  useEffect(() => {
-    setLocalXposedClipboardEnabled(config?.enableXposedClipboard ?? false);
-  }, [config?.enableXposedClipboard]);
 
   const refreshEngineStatus = async () => {
     setEngineStatus(await getXposedEngineStatus());
@@ -82,28 +67,6 @@ export const XposedRootSettings = ({
       void refreshEngineStatus();
     });
   }, [engineActive]);
-
-  // 切换 Xposed 读取剪贴板：开启前确认 LSPosed 模块已在系统界面进程生效
-  const handleToggleXposedClipboard = async (enabled: boolean) => {
-    if (Platform.OS !== 'android') return;
-    if (enabled) {
-      const active = await isXposedModuleActive();
-      if (!active) {
-        Alert.alert(t('settings.xposedNotActiveTitle'), t('settings.xposedNotActiveMessage'), [
-          { text: t('settings.confirmOk') },
-        ]);
-        return;
-      }
-    }
-
-    setLocalXposedClipboardEnabled(enabled);
-    try {
-      await setEnableXposedClipboard(enabled);
-    } catch (error: unknown) {
-      setLocalXposedClipboardEnabled(!enabled);
-      showMessage(error instanceof Error ? error.message : t('common.setFailed'), 'error');
-    }
-  };
 
   // 切换后台同步模式（应用内 → SystemUI 引擎 → Root 联网模块）：不同模式使用不同实现并显示对应开关
   const handleCycleSyncMode = async () => {
@@ -176,14 +139,6 @@ export const XposedRootSettings = ({
                 : t('settings.syncModeApp')
           }
           onPress={() => void handleCycleSyncMode()}
-        />
-
-        <SettingSwitch
-          label={t('settings.xposedClipboard')}
-          description={t('settings.xposedClipboardDesc')}
-          value={backgroundTasksEnabled && localXposedClipboardEnabled}
-          onChange={handleToggleXposedClipboard}
-          disabled={!backgroundTasksEnabled}
         />
 
         {syncMode === 'app' && (
