@@ -50,13 +50,25 @@ class YClipboardXposedEntry : XposedModule() {
         val manager = context?.getSystemService(ClipboardManager::class.java) ?: return false
         if (session != id || listener == null) {
             stopEvents()
+            // Follow SyncClipboard Xposed's SystemUI-local ClipboardManager path.
+            // Defer capture and IPC so the system clipboard notification can return promptly.
             val callback = ClipboardManager.OnPrimaryClipChangedListener {
-                val target = eventReply ?: return@OnPrimaryClipChangedListener
-                val event = if (captureOnEvent) PrivilegedClipboardProtocol.eventSnapshot(
-                    runCatching { PrivilegedClipboardProtocol.snapshot(manager.primaryClip) }
-                        .getOrElse { PrivilegedClipboardProtocol.unavailable() }
-                ) else Bundle()
-                runCatching { target.send(PrivilegedClipboardProtocol.EVENT, event) }
+                main.post {
+                    val target = eventReply ?: return@post
+                    val event = if (captureOnEvent) PrivilegedClipboardProtocol.eventSnapshot(
+                        runCatching { PrivilegedClipboardProtocol.snapshot(manager.primaryClip) }
+                            .getOrElse {
+                                android.util.Log.w("YClipboardXposed", "SystemUI clipboard snapshot failed: ${it.javaClass.simpleName}")
+                                PrivilegedClipboardProtocol.unavailable()
+                            }
+                    ) else Bundle()
+                    android.util.Log.d(
+                        "YClipboardXposed",
+                        "SystemUI clipboard event: kind=${event.getString("kind") ?: "signal"}"
+                    )
+                    runCatching { target.send(PrivilegedClipboardProtocol.EVENT, event) }
+                        .onFailure { android.util.Log.w("YClipboardXposed", "Clipboard event IPC failed: ${it.javaClass.simpleName}") }
+                }
             }
             manager.addPrimaryClipChangedListener(callback)
             listener = callback
