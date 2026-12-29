@@ -173,11 +173,11 @@ object SystemClipboardAccessHooker {
                         }.getOrNull()
                         if (uid != null) ids.add(appIdOf(uid))
                     }
-                    if (ids.size >= 2) {
+                    if (ids.isNotEmpty() && ids != allowedAppIds) {
                         allowedAppIds = ids
-                        Logger.info(TAG, "Clipboard background access allowed appIds=$ids")
-                        return@Thread
+                        Logger.info(TAG, "Clipboard access identities resolved count=${ids.size}")
                     }
+                    if (ids.size >= 2) return@Thread
                 }
                 runCatching { Thread.sleep(500) }
             }
