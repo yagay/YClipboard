@@ -1,4 +1,5 @@
 jest.mock('@/services/clipboard/PrivilegedClipboard', () => ({
+  capturePrivilegedSnapshot: jest.fn(),
   readPrivilegedText: jest.fn(),
   closePrivilegedRoot: jest.fn(),
   savePrivilegedImage: jest.fn(),
@@ -9,12 +10,14 @@ import * as overlay from 'clipboard-overlay';
 import * as shizuku from 'shizuku-clipboard';
 import { acquireClipboardOverlay } from '@/services/overlay/OverlayManager';
 import {
+  capturePrivilegedSnapshot,
   savePrivilegedImage,
   readPrivilegedText,
   savePrivilegedFile,
 } from '@/services/clipboard/PrivilegedClipboard';
 import { configService } from '@/services/ConfigService';
 import {
+  captureSnapshotAsync,
   getStringAsync,
   hasStringAsync,
   hasImageAsync,
@@ -181,4 +184,54 @@ it('sensitive file snapshots never read or fall back to another provider', async
   expect(await saveFileToCacheAsync()).toBeNull();
   expect(readPrivilegedText).toHaveBeenCalledTimes(1);
   expect(savePrivilegedFile).not.toHaveBeenCalled();
+});
+
+it('atomically captures from the selected privileged provider and respects disabled file sync', async () => {
+  jest.mocked(configService.getConfig).mockResolvedValue({
+    clipboardAccessMode: 'root',
+  } as Awaited<ReturnType<typeof configService.getConfig>>);
+  jest.mocked(capturePrivilegedSnapshot).mockResolvedValue({ status: 'ok', text: 'snapshot' });
+  expect(await captureSnapshotAsync()).toEqual({ kind: 'text', text: 'snapshot' });
+  expect(capturePrivilegedSnapshot).toHaveBeenCalledWith('root', false);
+  expect(readPrivilegedText).not.toHaveBeenCalled();
+});
+
+it('only unavailable atomic providers can fall through to another privileged transport', async () => {
+  jest.mocked(configService.getConfig).mockResolvedValue({
+    clipboardAccessMode: 'auto',
+    clipboardAutoPriority: 'root-first',
+    enableClipboardFileSync: true,
+  } as Awaited<ReturnType<typeof configService.getConfig>>);
+  jest
+    .mocked(capturePrivilegedSnapshot)
+    .mockResolvedValueOnce({ status: 'unavailable' })
+    .mockResolvedValueOnce({
+      status: 'ok',
+      filePath: 'file:///cache/clip.pdf',
+      fileName: 'clip.pdf',
+      mimeType: 'application/pdf',
+      fileSize: '10',
+    });
+  expect(await captureSnapshotAsync()).toEqual({
+    kind: 'payload',
+    filePath: 'file:///cache/clip.pdf',
+    fileName: 'clip.pdf',
+    mimeType: 'application/pdf',
+    fileSize: 10,
+  });
+  expect(jest.mocked(capturePrivilegedSnapshot).mock.calls).toEqual([
+    ['root', true],
+    ['lsposed', true],
+  ]);
+});
+
+it('sensitive atomic captures stop before every fallback', async () => {
+  jest.mocked(configService.getConfig).mockResolvedValue({
+    clipboardAccessMode: 'auto',
+    clipboardAutoPriority: 'lsposed-first',
+  } as Awaited<ReturnType<typeof configService.getConfig>>);
+  jest.mocked(capturePrivilegedSnapshot).mockResolvedValue({ status: 'blocked' });
+  expect(await captureSnapshotAsync()).toEqual({ kind: 'blocked' });
+  expect(capturePrivilegedSnapshot).toHaveBeenCalledTimes(1);
+  expect(acquireClipboardOverlay).not.toHaveBeenCalled();
 });

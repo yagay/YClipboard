@@ -1,4 +1,9 @@
-import { SettingsSection, SettingSwitch, SettingDropdown } from '@/components/settings';
+import {
+  SettingsSection,
+  SettingSwitch,
+  SettingDropdown,
+  SettingAction,
+} from '@/components/settings';
 import { configService } from '@/services/ConfigService';
 import { useSyncedState } from '@/hooks/useSyncedState';
 import { requestServiceRuntime } from '@/services/ServiceRuntime';
@@ -22,6 +27,7 @@ import {
   type ClipboardFallbackMethod,
 } from '@/services/clipboard/ProviderPolicy';
 import { independentBackgroundAllowed, runtimePolicy } from '@/services/BackgroundRuntimePolicy';
+import { openClipboardNotificationChannel } from 'native-util';
 import { closePrivilegedRoot } from '@/services/clipboard/PrivilegedClipboard';
 
 /** 后台任务及 Android 保活和剪贴板访问设置。 */
@@ -484,8 +490,12 @@ export const BackgroundSettings = ({ showMessage }: SettingsModuleProps) => {
           <SettingSwitch
             label={t('settings.independentBackground')}
             description={[
-              t('settings.independentBackgroundDesc'),
-              config?.enableIndependentBackground && !independentBackgroundAllowed(config)
+              runtimePolicy(config).scheduledReception
+                ? t('settings.independentBackgroundScheduledDesc')
+                : t('settings.independentBackgroundDesc'),
+              config?.enableIndependentBackground &&
+              !runtimePolicy(config).scheduledReception &&
+              !independentBackgroundAllowed(config)
                 ? t('settings.independentBackgroundInactive')
                 : undefined,
             ]
@@ -665,6 +675,7 @@ export const BackgroundSettings = ({ showMessage }: SettingsModuleProps) => {
               { label: t('settings.runtimeAuto'), value: 'auto' },
               { label: t('settings.provider_legacy'), value: 'legacy' },
               { label: t('settings.runtimeForeground'), value: 'foreground' },
+              { label: t('settings.runtimeScheduled'), value: 'scheduled' },
               { label: t('settings.runtimeRoot'), value: 'root' },
               { label: t('settings.provider_shizuku'), value: 'shizuku' },
             ]}
@@ -687,6 +698,36 @@ export const BackgroundSettings = ({ showMessage }: SettingsModuleProps) => {
               }
             }}
           />
+        )}
+        {Platform.OS === 'android' && (
+          <>
+            <SettingAction
+              label={t('settings.backgroundServiceChannel')}
+              description={t('settings.backgroundServiceChannelDesc')}
+              buttonText={t('settings.notificationChannelSettings')}
+              buttonStyle="secondary"
+              onPress={() => {
+                if (
+                  !openClipboardNotificationChannel(false, t('settings.foregroundNotification'))
+                ) {
+                  showMessage(t('common.setFailed'), 'error');
+                }
+              }}
+            />
+            <SettingAction
+              label={t('settings.remoteClipboardNotification')}
+              description={t('settings.remoteClipboardChannelDesc')}
+              buttonText={t('settings.notificationChannelSettings')}
+              buttonStyle="secondary"
+              onPress={() => {
+                if (
+                  !openClipboardNotificationChannel(true, t('settings.remoteClipboardNotification'))
+                ) {
+                  showMessage(t('common.setFailed'), 'error');
+                }
+              }}
+            />
+          </>
         )}
         {runtime.legacy && (
           <>

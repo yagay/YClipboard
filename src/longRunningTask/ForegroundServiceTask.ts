@@ -20,6 +20,8 @@ import { backgroundRuntimeState } from '../services/BackgroundRuntimeState';
 import { acquireStartupOverlay } from '../services/overlay/OverlayManager';
 import { nativeSleep } from 'native-timer';
 import { runtimePolicy } from '../services/BackgroundRuntimePolicy';
+import { configureNativeReception } from '../services/sync/NativeRemoteReception';
+import { nativeUploadScope } from '../services/sync/NativeUploadScope';
 import type { AppConfig } from '../types/storage';
 
 export interface ForegroundServiceStartupDependencies {
@@ -116,6 +118,21 @@ class ForegroundServiceTask extends LongRunningTask {
   async stop(): Promise<void> {
     this._running = false;
     this._startup.cancel();
+    // JS may deliberately become idle after the old foreground service stops.
+    // An Android-owned job survives that hand-off, but not user stop/disable.
+    let config: AppConfig | null = null;
+    try {
+      config = (await configService.getConfig()) ?? null;
+    } catch {
+      // A failed settings read cannot authorize a remaining job.
+    }
+    if (!this._configAllowsScheduled(config)) {
+      if (this._configAllowsNativeUpload(config)) {
+        await configureNativeReception(config, false, false, true);
+      } else {
+        await configureNativeReception(null, false);
+      }
+    }
 
     await this._stopService();
   }
@@ -149,10 +166,35 @@ class ForegroundServiceTask extends LongRunningTask {
     );
   }
 
+  private _configAllowsScheduled(config: AppConfig | null): boolean {
+    return (
+      runtimePolicy(config).scheduledReception &&
+      config?.enableBackgroundTasks === true &&
+      !backgroundRuntimeState.isTempDisabled() &&
+      !ForegroundService.getStopReason()
+    );
+  }
+
+  private _configAllowsNativeUpload(config: AppConfig | null): boolean {
+    return (
+      !!nativeUploadScope(config) &&
+      !backgroundRuntimeState.isTempDisabled() &&
+      !ForegroundService.getStopReason()
+    );
+  }
+
   /** 根据当前配置决定启动或停止服务 */
   private async _refresh(): Promise<void> {
     const config = await configService.getConfig();
-    ForegroundService.setStickyEnabled(runtimePolicy(config).sticky);
+    const policy = runtimePolicy(config);
+    const scheduled = this._configAllowsScheduled(config);
+    const receiveAllowed = this._running && (scheduled || this._configAllowsService(config));
+    if (this._running && this._configAllowsNativeUpload(config)) {
+      await configureNativeReception(config, receiveAllowed, scheduled, true);
+    } else {
+      await configureNativeReception(config, receiveAllowed, scheduled);
+    }
+    ForegroundService.setStickyEnabled(policy.sticky);
     if (this._running && this._configAllowsService(config)) {
       try {
         await this._startService();

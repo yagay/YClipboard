@@ -1,5 +1,12 @@
 import * as Clipboard from 'expo-clipboard';
 import * as FileSystem from 'expo-file-system';
+import { AppState, Platform } from 'react-native';
+import { configService } from '@/services/ConfigService';
+import { writePrivilegedText } from '@/services/clipboard/PrivilegedClipboard';
+import type { AppConfig } from '@/types/storage';
+
+jest.mock('@/services/ConfigService', () => ({ configService: { getConfig: jest.fn() } }));
+jest.mock('@/services/clipboard/PrivilegedClipboard', () => ({ writePrivilegedText: jest.fn() }));
 
 jest.mock('@/utils/clipboardProxy', () => ({
   getStringAsync: jest.fn(),
@@ -70,5 +77,28 @@ describe('LocalClipboard.setTextContent', () => {
 
     expect(global.fetch).toHaveBeenCalledWith(content.fileUri);
     expect(Clipboard.setStringAsync).toHaveBeenCalledWith(fullText);
+  });
+
+  it('routes background text writes through the selected Root provider', async () => {
+    const originalState = AppState.currentState;
+    const originalPlatform = Platform.OS;
+    try {
+      AppState.currentState = 'background';
+      Platform.OS = 'android';
+      jest.mocked(configService.getConfig).mockResolvedValue({
+        clipboardAccessMode: 'root',
+      } as AppConfig);
+      jest.mocked(writePrivilegedText).mockResolvedValue('ok');
+      await localClipboard.setTextContent({
+        type: 'Text',
+        text: 'background text',
+        hasData: false,
+      });
+      expect(writePrivilegedText).toHaveBeenCalledWith('root', 'background text');
+      expect(Clipboard.setStringAsync).not.toHaveBeenCalled();
+    } finally {
+      AppState.currentState = originalState;
+      Platform.OS = originalPlatform;
+    }
   });
 });

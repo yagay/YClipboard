@@ -31,20 +31,25 @@ export function runtimePolicy(config: Partial<RuntimeConfig> | null) {
           : 'legacy'
       : mode;
   const legacy = effectiveMode === 'legacy';
+  const scheduledReception = effectiveMode === 'scheduled';
   return {
     mode,
     effectiveMode,
     legacy,
-    foregroundNotification: !legacy || config?.enableForegroundNotification === true,
-    sticky: !legacy || config?.enableForegroundServiceSticky !== false,
+    scheduledReception,
+    foregroundNotification:
+      !scheduledReception && (!legacy || config?.enableForegroundNotification === true),
+    sticky: !scheduledReception && (!legacy || config?.enableForegroundServiceSticky !== false),
     overlayKeepAlive: legacy && config?.enableOverlayKeepAlive === true,
     startupOverlay: legacy,
     recovery:
       effectiveMode === 'root'
         ? ('root' as const)
-        : effectiveMode === 'shizuku' || (legacy && config?.enableShizukuRecovery === true)
-          ? ('shizuku' as const)
-          : null,
+        : mode === 'auto' && primary === 'lsposed'
+          ? ('lsposed' as const)
+          : effectiveMode === 'shizuku' || (legacy && config?.enableShizukuRecovery === true)
+            ? ('shizuku' as const)
+            : null,
   };
 }
 

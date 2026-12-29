@@ -9,7 +9,10 @@ import { clipboardContentToItem, historyItemToContent } from '@/utils/clipboard/
 import { createContentFromFile } from '@/utils/clipboard/clipboardContentUtils';
 import type { ClipboardContent } from '@/types/clipboard';
 
+jest.mock('@/services/clipboard/PrivilegedClipboard', () => ({ writePrivilegedText: jest.fn() }));
+
 jest.mock('@/utils/clipboardProxy', () => ({
+  captureSnapshotAsync: jest.fn().mockResolvedValue({ kind: 'legacy' }),
   getStringAsync: jest.fn().mockResolvedValue('content://clipboard/photo.png'),
   hasStringAsync: jest.fn().mockResolvedValue(false),
   hasImageAsync: jest.fn().mockResolvedValue(true),
@@ -49,6 +52,7 @@ const fileHash = 'A'.repeat(64);
 
 beforeEach(() => {
   jest.clearAllMocks();
+  jest.mocked(clipboardProxy.captureSnapshotAsync).mockResolvedValue({ kind: 'legacy' });
   jest.mocked(calculateFileHash).mockResolvedValue(fileHash);
   jest.mocked(nativeSetClipboardImageFromFile).mockResolvedValue(true);
   jest.mocked(File).mockImplementation(
@@ -198,4 +202,55 @@ test('file copy uses native FileProvider and preserves its original name', async
     'file:///history/notes.pdf',
     'notes.pdf'
   );
+});
+
+test('a privileged text snapshot never performs a second clipboard read', async () => {
+  jest.mocked(clipboardProxy.captureSnapshotAsync).mockResolvedValueOnce({
+    kind: 'text',
+    text: 'snapshot',
+  });
+  jest.mocked(historyStorage.getItemByLocalHash).mockResolvedValue(null);
+  jest.mocked(calculateTextHash).mockResolvedValue('snapshot-profile');
+  await expect(new LocalClipboard().getClipboardContent()).resolves.toMatchObject({
+    type: 'Text',
+    text: 'snapshot',
+  });
+  expect(clipboardProxy.hasStringAsync).not.toHaveBeenCalled();
+  expect(clipboardProxy.getStringAsync).not.toHaveBeenCalled();
+  expect(clipboardProxy.hasImageAsync).not.toHaveBeenCalled();
+});
+
+test('a sensitive blocked privileged snapshot never falls back to legacy reads', async () => {
+  jest.mocked(clipboardProxy.captureSnapshotAsync).mockResolvedValueOnce({ kind: 'blocked' });
+  await expect(new LocalClipboard().getClipboardContent()).resolves.toBeNull();
+  expect(clipboardProxy.hasStringAsync).not.toHaveBeenCalled();
+  expect(clipboardProxy.saveFileToCacheAsync).not.toHaveBeenCalled();
+});
+
+test('privileged snapshot unavailability is not falsely reported as clipboard empty', async () => {
+  jest.mocked(clipboardProxy.captureSnapshotAsync).mockResolvedValueOnce({ kind: 'unavailable' });
+  await expect(new LocalClipboard().getClipboardContent(true)).rejects.toThrow(
+    'Privileged clipboard capture unavailable'
+  );
+  expect(clipboardProxy.hasStringAsync).not.toHaveBeenCalled();
+});
+
+test('privileged image snapshot uses its captured file instead of rereading Android clipboard', async () => {
+  jest.mocked(clipboardProxy.captureSnapshotAsync).mockResolvedValueOnce({
+    kind: 'payload',
+    filePath: 'file:///temp/captured.png',
+    mimeType: 'image/png',
+    fileName: 'captured.png',
+    fileSize: 12,
+  });
+  jest
+    .mocked(historyStorage.getItemByLocalHash)
+    .mockResolvedValue(clipboardContentToItem({ ...content, localClipboardHash: fileHash }));
+  jest.mocked(getHistoryFileUri).mockResolvedValue(content.fileUri!);
+  await expect(new LocalClipboard().getClipboardContent()).resolves.toMatchObject({
+    type: 'Image',
+    profileHash: content.profileHash,
+    localClipboardHash: fileHash,
+  });
+  expect(clipboardProxy.saveImageToFileAsync).not.toHaveBeenCalled();
 });

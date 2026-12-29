@@ -89,7 +89,7 @@ test.each([
       foregroundNotification: true,
       overlayKeepAlive: false,
       startupOverlay: false,
-      recovery: effectiveMode === 'root' ? 'root' : null,
+      recovery: effectiveMode === 'root' ? 'root' : 'lsposed',
     });
     expect(modePermissionRequirements(config)).toEqual({
       overlay: false,
@@ -139,4 +139,21 @@ test('migration follows privileged mode for the old default but retains explicit
       migrateAppConfig({ ...old, backgroundRuntimeMode: 'foreground' }, DEFAULT_APP_CONFIG)
     ).effectiveMode
   ).toBe('foreground');
+});
+
+test('scheduled reception starts no foreground service, overlay, or privileged recovery', () => {
+  expect(runtimePolicy({ ...saved, backgroundRuntimeMode: 'scheduled' })).toMatchObject({
+    scheduledReception: true,
+    foregroundNotification: false,
+    sticky: false,
+    overlayKeepAlive: false,
+    startupOverlay: false,
+    recovery: null,
+  });
+  expect(
+    migrateAppConfig(
+      { ...saved, backgroundRuntimeMode: 'scheduled', backgroundRuntimeModeExplicit: true },
+      DEFAULT_APP_CONFIG
+    ).backgroundRuntimeMode
+  ).toBe('scheduled');
 });

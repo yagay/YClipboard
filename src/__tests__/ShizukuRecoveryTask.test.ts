@@ -1,6 +1,9 @@
 import { Platform } from 'react-native';
 import { setRecoveryEnabled } from 'shizuku-clipboard';
-import { setRootRecoveryEnabled } from '../services/clipboard/PrivilegedClipboard';
+import {
+  setRootRecoveryEnabled,
+  setLsposedRecoveryEnabled,
+} from '../services/clipboard/PrivilegedClipboard';
 import { getStopReason } from 'foreground-service';
 import { ShizukuRecoveryTask } from '../longRunningTask/ShizukuRecoveryTask';
 import { configService } from '../services/ConfigService';
@@ -10,6 +13,7 @@ import { DEFAULT_APP_CONFIG, type AppConfig } from '../types/storage';
 jest.mock('react-native', () => ({ Platform: { OS: 'android' } }));
 jest.mock('../services/clipboard/PrivilegedClipboard', () => ({
   setRootRecoveryEnabled: jest.fn(),
+  setLsposedRecoveryEnabled: jest.fn(),
 }));
 jest.mock('shizuku-clipboard', () => ({ setRecoveryEnabled: jest.fn() }));
 jest.mock('foreground-service', () => ({ getStopReason: jest.fn() }));
@@ -249,4 +253,20 @@ it('automatically arms Root for real background sync and disarms it on LSPosed s
   jest.mocked(backgroundRuntimeState.isTempDisabled).mockReturnValue(true);
   stateChanged();
   expect(setRootRecoveryEnabled).toHaveBeenLastCalledWith(false);
+});
+
+it('arms only the SystemUI guardian for LSPosed notification-only background operation', async () => {
+  (configService.getConfig as jest.Mock).mockResolvedValue({
+    ...enabledConfig,
+    backgroundRuntimeMode: 'auto',
+    clipboardAccessMode: 'lsposed',
+    showRemoteClipboardNotification: true,
+  });
+  await task.start();
+  expect(setLsposedRecoveryEnabled).toHaveBeenLastCalledWith(true);
+  expect(setRootRecoveryEnabled).toHaveBeenLastCalledWith(false);
+  expect(setRecoveryEnabled).toHaveBeenLastCalledWith(false);
+  jest.mocked(backgroundRuntimeState.isTempDisabled).mockReturnValue(true);
+  stateChanged();
+  expect(setLsposedRecoveryEnabled).toHaveBeenLastCalledWith(false);
 });

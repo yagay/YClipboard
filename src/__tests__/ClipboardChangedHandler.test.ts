@@ -134,6 +134,46 @@ describe('ClipboardChangedHandler 启动基线窗口', () => {
     jest.restoreAllMocks();
   });
 
+  it('allows the monitor to retry a failed image download with the same hash', async () => {
+    const image: ClipboardContent = {
+      type: 'Image',
+      text: 'image.png',
+      profileHash: 'image-hash',
+      hasData: true,
+      fileName: 'image.png',
+      fileSize: 100,
+    };
+    const cached = { ...image, fileUri: 'file:///history/image.png' };
+    jest
+      .mocked(downloadRemoteClipboard)
+      .mockReset()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce(cached);
+    await expect(handler.processRemoteClipboardContent(image)).rejects.toThrow();
+    await handler.processRemoteClipboardContent(image);
+    expect(downloadRemoteClipboard).toHaveBeenCalledTimes(2);
+    expect(copyToLocalClipboard).toHaveBeenCalledWith(cached);
+  });
+
+  it('does not retry a canceled download merely because the same profile is polled', async () => {
+    const image: ClipboardContent = {
+      type: 'Image',
+      text: 'image.png',
+      profileHash: 'image-hash',
+      hasData: true,
+      fileName: 'image.png',
+      fileSize: 100,
+    };
+    jest
+      .mocked(downloadRemoteClipboard)
+      .mockReset()
+      .mockRejectedValueOnce(Object.assign(new Error('aborted'), { name: 'AbortError' }));
+    await handler.processRemoteClipboardContent(image);
+    await handler.processRemoteClipboardContent(image);
+    expect(downloadRemoteClipboard).toHaveBeenCalledTimes(1);
+    expect(copyToLocalClipboard).not.toHaveBeenCalled();
+  });
+
   it('两秒内首次本地内容仅建立基线', async () => {
     jest.spyOn(performance, 'now').mockReturnValue(SYSTEM_START_TIME_MS + 1_999);
 
@@ -147,7 +187,7 @@ describe('ClipboardChangedHandler 启动基线窗口', () => {
 
     await handler.handleAutoUpload(content);
 
-    expect(uploadLocalClipboard).toHaveBeenCalledWith(content);
+    expect(uploadLocalClipboard).toHaveBeenCalledWith(content, true);
   });
 
   it('两秒内首次远程内容也正常复制', async () => {
@@ -176,7 +216,7 @@ describe('ClipboardChangedHandler 启动基线窗口', () => {
     await handler.handleAutoUpload(next);
 
     expect(uploadLocalClipboard).toHaveBeenCalledTimes(1);
-    expect(uploadLocalClipboard).toHaveBeenCalledWith(next);
+    expect(uploadLocalClipboard).toHaveBeenCalledWith(next, true);
   });
 
   it('两秒内首次远端内容及随后变化均正常复制', async () => {
@@ -266,8 +306,27 @@ describe('远程图片自动复制', () => {
     await handler.processRemoteClipboardContent({ ...content });
     await handler.processRemoteClipboardContent({ ...image });
     expect(showRemoteClipboardNotification).toHaveBeenCalledTimes(1);
-    expect(showRemoteClipboardNotification).toHaveBeenCalledWith(content.text);
+    expect(showRemoteClipboardNotification).toHaveBeenCalledWith(
+      content.text,
+      'server',
+      content.profileHash
+    );
     expect(localClipboard.setClipboardContent).not.toHaveBeenCalled();
+  });
+
+  it('retries a blocked content notification after foreground redelivery without duplicating history', async () => {
+    jest.mocked(configService.getConfig).mockResolvedValue({
+      ...DEFAULT_APP_CONFIG,
+      showRemoteClipboardNotification: true,
+    });
+    jest
+      .mocked(showRemoteClipboardNotification)
+      .mockReturnValueOnce(false)
+      .mockReturnValueOnce(true);
+    await handler.processRemoteClipboardContent({ ...content });
+    await handler.processRemoteClipboardContent({ ...content });
+    expect(showRemoteClipboardNotification).toHaveBeenCalledTimes(2);
+    expect(historyService.addRemoteContent).toHaveBeenCalledTimes(1);
   });
 
   it('冷启动通知不受启动窗口和历史写入失败影响，重试不会重复通知', async () => {
@@ -373,6 +432,20 @@ describe('远程图片自动复制', () => {
     await handler.processRemoteClipboardContent({ ...image });
 
     expect(localClipboard.setClipboardContent).not.toHaveBeenCalled();
+  });
+
+  it('通知专用后台状态不自动下载文件', async () => {
+    AppState.currentState = 'background';
+    jest.mocked(configService.getConfig).mockResolvedValue({
+      ...DEFAULT_APP_CONFIG,
+      autoSync: true,
+      enableBackgroundTasks: true,
+      enableBackgroundDownload: false,
+      showRemoteClipboardNotification: true,
+    });
+    await handler.processRemoteClipboardContent(image);
+    expect(historyService.addRemoteContent).toHaveBeenCalledTimes(1);
+    expect(downloadRemoteClipboard).not.toHaveBeenCalled();
   });
 
   it('复用历史中已下载的图片并复制', async () => {

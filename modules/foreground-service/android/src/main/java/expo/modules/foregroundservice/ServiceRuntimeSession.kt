@@ -95,7 +95,9 @@ object ServiceRuntimeSession {
         val context = session.context
         startupFailed = shouldRetryHeadlessStartup(session.ready, SyncForegroundService.getStopReason(context) != null)
         if (!startupFailed) ShizukuRecovery.disable(context)
-        SyncForegroundService.requestStop(context)
+        if (!(startupFailed && SyncForegroundService.retainNativeReception(context))) {
+            SyncForegroundService.requestStop(context)
+        }
         stop(id)
         if (startupFailed) ShizukuRecovery.notifyRuntimeFailed()
     }
@@ -219,7 +221,9 @@ object ServiceRuntimeSession {
             startupFailed = shouldRetryHeadlessStartup(ready, SyncForegroundService.getStopReason(context) != null)
             if (!startupFailed) ShizukuRecovery.disable(context)
             stop(id)
-            SyncForegroundService.requestStop(context)
+            if (!(startupFailed && SyncForegroundService.retainNativeReception(context))) {
+                SyncForegroundService.requestStop(context)
+            }
             if (startupFailed) ShizukuRecovery.notifyRuntimeFailed()
         }
 

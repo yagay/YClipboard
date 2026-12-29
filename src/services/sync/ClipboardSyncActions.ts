@@ -1,3 +1,4 @@
+import { historyItemToContent } from '@/utils/clipboard/convert';
 import { recordDiagnostic, traceDiagnostic } from '@/utils/DiagnosticEvents';
 import type { ClipboardContent } from '@/types/clipboard';
 import type { ProgressInfo } from '@/types/progress';
@@ -12,7 +13,15 @@ import { localClipboard } from '../clipboard/LocalClipboard';
 import { DedupedOperation } from '@/utils/DedupedOperation';
 import { File } from 'expo-file-system';
 import i18n from '@/i18n';
+import { noteNativeRemoteDelivery } from './NativeRemoteReception';
 import { setJustUploadedHash, setJustSetLocalHash } from './JustSetHash';
+import {
+  beginClipboardUpload,
+  cancelPendingUpload,
+  finishClipboardUpload,
+  offerInitialNativeUpload,
+  rememberClipboardUpload,
+} from './PersistentAutoUpload';
 
 /** 比较两个 ClipboardContent 是否代表相同内容（用于去重继承判断） */
 function isSameContent(a: ClipboardContent, b: ClipboardContent): boolean {
@@ -34,13 +43,14 @@ const _downloadOp = new DedupedOperation<ClipboardContent, ClipboardContent | nu
  * @param content 已构建好的剪贴板内容（含 profileHash、fileUri 等）
  * @param signal 外部取消信号
  * @param onProgress 上传进度回调
- * @returns `true` 表示上传已完成
+ * @returns `true` 表示上传已完成，原生任务已接手但还未上传时返回 `false`
  * @throws 当被取消（AbortError）或发生其他错误时抛出
  */
 export async function setRemoteClipboard(
   content: ClipboardContent,
   signal: AbortSignal,
-  onProgress?: (info: ProgressInfo) => void
+  onProgress?: (info: ProgressInfo) => void,
+  automatic = false
 ): Promise<boolean> {
   // 设置刚上传的 hash，防止上传的内容被立即下载回来（竞态条件）
   const profileHash = content.profileHash || content.text;
@@ -53,19 +63,46 @@ export async function setRemoteClipboard(
       'sync',
       'upload',
       async () => {
-        if (sig.aborted) throw new DOMException('Aborted', 'AbortError');
-
-        const server = await configService.getActiveServer();
-        if (!server) throw new Error(i18n.t('common.serverNotConfigured'));
-
-        await historyService.addLocalContent(content);
-
-        await getClientService().setRemoteClipboard(content, notify, sig);
-
-        // 上传完成后，更新 remoteContent
-        clipboardSyncState.setRemoteContent(content);
-
-        return true;
+        const version = beginClipboardUpload();
+        let uploaded = false;
+        let nativeQueued = false;
+        let cancelled = false;
+        try {
+          if (sig.aborted) throw new DOMException('Aborted', 'AbortError');
+          const server = await configService.getActiveServer();
+          if (!server) throw new Error(i18n.t('common.serverNotConfigured'));
+          const baseline = clipboardSyncState.getState().remoteContent?.profileHash ?? '';
+          const saved = await historyService.addLocalContent(content);
+          if (sig.aborted) throw new DOMException('Aborted', 'AbortError');
+          await rememberClipboardUpload(
+            version,
+            server,
+            saved ? historyItemToContent(saved) : content,
+            baseline,
+            automatic
+          );
+          const current = await configService.getActiveServer();
+          if (sig.aborted || JSON.stringify(server) !== JSON.stringify(current)) {
+            throw new DOMException('Aborted', 'AbortError');
+          }
+          if (automatic) {
+            nativeQueued = await offerInitialNativeUpload(version, server, sig);
+            // Scheduling is not delivery: never show a success toast or update remote state here.
+            if (nativeQueued) return false;
+          }
+          if (sig.aborted) throw new DOMException('Aborted', 'AbortError');
+          await noteNativeRemoteDelivery('', server.id);
+          await getClientService().setRemoteClipboard(content, notify, sig);
+          uploaded = true;
+          await noteNativeRemoteDelivery(content.profileHash || '', server.id);
+          clipboardSyncState.setRemoteContent(content);
+          return true;
+        } catch (error) {
+          cancelled = error instanceof Error && error.name === 'AbortError';
+          throw error;
+        } finally {
+          await finishClipboardUpload(version, uploaded || nativeQueued, cancelled || sig.aborted);
+        }
       },
       { type: content.type }
     )
@@ -77,7 +114,10 @@ export async function setRemoteClipboard(
  * @param content 剪贴板内容；为 null/undefined 时自动从本地剪贴板读取
  * @returns `true` 表示上传已完成，`false` 表示无内容可上传
  */
-export async function uploadLocalClipboard(content?: ClipboardContent | null): Promise<boolean> {
+export async function uploadLocalClipboard(
+  content?: ClipboardContent | null,
+  automatic = false
+): Promise<boolean> {
   const actualContent = content ?? clipboardMonitor.getLastContent();
   if (!actualContent) {
     recordDiagnostic('sync', 'upload', 'skipped');
@@ -87,9 +127,14 @@ export async function uploadLocalClipboard(content?: ClipboardContent | null): P
   clipboardSyncState.setUploadingClipboard(true);
   clipboardSyncState.setUploadProgress(null);
   try {
-    return await setRemoteClipboard(actualContent, controller.signal, (info) => {
-      clipboardSyncState.setUploadProgress(info);
-    });
+    return await setRemoteClipboard(
+      actualContent,
+      controller.signal,
+      (info) => {
+        clipboardSyncState.setUploadProgress(info);
+      },
+      automatic
+    );
   } finally {
     clipboardSyncState.setUploadingClipboard(false);
     clipboardSyncState.setUploadProgress(null);
@@ -99,6 +144,7 @@ export async function uploadLocalClipboard(content?: ClipboardContent | null): P
 /** 取消当前正在进行的本地上传（如有） */
 export function cancelUploadLocalClipboard(): void {
   recordDiagnostic('sync', 'upload', 'cancelled');
+  cancelPendingUpload();
   _uploadOp.abort();
 }
 

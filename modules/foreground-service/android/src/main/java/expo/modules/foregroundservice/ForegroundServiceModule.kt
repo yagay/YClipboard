@@ -45,7 +45,9 @@ class ForegroundServiceModule : Module() {
 
         Function("stopService") {
             val context = appContext.reactContext ?: return@Function false
-            SyncForegroundService.requestStop(context)
+            if (!(ServiceRuntimeSession.hasFailedStartup() && SyncForegroundService.retainNativeReception(context))) {
+                SyncForegroundService.requestStop(context)
+            }
             true
         }
 

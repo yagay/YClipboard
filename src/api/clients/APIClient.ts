@@ -84,6 +84,13 @@ export interface ISyncClipboardAPI {
    */
   putContent(content: ClipboardContent, options?: PutContentOptions): Promise<void>;
 
+  /** Stage a content-addressed history record without changing the active clipboard. */
+  stageHistoryContent?(
+    content: ClipboardContent,
+    profile: ProfileDto,
+    options?: PutContentOptions
+  ): Promise<void>;
+
   /** 获取服务器时间 */
   getServerTime(signal?: AbortSignal): Promise<Date>;
 

@@ -15,6 +15,11 @@ import { prepareTempFilePath, CLIPBOARD_TEMP_DIR, getHistoryFileUri } from '@/ut
 import { nativeSetClipboardImageFromFile, nativeSetClipboardFileFromFile } from 'native-util';
 import i18n from '@/i18n';
 import { measureStartup } from '@/services/StartupTiming';
+import { AppState, Platform } from 'react-native';
+import { configService } from '../ConfigService';
+import { providerOrder } from './ProviderPolicy';
+import { writePrivilegedText } from './PrivilegedClipboard';
+import { writeTextWithProviders } from './ClipboardWritePolicy';
 
 /**
  * 剪贴板复制生命周期回调，由外部模块（如 ClipboardMonitor）注册
@@ -50,6 +55,15 @@ export class LocalClipboard {
    */
   async getClipboardContent(throwOnError = false): Promise<ClipboardContent | null> {
     try {
+      const snapshot = await ClipboardProxy.captureSnapshotAsync?.();
+      if (snapshot?.kind === 'text') return await this.getTextContentFromString(snapshot.text);
+      if (snapshot?.kind === 'blocked' || snapshot?.kind === 'empty') return null;
+      if (snapshot?.kind === 'unavailable')
+        throw new Error('Privileged clipboard capture unavailable');
+      if (snapshot?.kind === 'payload') {
+        if (snapshot.mimeType.startsWith('image/')) return await this.getImageContent(snapshot);
+        return await this.getFileContent(snapshot);
+      }
       // 先检查文本类型，避免 Android 将图片 URI 强制转换成文字并重新上传。
       const hasText = await measureStartup('local.hasText', () => ClipboardProxy.hasStringAsync());
       if (hasText) {
@@ -71,46 +85,53 @@ export class LocalClipboard {
 
       // Legacy mode never reads file URIs here; explicit Root/LSPosed providers may.
       const saved = await ClipboardProxy.saveFileToCacheAsync();
-      if (saved) {
-        try {
-          const profileHash = await calculateFileProfileHash(saved.filePath, saved.fileName);
-          const type = saved.mimeType.startsWith('image/') ? 'Image' : 'File';
-          const localClipboardHash =
-            type === 'Image' ? await calculateFileHash(saved.filePath) : profileHash;
-          const extension = saved.fileName.split('.').pop() ?? '';
-          const stablePath = prepareTempFilePath(
-            'privileged_' +
-              profileHash +
-              (/^[a-zA-Z0-9]{1,12}$/.test(extension) ? '.' + extension : '.bin')
-          );
-          const stableFile = new FileSystem.File(stablePath);
-          const freshFile = new FileSystem.File(saved.filePath);
-          if (stableFile.exists) freshFile.delete();
-          else freshFile.move(stableFile);
-          return {
-            type,
-            text: saved.fileName,
-            fileName: saved.fileName,
-            fileUri: stablePath,
-            fileSize: saved.fileSize,
-            profileHash,
-            localClipboardHash,
-            hasData: true,
-            timestamp: Date.now(),
-          };
-        } catch (error) {
-          try {
-            new FileSystem.File(saved.filePath).delete();
-          } catch {}
-          throw error;
-        }
-      }
+      if (saved) return await this.getFileContent(saved);
       // 没有内容
       return null;
     } catch (error) {
       if (throwOnError) throw error;
       console.error('[ClipboardManager] Failed to get clipboard content:', error);
       return null;
+    }
+  }
+
+  private async getFileContent(saved: {
+    filePath: string;
+    mimeType: string;
+    fileName: string;
+    fileSize: number;
+  }): Promise<ClipboardContent> {
+    try {
+      const profileHash = await calculateFileProfileHash(saved.filePath, saved.fileName);
+      const type = saved.mimeType.startsWith('image/') ? 'Image' : 'File';
+      const localClipboardHash =
+        type === 'Image' ? await calculateFileHash(saved.filePath) : profileHash;
+      const extension = saved.fileName.split('.').pop() ?? '';
+      const stablePath = prepareTempFilePath(
+        'privileged_' +
+          profileHash +
+          (/^[a-zA-Z0-9]{1,12}$/.test(extension) ? '.' + extension : '.bin')
+      );
+      const stableFile = new FileSystem.File(stablePath);
+      const freshFile = new FileSystem.File(saved.filePath);
+      if (stableFile.exists) freshFile.delete();
+      else freshFile.move(stableFile);
+      return {
+        type,
+        text: saved.fileName,
+        fileName: saved.fileName,
+        fileUri: stablePath,
+        fileSize: saved.fileSize,
+        profileHash,
+        localClipboardHash,
+        hasData: true,
+        timestamp: Date.now(),
+      };
+    } catch (error) {
+      try {
+        new FileSystem.File(saved.filePath).delete();
+      } catch {}
+      throw error;
     }
   }
 
@@ -237,7 +258,10 @@ export class LocalClipboard {
    * 获取图片内容
    * @param createTempFile 是否创建临时文件
    */
-  private async getImageContent(): Promise<ClipboardContent> {
+  private async getImageContent(captured?: {
+    filePath: string;
+    mimeType: string;
+  }): Promise<ClipboardContent> {
     try {
       const timestamp = Date.now();
       const { File } = FileSystem;
@@ -247,7 +271,7 @@ export class LocalClipboard {
       if (!CLIPBOARD_TEMP_DIR.exists) {
         CLIPBOARD_TEMP_DIR.create();
       }
-      const saved = await ClipboardProxy.saveImageToFileAsync(CLIPBOARD_TEMP_DIR.uri);
+      const saved = captured ?? (await ClipboardProxy.saveImageToFileAsync(CLIPBOARD_TEMP_DIR.uri));
       if (!saved) {
         throw new Error('No image data in clipboard');
       }
@@ -382,7 +406,18 @@ export class LocalClipboard {
       if (isTextInvalid(text)) {
         return;
       }
-      await Clipboard.setStringAsync(text!);
+      // Interactive copy keeps the normal Android clipboard path. In background, privileged
+      // providers can write even when the application has no foreground window.
+      if (Platform.OS === 'android' && AppState.currentState === 'background') {
+        await writeTextWithProviders(
+          providerOrder(await configService.getConfig()),
+          text!,
+          writePrivilegedText,
+          Clipboard.setStringAsync
+        );
+      } else {
+        await Clipboard.setStringAsync(text!);
+      }
     } catch (error) {
       console.error('[ClipboardManager] Failed to set text content:', error);
 

@@ -27,6 +27,7 @@ import {
   type ClipboardProvider,
 } from '@/services/clipboard/ProviderPolicy';
 import {
+  capturePrivilegedSnapshot,
   closePrivilegedRoot,
   readPrivilegedText,
   savePrivilegedImage,
@@ -121,6 +122,41 @@ export async function isShizukuClipboardRequested(): Promise<boolean> {
   if (Platform.OS !== 'android') return false;
   const config = await configService.getConfig();
   return providerOrder(config).includes('shizuku');
+}
+
+export type AtomicClipboardCapture =
+  | { kind: 'legacy' | 'unavailable' | 'blocked' | 'empty' }
+  | { kind: 'text'; text: string }
+  | { kind: 'payload'; filePath: string; mimeType: string; fileName: string; fileSize: number };
+
+/** Capture text or an opened URI descriptor in one privileged operation, rather than
+ * performing hasText, getText, hasImage and saveImage against different clipboard versions. */
+export async function captureSnapshotAsync(): Promise<AtomicClipboardCapture> {
+  if (Platform.OS !== 'android') return { kind: 'legacy' };
+  const config = await configService.getConfig();
+  if (!config?.clipboardAccessMode || config.clipboardAccessMode === 'legacy') {
+    return { kind: 'legacy' };
+  }
+  const order = providerOrder(config);
+  if (!order.includes('root')) closePrivilegedRoot();
+  for (const provider of order) {
+    if (provider !== 'root' && provider !== 'lsposed') return { kind: 'legacy' };
+    const snapshot = await capturePrivilegedSnapshot(provider, isClipboardFileSyncEnabled(config));
+    if (snapshot.status === 'blocked') return { kind: 'blocked' };
+    if (snapshot.status === 'unavailable') continue;
+    if (snapshot.text) return { kind: 'text', text: snapshot.text };
+    if (snapshot.filePath && snapshot.mimeType && snapshot.fileName) {
+      return {
+        kind: 'payload',
+        filePath: snapshot.filePath,
+        mimeType: snapshot.mimeType,
+        fileName: snapshot.fileName,
+        fileSize: Number(snapshot.fileSize) || 0,
+      };
+    }
+    return { kind: 'empty' };
+  }
+  return { kind: 'unavailable' };
 }
 
 /**

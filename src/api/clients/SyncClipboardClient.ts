@@ -61,10 +61,7 @@ export class SyncClipboardClient extends APIClient implements ISyncClipboardAPI,
     try {
       this.validateProfile(profile);
 
-      console.log(
-        '[SyncClipboardClient] putClipboard - Profile to upload:',
-        JSON.stringify(profile, null, 2)
-      );
+      console.log('[SyncClipboardClient] putClipboard - Upload started');
 
       await this.put(
         SyncClipboardClient.PROFILE_ENDPOINT,
@@ -74,20 +71,7 @@ export class SyncClipboardClient extends APIClient implements ISyncClipboardAPI,
 
       console.log('[SyncClipboardClient] putClipboard - Upload successful');
     } catch (error) {
-      console.error('[SyncClipboardClient] Failed to put clipboard:', error);
-      if (error instanceof Error) {
-        console.error('[SyncClipboardClient] Error details:', {
-          message: error.message,
-          name: error.name,
-        });
-      }
-      if (error && typeof error === 'object' && 'response' in error) {
-        const errorObj = error as Record<string, unknown>;
-        console.error(
-          '[SyncClipboardClient] Server response:',
-          JSON.stringify(errorObj.response, null, 2)
-        );
-      }
+      console.error('[SyncClipboardClient] Failed to put clipboard');
       throw error;
     }
   }
@@ -132,17 +116,19 @@ export class SyncClipboardClient extends APIClient implements ISyncClipboardAPI,
    * 3. 最后上传当前剪贴板配置
    */
   async putContent(content: ClipboardContent, options?: PutContentOptions): Promise<void> {
+    const { contentToProfileDto } = await import('@/utils/clipboard/convert');
+    const profile = await contentToProfileDto(content, { signal: options?.signal });
+    await this.stageHistoryContent(content, profile, options);
+    await this.putClipboard(profile, options?.signal);
+  }
+
+  async stageHistoryContent(
+    content: ClipboardContent,
+    profile: ProfileDto,
+    options?: PutContentOptions
+  ): Promise<void> {
     const signal = options?.signal;
     const onProgress = options?.onProgress;
-
-    console.log('[SyncClipboardClient] putContent - Starting:', {
-      type: content.type,
-      hasData: content.hasData,
-      fileName: content.fileName,
-    });
-
-    const { contentToProfileDto } = await import('@/utils/clipboard/convert');
-    const profile = await contentToProfileDto(content, { signal });
 
     if (!profile.hash) {
       throw new ValidationError('Profile hash is required for history upload');
@@ -200,10 +186,6 @@ export class SyncClipboardClient extends APIClient implements ISyncClipboardAPI,
         }
       }
     }
-
-    await this.putClipboard(profile, signal);
-
-    console.log('[SyncClipboardClient] putContent completed successfully');
   }
 
   /**

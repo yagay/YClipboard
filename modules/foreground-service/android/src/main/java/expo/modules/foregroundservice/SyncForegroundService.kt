@@ -13,6 +13,7 @@ import android.os.IBinder
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import expo.modules.nativeutil.NativeLogger
+import expo.modules.nativeutil.NativeRemoteReceiver
 
 /** Foreground service; authorized independent entry and system Sticky can restore Headless. */
 class SyncForegroundService : Service() {
@@ -70,6 +71,10 @@ class SyncForegroundService : Service() {
                 throw error
             }
         }
+
+        /** A failed JS startup must not tear down an already authorized native receiver. */
+        fun retainNativeReception(context: Context): Boolean =
+            isRunning && IndependentBackgroundPolicy.isAllowed(context) && NativeRemoteReceiver.isActive()
 
         @Synchronized
         fun requestStop(context: Context) {
@@ -172,17 +177,21 @@ class SyncForegroundService : Service() {
                         stopSelfResult(startId)
                         return START_NOT_STICKY
                     }
+                    NativeRemoteReceiver.start(applicationContext, this)
                     // Ordinary explicit starts originate in Headless. Boot/recovery starts do not.
                     if (intent == null || independentEntry) {
                         val validate = independentEntry || IndependentBackgroundPolicy.isAllowed(this)
-                        if (ServiceRuntimeSession.ensureStarted(this, validate) == null) {
+                        val session = runCatching { ServiceRuntimeSession.ensureStarted(this, validate) }
+                        if (session.getOrNull() == null && !retainNativeReception(this)) {
                             requestStop(this)
                             stopForeground(STOP_FOREGROUND_REMOVE)
                             stopSelfResult(startId)
                             return START_NOT_STICKY
                         }
+                        if (session.getOrNull() == null) NativeLogger.i(TAG, "Native receiver retained during JS startup failure")
                     }
                 } catch (error: Exception) {
+                    NativeRemoteReceiver.stop(this)
                     NativeLogger.e(TAG, "Cannot start foreground sync", error)
                     // 前台服务失败不能结束 Headless，也不能修改用户暂停状态。
                     synchronized(Companion) {
@@ -217,6 +226,8 @@ class SyncForegroundService : Service() {
         // 永久停止优先，随后划掉主界面的临时停止不能覆盖它。
         val pending = if (prefs.getString(STOP_REASON, null) == "stop") "stop" else reason
         prefs.edit().putString(STOP_REASON, pending).commit()
+        NativeRemoteReceiver.cancelUpload(this)
+        NativeRemoteReceiver.stop(this)
         ShizukuRecovery.disable(this)
         if (pending == "stop") ForegroundServiceModule.sendStopEvent()
         else ForegroundServiceModule.sendTempStopEvent()
@@ -245,6 +256,7 @@ class SyncForegroundService : Service() {
     }
 
     override fun onDestroy() {
+        NativeRemoteReceiver.stop(this)
         synchronized(Companion) {
             if (instance === this) {
                 instance = null

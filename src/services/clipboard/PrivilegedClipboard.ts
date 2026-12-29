@@ -1,6 +1,7 @@
 import { recordDiagnostic } from '@/utils/DiagnosticEvents';
 import { requireOptionalNativeModule } from 'expo-modules-core';
 import { Platform } from 'react-native';
+import type { ClipboardWriteResult } from './ClipboardWritePolicy';
 
 export type PrivilegedMode = 'root' | 'lsposed';
 export type PrivilegedSnapshot = {
@@ -18,8 +19,14 @@ export type PrivilegedPayload = {
 };
 type NativeBridge = {
   readText(mode: PrivilegedMode): Promise<PrivilegedSnapshot>;
+  writeText?(mode: PrivilegedMode, text: string): Promise<ClipboardWriteResult>;
+  captureSnapshot?(
+    mode: PrivilegedMode,
+    allowFiles: boolean
+  ): Promise<PrivilegedPayload & { text?: string }>;
   closeRoot(): void;
   setRootRecoveryEnabled(enabled: boolean, preserveStartupFailure: boolean): void;
+  setLsposedRecoveryEnabled?(enabled: boolean, preserveStartupFailure: boolean): void;
   saveImage(mode: PrivilegedMode): Promise<PrivilegedPayload>;
   saveFile(mode: PrivilegedMode): Promise<PrivilegedPayload>;
   startEvents(mode: PrivilegedMode): void;
@@ -109,6 +116,15 @@ export function setRootRecoveryEnabled(enabled: boolean, preserveStartupFailure 
   );
 }
 
+export function setLsposedRecoveryEnabled(enabled: boolean, preserveStartupFailure = false): void {
+  if (Platform.OS !== 'android') return;
+  recordDiagnostic('recovery', 'reconfigure', 'started', { provider: 'lsposed', enabled });
+  requireOptionalNativeModule<NativeBridge>('YClipboardPrivileged')?.setLsposedRecoveryEnabled?.(
+    enabled,
+    preserveStartupFailure
+  );
+}
+
 export async function savePrivilegedFile(mode: PrivilegedMode): Promise<PrivilegedPayload> {
   if (Platform.OS !== 'android') return { status: 'unavailable' };
   const bridge = requireOptionalNativeModule<NativeBridge>('YClipboardPrivileged');
@@ -117,5 +133,38 @@ export async function savePrivilegedFile(mode: PrivilegedMode): Promise<Privileg
     return await bridge.saveFile(mode);
   } catch {
     return { status: 'unavailable' };
+  }
+}
+
+/** Return unavailable only when the transport positively reports that it did not dispatch. */
+export async function writePrivilegedText(
+  mode: PrivilegedMode,
+  text: string
+): Promise<ClipboardWriteResult> {
+  if (Platform.OS !== 'android') return 'unavailable';
+  const bridge = requireOptionalNativeModule<NativeBridge>('YClipboardPrivileged');
+  if (!bridge?.writeText) return 'unavailable';
+  try {
+    const status = await bridge.writeText(mode, text);
+    const result = status === 'ok' || status === 'unavailable' ? status : 'failed';
+    recordDiagnostic('provider', 'write', result, { provider: mode });
+    return result;
+  } catch {
+    recordDiagnostic('provider', 'write', 'failed', { provider: mode });
+    return 'failed';
+  }
+}
+
+/** The descriptor and text are taken from the same Android ClipData object. */
+export async function capturePrivilegedSnapshot(mode: PrivilegedMode, allowFiles: boolean) {
+  if (Platform.OS !== 'android') return { status: 'unavailable' as const };
+  const bridge = requireOptionalNativeModule<NativeBridge>('YClipboardPrivileged');
+  if (!bridge?.captureSnapshot) return { status: 'unavailable' as const };
+  try {
+    const result = await bridge.captureSnapshot(mode, allowFiles);
+    recordDiagnostic('provider', 'read', result.status, { provider: mode });
+    return result;
+  } catch {
+    return { status: 'unavailable' as const };
   }
 }

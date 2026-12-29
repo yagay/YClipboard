@@ -124,7 +124,7 @@ export interface AppConfig {
   enableClipboardFileSync?: boolean;
   clipboardAutoPriority?: 'legacy' | 'root' | 'lsposed' | 'root-first' | 'lsposed-first';
   /** Auto follows the selected privileged provider; manual policies remain independent. */
-  backgroundRuntimeMode?: 'auto' | 'legacy' | 'foreground' | 'shizuku' | 'root';
+  backgroundRuntimeMode?: 'auto' | 'legacy' | 'foreground' | 'shizuku' | 'root' | 'scheduled';
   /** Distinguishes a newly selected manual legacy policy from the old default. */
   backgroundRuntimeModeExplicit?: boolean;
 

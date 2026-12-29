@@ -162,8 +162,21 @@ export async function getDiagnosticSnapshot() {
       overlayShowing: safeBoolean(Overlay.isOverlayShowing),
     },
     runtime: {
-      configuredMode: safeEnum(policy.mode, ['auto', 'legacy', 'root', 'shizuku', 'foreground']),
-      effectiveMode: safeEnum(policy.effectiveMode, ['legacy', 'root', 'shizuku', 'foreground']),
+      configuredMode: safeEnum(policy.mode, [
+        'auto',
+        'legacy',
+        'root',
+        'shizuku',
+        'foreground',
+        'scheduled',
+      ]),
+      effectiveMode: safeEnum(policy.effectiveMode, [
+        'legacy',
+        'root',
+        'shizuku',
+        'foreground',
+        'scheduled',
+      ]),
       recovery: policy.recovery,
       backgroundEnabled: config.enableBackgroundTasks,
       independentEnabled: independentBackgroundAllowed(config),

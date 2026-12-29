@@ -16,6 +16,7 @@ import { profileDtoToContent } from '../../utils/clipboard/convert';
 import { clipboardSyncState } from './SyncState';
 import { configService } from '../ConfigService';
 import { DedupedOperation } from '../../utils/DedupedOperation';
+import { drainNativeRemoteInbox, noteNativeRemoteDelivery } from './NativeRemoteReception';
 import { logStartupPoint, measureStartup } from '../StartupTiming';
 
 /** 远程剪贴板变化回调：仅在内容哈希变化时触发 */
@@ -169,6 +170,9 @@ class RemoteClipboardMonitor {
    * 重新连接并刷新。
    */
   async handleForeground(): Promise<void> {
+    // Android notification permissions/channels can change while in Settings.
+    // Redeliver the current profile once; the handler retries the preview only.
+    this._lastContentHash = null;
     await this.resumeAndRefresh();
   }
 
@@ -285,6 +289,8 @@ class RemoteClipboardMonitor {
     const version = this.connectionVersion;
     return this._fetchOp.execute(true, undefined, signal ?? null, async (sig) =>
       traceDiagnostic('remote', 'refresh', async () => {
+        await drainNativeRemoteInbox();
+        const expectedServer = await configService.getActiveServer();
         const apiClient = await measureStartup('remote.getClient', () => getAPIClient());
         if (sig.aborted) throw Object.assign(new Error('Aborted'), { name: 'AbortError' });
         const profile = await measureStartup('remote.getClipboard', () =>
@@ -295,6 +301,14 @@ class RemoteClipboardMonitor {
         const content: ClipboardContent = profileDtoToContent(profile);
         logStartupPoint('remote.firstContent', { type: content.type, hasData: content.hasData });
         await this.deliver(content, version);
+        if (
+          version === this.connectionVersion &&
+          !sig.aborted &&
+          expectedServer?.id &&
+          this.callbacks.size > 0
+        ) {
+          await noteNativeRemoteDelivery(content.profileHash || '', expectedServer.id);
+        }
         if (sig.aborted) throw Object.assign(new Error('Aborted'), { name: 'AbortError' });
         clipboardSyncState.clearSyncError();
         return content;

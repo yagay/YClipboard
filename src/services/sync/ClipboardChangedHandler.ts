@@ -57,6 +57,7 @@ class ClipboardChangedHandler {
   private remoteGeneration = 0;
   private lastNotificationHash: string | null = null;
   private lastAppliedHash: string | null = null;
+  private lastEchoHash: string | null = null;
 
   private constructor() {}
 
@@ -72,6 +73,7 @@ class ClipboardChangedHandler {
     this.lastRemoteProfileHash = null;
     this.lastNotificationHash = null;
     this.lastAppliedHash = null;
+    this.lastEchoHash = null;
   }
 
   resetLastLocalProfileHash(): void {
@@ -115,13 +117,16 @@ class ClipboardChangedHandler {
       clearJustUploadedHash();
       // 更新 lastRemoteProfileHash，防止后续重复处理
       this.lastRemoteProfileHash = currentHash;
+      this.lastEchoHash = currentHash;
       return;
     }
     clearJustUploadedHash();
 
     const config = await configService.getConfig();
     if (generation !== this.remoteGeneration) return;
-    if (currentHash === this.lastRemoteProfileHash) return;
+    const duplicate = currentHash === this.lastRemoteProfileHash;
+    if (duplicate && this.lastEchoHash === currentHash) return;
+    if (!duplicate) this.lastEchoHash = null;
     const previousHash = this.lastRemoteProfileHash;
     this.lastRemoteProfileHash = currentHash;
     const isCurrent = () =>
@@ -145,7 +150,7 @@ class ClipboardChangedHandler {
         this.lastNotificationHash !== currentHash &&
         receipt !== currentHash
       ) {
-        if (showRemoteClipboardNotification(content.text)) {
+        if (showRemoteClipboardNotification(content.text, server?.id, currentHash)) {
           this.lastNotificationHash = currentHash;
           if (content.profileHash) await this.writeReceipt(receiptKey, content.profileHash);
         }
@@ -153,6 +158,10 @@ class ClipboardChangedHandler {
         recordDiagnostic('remote', 'preview', 'skipped');
       }
     }
+
+    // Foreground return may follow a notification permission change. Retry only
+    // the undelivered preview, not the already-persisted history or clipboard write.
+    if (duplicate) return;
 
     let historyError: unknown;
     let historyFailed = false;
@@ -226,6 +235,13 @@ class ClipboardChangedHandler {
     content: ClipboardContent,
     config: AppConfig
   ): Promise<ClipboardContent | null> {
+    const allowed =
+      AppState.currentState === 'active'
+        ? config?.autoSync === true
+        : config?.backgroundRuntimeMode !== 'scheduled' &&
+          config?.enableBackgroundTasks === true &&
+          config?.enableBackgroundDownload === true;
+    if (!allowed) return null;
     const autoDownloadMaxSize = config?.autoDownloadMaxSize ?? 5 * 1024 * 1024;
 
     if (content.fileSize! > autoDownloadMaxSize) {
@@ -237,14 +253,15 @@ class ClipboardChangedHandler {
 
     try {
       const result = await downloadRemoteClipboard(content);
+      if (!result?.fileUri) return null;
       console.log('[ClipboardChangedHandler] Auto-download completed');
       return result;
     } catch (error) {
-      const err = error as Error;
-      if (err?.name !== 'AbortError') {
-        console.error('[ClipboardChangedHandler] Auto-download failed:', error);
-      }
-      return null;
+      if (error instanceof Error && error.name === 'AbortError') return null;
+      recordDiagnostic('remote', 'download', 'failed', { type: content.type });
+      // Do not acknowledge the hash when the data transfer failed. The normal
+      // server polling/reconnect path will deliver the same profile again.
+      throw new Error('Remote clipboard attachment download failed');
     }
   }
 
@@ -263,6 +280,8 @@ class ClipboardChangedHandler {
       return false;
     if (content.type !== 'Text' && (config.autoCopyTextOnly || !content.fileUri)) return false;
 
+    if (AppState.currentState !== 'active' && config.backgroundRuntimeMode === 'scheduled')
+      return false;
     const autoSyncEnabled = config?.autoSync ?? false;
     const bgDownloadEnabled = !!(config?.enableBackgroundTasks && config?.enableBackgroundDownload);
     const isAppActive = AppState.currentState === 'active';
@@ -325,6 +344,7 @@ class ClipboardChangedHandler {
     const isStartupBaseline = shouldUseStartupBaseline(this.lastLocalProfileHash, 'local');
     const config = await configService.getConfig();
 
+    if (AppState.currentState !== 'active' && config?.backgroundRuntimeMode === 'scheduled') return;
     const autoSync = config?.autoSync ?? false;
     const bgUpload = config?.enableBackgroundTasks && config?.enableBackgroundUpload;
     if (!autoSync && !bgUpload) return;
@@ -350,7 +370,7 @@ class ClipboardChangedHandler {
     if (isStartupBaseline) return;
 
     try {
-      const uploaded = await uploadLocalClipboard(content);
+      const uploaded = await uploadLocalClipboard(content, true);
       if (uploaded && Platform.OS === 'android') {
         const preview = this.getContentPreview(content);
         updateForegroundNotification(true, preview);

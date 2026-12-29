@@ -27,12 +27,13 @@ import java.util.concurrent.atomic.AtomicBoolean
 /** User-selected privileged transport. Timeout and disconnect are unavailable, not empty. */
 class PrivilegedClipboardModule : Module() {
     private val rootRecovery = RootRecoveryController()
+    private val lsposedRecovery = LsposedRecoveryController()
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
     private val imageWorker = Executors.newSingleThreadExecutor()
     private var connection: ServiceConnection? = null
     private var service: IClipboardUserService? = null
-    private var pending: ((Bundle) -> Unit)? = null
+    private val pendingRoot = mutableListOf<(IClipboardUserService?) -> Unit>()
 
     private var eventMode: String? = null
     private var eventSession = ""
@@ -80,17 +81,83 @@ class PrivilegedClipboardModule : Module() {
                 }
             }
         }
+        AsyncFunction("writeText") { mode: String, text: String, promise: Promise -> writeText(mode, text, promise) }
+        AsyncFunction("captureSnapshot") { mode: String, allowFiles: Boolean, promise: Promise ->
+            saveUri(mode, false, promise, capture = true, allowFiles = allowFiles)
+        }
         AsyncFunction("saveImage") { mode: String, promise: Promise -> saveUri(mode, true, promise) }
         AsyncFunction("saveFile") { mode: String, promise: Promise -> saveUri(mode, false, promise) }
         Function("setRootRecoveryEnabled") { enabled: Boolean, preserveStartupFailure: Boolean ->
             appContext.reactContext?.let { rootRecovery.setEnabled(it, enabled, preserveStartupFailure) }
             Unit
         }
+        Function("setLsposedRecoveryEnabled") { enabled: Boolean, preserveStartupFailure: Boolean ->
+            appContext.reactContext?.let { lsposedRecovery.setEnabled(it, enabled, preserveStartupFailure) }
+            Unit
+        }
         Function("closeRoot") { main.post { close() }; Unit }
-        OnDestroy { rootRecovery.dispose(); main.post { stopEvents(); close(); worker.shutdown(); imageWorker.shutdownNow() } }
+        OnDestroy { rootRecovery.dispose(); lsposedRecovery.dispose(); main.post { stopEvents(); close(); worker.shutdown(); imageWorker.shutdownNow() } }
     }
 
-    private fun saveUri(mode: String, image: Boolean, promise: Promise) {
+    private fun writeText(mode: String, text: String, promise: Promise) {
+        val context = appContext.reactContext
+        if (context == null || text.length > PrivilegedClipboardProtocol.MAX_TEXT_LENGTH) {
+            promise.resolve("unavailable")
+            return
+        }
+        main.post {
+            val deadline = SystemClock.elapsedRealtime() + 4_000L
+            val dispatch = ClipboardWriteDispatch(deadline)
+            val report: (String) -> Unit = { status ->
+                NativeLogger.diagnostic("provider", "write", status, mode)
+                promise.resolve(status)
+            }
+            val finish: (String) -> Unit = { status -> if (dispatch.finish()) report(status) }
+            main.postDelayed({
+                // If a write may already have occurred, don't issue a second write via fallback.
+                dispatch.timeout()?.let(report)
+            }, 4_000L)
+            when (mode) {
+                "root" -> withRoot(context) { remote ->
+                    if (remote == null) finish("unavailable")
+                    else runCatching {
+                        worker.execute {
+                            if (!dispatch.begin(SystemClock.elapsedRealtime())) {
+                                main.post { finish("unavailable") }
+                            } else {
+                                val result = runCatching { remote.setSafeText(text, deadline) }.getOrDefault(false)
+                                main.post { finish(if (result) "ok" else "failed") }
+                            }
+                        }
+                    }.onFailure { finish("unavailable") }
+                }
+                "lsposed" -> {
+                    val reply = object : ResultReceiver(main) {
+                        override fun onReceiveResult(code: Int, data: Bundle?) {
+                            finish(data?.getString("status") ?: "failed")
+                        }
+                    }
+                    if (!dispatch.begin(SystemClock.elapsedRealtime())) {
+                        finish("unavailable")
+                        return@post
+                    }
+                    runCatching {
+                        context.sendBroadcast(Intent(PrivilegedClipboardProtocol.REQUEST)
+                            .setPackage(PrivilegedClipboardProtocol.SYSTEM_UI)
+                            .putExtra(PrivilegedClipboardProtocol.OP, PrivilegedClipboardProtocol.WRITE_TEXT)
+                            .putExtra(PrivilegedClipboardProtocol.TEXT, text)
+                            .putExtra(PrivilegedClipboardProtocol.DEADLINE, deadline)
+                            .putExtra(PrivilegedClipboardProtocol.REPLY, reply),
+                            PrivilegedClipboardProtocol.SYSTEM_PERMISSION)
+                    }.onFailure { finish("failed") }
+                }
+                else -> finish("unavailable")
+            }
+        }
+    }
+
+    private fun saveUri(mode: String, image: Boolean, promise: Promise,
+                        capture: Boolean = false, allowFiles: Boolean = true) {
         val context = appContext.reactContext
         if (context == null) { promise.resolve(mapOf("status" to "unavailable")); return }
         main.post {
@@ -103,12 +170,18 @@ class PrivilegedClipboardModule : Module() {
                 val status = reply.getString("status", "unavailable")
                 NativeLogger.diagnostic("provider", if (image) "image" else "file", status ?: "unavailable", mode)
                 val uri = reply.getString("contentUri")
-                if (status != "ok" || uri == null) {
+                if (status != "ok" || uri == null ||
+                    (capture && reply.getBoolean("hasFile") && !allowFiles)) {
                     PrivilegedClipboardProtocol.closeDescriptor(reply)
-                    promise.resolve(mapOf("status" to status))
+                    promise.resolve(if (capture && status == "ok" && uri == null)
+                        mapOf("status" to status, "text" to reply.getString("text"))
+                    else mapOf("status" to status))
                 } else {
                     runCatching {
-                        imageWorker.execute { promise.resolve(copyGrantedUri(context, reply, image)) }
+                        imageWorker.execute {
+                            promise.resolve(copyGrantedUri(context, reply,
+                                image || (capture && reply.getBoolean("hasImage"))))
+                        }
                     }.onFailure {
                         PrivilegedClipboardProtocol.closeDescriptor(reply)
                         promise.resolve(mapOf("status" to "unavailable"))
@@ -285,25 +358,43 @@ class PrivilegedClipboardModule : Module() {
     }
 
     private fun readRoot(context: Context, finish: (Bundle) -> Unit, payload: Boolean = false) {
-        service?.let { read(it, finish, payload); return }
-        if (connection != null) { finish(PrivilegedClipboardProtocol.unavailable()); return }
-        pending = finish
+        withRoot(context) { remote ->
+            if (remote == null) finish(PrivilegedClipboardProtocol.unavailable())
+            else read(remote, finish, payload)
+        }
+    }
+
+    /** Requests made during the same bind all receive its result; none overwrites another. */
+    private fun withRoot(context: Context, ready: (IClipboardUserService?) -> Unit) {
+        service?.let { ready(it); return }
+        if (pendingRoot.size >= 32) { ready(null); return }
+        pendingRoot.add(ready)
+        if (connection != null) return
         val conn = object : ServiceConnection {
             override fun onServiceConnected(name: ComponentName, binder: IBinder) {
                 if (connection !== this) return
-                service = IClipboardUserService.Stub.asInterface(binder)
+                val remote = IClipboardUserService.Stub.asInterface(binder)
+                service = remote
                 NativeLogger.diagnostic("provider", "connect", "connected", "root")
-                val callback = pending
-                pending = null
-                if (callback != null) service?.let { read(it, callback, payload) }
+                val callbacks = pendingRoot.toList()
+                pendingRoot.clear()
+                callbacks.forEach { callback -> runCatching { callback(remote) } }
             }
 
-            override fun onServiceDisconnected(name: ComponentName) { if (connection === this) { NativeLogger.diagnostic("provider", "connect", "disconnected", "root"); close() } }
+            override fun onServiceDisconnected(name: ComponentName) {
+                if (connection === this) {
+                    NativeLogger.diagnostic("provider", "connect", "disconnected", "root")
+                    close()
+                }
+            }
+            override fun onBindingDied(name: ComponentName) { if (connection === this) close() }
+            override fun onNullBinding(name: ComponentName) { if (connection === this) close() }
         }
         connection = conn
         try {
             RootService.bind(Intent(context, ClipboardRootService::class.java), conn)
         } catch (_: Exception) { close() }
+        main.postDelayed({ if (connection === conn && service == null) close() }, 4_000L)
     }
 
     private fun read(remote: IClipboardUserService, finish: (Bundle) -> Unit, payload: Boolean) {
@@ -322,9 +413,9 @@ class PrivilegedClipboardModule : Module() {
         val conn = connection
         connection = null
         service = null
-        val callback = pending
-        pending = null
-        callback?.invoke(PrivilegedClipboardProtocol.unavailable())
+        val callbacks = pendingRoot.toList()
+        pendingRoot.clear()
+        callbacks.forEach { callback -> runCatching { callback(null) } }
         if (conn != null) runCatching { RootService.unbind(conn) }
     }
 }

@@ -6,16 +6,19 @@ import React from 'react';
 // @ts-expect-error React Native 的 Jest 依赖提供 renderer，但未附带类型声明。
 import TestRenderer, { act } from 'react-test-renderer';
 import { Alert, Platform } from 'react-native';
+import { openClipboardNotificationChannel } from 'native-util';
 import { BackgroundSettings } from '../screens/settings/BackgroundSettings';
 import { requestServiceRuntime } from '../services/ServiceRuntime';
 import { useSettingsStore } from '../stores';
 import { configService } from '../services/ConfigService';
 import { DEFAULT_APP_CONFIG, type AppConfig } from '../types/storage';
 
+jest.mock('native-util', () => ({ openClipboardNotificationChannel: jest.fn(() => true) }));
 jest.mock('../components/settings', () => ({
   SettingsSection: 'section',
   SettingSwitch: 'setting-switch',
   SettingDropdown: 'setting-dropdown',
+  SettingAction: 'setting-action',
 }));
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 jest.mock('../stores', () => ({ useSettingsStore: jest.fn() }));
@@ -339,3 +342,37 @@ it.each(['root', 'lsposed'] as const)(
     }
   }
 );
+
+it('opens independent service and content notification channels without changing sync settings', async () => {
+  const previous = Platform.OS;
+  Platform.OS = 'android';
+  try {
+    await render(false, { enableBackgroundTasks: true, backgroundRuntimeMode: 'root' });
+    const actions = root.root.findAllByType('setting-action');
+    const service = actions.find(
+      (item: { props: { label: string } }) =>
+        item.props.label === 'settings.backgroundServiceChannel'
+    );
+    const remote = actions.find(
+      (item: { props: { label: string } }) =>
+        item.props.label === 'settings.remoteClipboardNotification'
+    );
+    await act(async () => {
+      service.props.onPress();
+      remote.props.onPress();
+    });
+    expect(openClipboardNotificationChannel).toHaveBeenNthCalledWith(
+      1,
+      false,
+      'settings.foregroundNotification'
+    );
+    expect(openClipboardNotificationChannel).toHaveBeenNthCalledWith(
+      2,
+      true,
+      'settings.remoteClipboardNotification'
+    );
+    expect(configService.updateModule).not.toHaveBeenCalled();
+  } finally {
+    Platform.OS = previous;
+  }
+});

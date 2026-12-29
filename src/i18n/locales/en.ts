@@ -281,8 +281,11 @@ const en: DeepString<typeof zh> = {
       'Follows clipboard access by default, or choose manually. Guardians only restore the background sync service.',
     runtimeAuto: 'Follow clipboard mode (default)',
     runtimeHint_lsposed:
-      'Uses LSPosed clipboard events, foreground service and sticky recovery. No Root or Shizuku guardian or overlay keep-alive.',
+      'Uses LSPosed clipboard events, a SystemUI guardian, foreground service and sticky recovery. No Root, Shizuku or overlay keep-alive required.',
     runtimeRoot: 'Root daemon',
+    runtimeScheduled: 'Scheduled (no ongoing notification)',
+    runtimeHint_scheduled:
+      'Android checks for remote text periodically, no more often than every 15 minutes and possibly much later. Background uploading, file download and auto-copy are not part of this mode. Content notifications still use their own setting.',
     runtimeForeground: 'Foreground service',
     clipboardAccessSection: 'Background Clipboard Access',
     backgroundReliabilitySection: 'Background Reliability',
@@ -295,6 +298,12 @@ const en: DeepString<typeof zh> = {
     enableBackgroundTasksTitle: 'Enable Background Tasks',
     enableBackgroundTasksMessage:
       'Enabling background tasks will keep the app running in the background, significantly increasing battery usage. Enable only when needed.\n\nYou may set battery optimization to "Unrestricted" and lock SyncClipboard in the multitasking screen to reduce the chance of the system killing background tasks.',
+    backgroundServiceChannel: 'Background service notification channel',
+    backgroundServiceChannelDesc:
+      'Turn off the service notification in Android settings without stopping the service or disabling content notifications. Android may still list the foreground service in Active apps.',
+    remoteClipboardChannelDesc:
+      'Manage remote clipboard content notifications independently from the service notification.',
+    notificationChannelSettings: 'System settings',
     foregroundNotification: 'Persistent notification',
     foregroundServiceSticky: 'Automatic recovery via persistent notification',
     foregroundServiceStickyDesc:
@@ -316,6 +325,8 @@ const en: DeepString<typeof zh> = {
     independentBackground: 'Independent background operation',
     independentBackgroundDesc:
       'Continue syncing after dismissing the main screen, and restore after reboot and unlock. Requires background upload or download and a foreground service notification. Pause or stop from the notification.',
+    independentBackgroundScheduledDesc:
+      'Let Android restore scheduled reception after reboot and unlock. Background tasks and either background download or remote notifications must be enabled. Does not override force stop.',
     independentBackgroundInactive:
       'Not active yet. Enable the required background tasks and foreground service.',
     tileRecovery: 'Restore via Quick Settings tiles',

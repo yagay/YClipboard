@@ -19,7 +19,17 @@ object PrivilegedClipboardProtocol {
     const val SESSION = "session"
     const val SUBSCRIBE = "subscribe"
     const val UNSUBSCRIBE = "unsubscribe"
+    const val RECOVERY_WATCH = "recovery_watch"
+    const val RECOVERY_CLEAR = "recovery_clear"
+    const val RECOVERY_READY = "recovery_ready"
+    const val RECOVERY_FAILED = "recovery_failed"
+    const val RECOVERY_TOKEN = "recovery_token"
+    const val RECOVERY_TICKET = "recovery_ticket"
     const val READ_URI = "read_uri"
+    const val WRITE_TEXT = "write_text"
+    const val TEXT = "text"
+    const val DEADLINE = "deadline"
+    const val MAX_TEXT_LENGTH = 100_000
     const val FD = "descriptor"
     const val EVENT = 1
     const val LEASE_MS = 45_000L
@@ -35,7 +45,7 @@ object PrivilegedClipboardProtocol {
         // Explicit text wins; never coerce a URI or Intent into text.
         val text = item.text?.toString()
         if (text != null && clip.description.hasMimeType("text/*")) {
-            if (text.length > 100_000) return unavailable()
+            if (text.length > MAX_TEXT_LENGTH) return unavailable()
             return Bundle().apply { putString("status", "ok"); putString("text", text) }
         }
         if (clip.itemCount != 1) return unavailable()

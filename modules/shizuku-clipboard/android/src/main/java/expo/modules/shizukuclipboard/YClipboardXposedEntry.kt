@@ -1,8 +1,10 @@
 package expo.modules.shizukuclipboard
 
 import android.app.Application
+import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.ClipboardManager
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -11,6 +13,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.ResultReceiver
+import android.os.SystemClock
 import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface
 import java.util.concurrent.Executors
@@ -20,6 +23,7 @@ import expo.modules.shizukuclipboard.gboard.GboardHistoryRules
 
 /** API 102. SystemUI provider and independent opt-in Gboard clipboard enhancement. */
 class YClipboardXposedEntry : XposedModule() {
+    private var recovery = RecoveryWatch()
     private var gboard: GboardHooks? = null
     private var receiver: BroadcastReceiver? = null
     private var context: Context? = null
@@ -89,6 +93,31 @@ class YClipboardXposedEntry : XposedModule() {
                     }.getOrNull()
                     if (expected != sentFromUid) return
                 }
+                val operation = intent.getStringExtra(PrivilegedClipboardProtocol.OP)
+                if (operation in setOf(PrivilegedClipboardProtocol.RECOVERY_WATCH,
+                        PrivilegedClipboardProtocol.RECOVERY_CLEAR, PrivilegedClipboardProtocol.RECOVERY_READY,
+                        PrivilegedClipboardProtocol.RECOVERY_FAILED)) {
+                    val token = intent.extras?.getBinder(PrivilegedClipboardProtocol.RECOVERY_TOKEN) ?: return
+                    when (operation) {
+                        PrivilegedClipboardProtocol.RECOVERY_WATCH -> {
+                            @Suppress("DEPRECATION")
+                            val ticket = intent.getParcelableExtra<PendingIntent>(PrivilegedClipboardProtocol.RECOVERY_TICKET) ?: return
+                            @Suppress("DEPRECATION")
+                            val result = intent.getParcelableExtra<ResultReceiver>(PrivilegedClipboardProtocol.REPLY) ?: return
+                            val expectedUid = runCatching {
+                                context.packageManager.getApplicationInfo(PrivilegedClipboardProtocol.APP_PACKAGE, 0).uid
+                            }.getOrNull() ?: return
+                            val ok = ticket.creatorUid == expectedUid &&
+                                ticket.creatorPackage == PrivilegedClipboardProtocol.APP_PACKAGE &&
+                                runCatching { recovery.watch(token, ticket); true }.getOrDefault(false)
+                            runCatching { result.send(0, Bundle().apply { putString("status", if (ok) "ok" else "unavailable") }) }
+                        }
+                        PrivilegedClipboardProtocol.RECOVERY_CLEAR -> recovery.clear(token)
+                        PrivilegedClipboardProtocol.RECOVERY_READY -> recovery.ready(token)
+                        PrivilegedClipboardProtocol.RECOVERY_FAILED -> recovery.startupFailed(token)
+                    }
+                    return
+                }
                 @Suppress("DEPRECATION")
                 val reply = intent.getParcelableExtra<ResultReceiver>(PrivilegedClipboardProtocol.REPLY) ?: return
                 val op = intent.getStringExtra(PrivilegedClipboardProtocol.OP)
@@ -100,6 +129,22 @@ class YClipboardXposedEntry : XposedModule() {
                 }
                 if (op == PrivilegedClipboardProtocol.UNSUBSCRIBE) {
                     if (id == session) stopEvents()
+                    return
+                }
+                if (op == PrivilegedClipboardProtocol.WRITE_TEXT) {
+                    val text = intent.getStringExtra(PrivilegedClipboardProtocol.TEXT)
+                    val status = if (text == null || text.length > PrivilegedClipboardProtocol.MAX_TEXT_LENGTH ||
+                        SystemClock.elapsedRealtime() >= intent.getLongExtra(PrivilegedClipboardProtocol.DEADLINE, 0)) {
+                        "failed"
+                    } else {
+                        runCatching {
+                            val manager = context.getSystemService(ClipboardManager::class.java)
+                                ?: return@runCatching "unavailable"
+                            manager.setPrimaryClip(ClipData.newPlainText("YClipboard", text))
+                            "ok"
+                        }.getOrDefault("failed")
+                    }
+                    runCatching { reply.send(0, Bundle().apply { putString("status", status) }) }
                     return
                 }
                 val value = runCatching {
@@ -145,6 +190,7 @@ class YClipboardXposedEntry : XposedModule() {
             return true
         }
         stopEvents()
+        recovery.close()
         uriWorker.shutdown()
         val rx = receiver
         if (rx != null) {
@@ -166,7 +212,10 @@ class YClipboardXposedEntry : XposedModule() {
             }
             return
         }
-        if (uriWorker.isShutdown) uriWorker = Executors.newSingleThreadExecutor()
+        if (uriWorker.isShutdown) {
+            uriWorker = Executors.newSingleThreadExecutor()
+            recovery = RecoveryWatch()
+        }
         runCatching {
             val app = Class.forName("android.app.ActivityThread").getDeclaredMethod("currentApplication")
                 .invoke(null) as? Application

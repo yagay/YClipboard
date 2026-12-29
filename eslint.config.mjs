@@ -14,6 +14,8 @@ export default [
       '.expo/**',
       'dist/**',
       'build/**',
+      'android/.gradle/**',
+      'android/**/build/**',
       'plugins/build/**',
       'modules/*/build/**',
       'modules/*/android/build/**',

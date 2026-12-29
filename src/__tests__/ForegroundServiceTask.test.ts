@@ -4,6 +4,7 @@ import { configService } from '../services/ConfigService';
 import { backgroundRuntimeState } from '../services/BackgroundRuntimeState';
 import { acquireStartupOverlay } from '../services/overlay/OverlayManager';
 import { nativeSleep } from 'native-timer';
+import { configureNativeReception } from '../services/sync/NativeRemoteReception';
 import type { AppConfig } from '../types/storage';
 
 jest.mock('react-native', () => ({ Platform: { OS: 'android' } }));
@@ -35,6 +36,9 @@ jest.mock('../services/BackgroundRuntimeState', () => ({
   },
 }));
 jest.mock('../services/overlay/OverlayManager', () => ({ acquireStartupOverlay: jest.fn() }));
+jest.mock('../services/sync/NativeRemoteReception', () => ({
+  configureNativeReception: jest.fn(),
+}));
 jest.mock('native-timer', () => ({ nativeSleep: jest.fn() }));
 
 beforeEach(async () => {
@@ -271,4 +275,22 @@ test('仅开启远端内容通知也能维持后台服务', async () => {
   jest.mocked(ForegroundService.isRunning).mockReturnValue(true);
   await foregroundServiceTask.start();
   expect(ForegroundService.stopService).not.toHaveBeenCalled();
+});
+
+test('keeps scheduled reception after React cleanup but cancels it when background is paused', async () => {
+  const cfg = {
+    backgroundRuntimeMode: 'scheduled',
+    enableBackgroundTasks: true,
+    showRemoteClipboardNotification: true,
+  } as AppConfig;
+  jest.mocked(configService.getConfig).mockResolvedValue(cfg);
+  await foregroundServiceTask.start();
+  expect(ForegroundService.startService).not.toHaveBeenCalled();
+  expect(configureNativeReception).toHaveBeenCalledWith(cfg, true, true);
+  jest.mocked(configureNativeReception).mockClear();
+  await foregroundServiceTask.stop();
+  expect(configureNativeReception).not.toHaveBeenCalled();
+  jest.mocked(backgroundRuntimeState.isTempDisabled).mockReturnValue(true);
+  await foregroundServiceTask.stop();
+  expect(configureNativeReception).toHaveBeenCalledWith(null, false);
 });

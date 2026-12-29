@@ -26,8 +26,8 @@ object NativeLogger {
     private val diagnosticSeen = HashMap<String, Pair<String, Long>>()
     private var diagnosticCleanupDay = ""
     private val diagnosticExecutor = Executors.newSingleThreadExecutor()
-    private val diagnosticComponents = setOf("provider", "listener", "recovery", "runtime", "gboard", "overlay", "sms")
-    private val diagnosticActions = setOf("connect", "read", "image", "file", "subscribe", "recover", "start", "stop", "settings", "probe", "permission")
+    private val diagnosticComponents = setOf("provider", "listener", "recovery", "runtime", "gboard", "overlay", "sms", "remote", "network")
+    private val diagnosticActions = setOf("connect", "read", "write", "image", "file", "subscribe", "recover", "start", "stop", "settings", "probe", "permission", "poll", "preview", "refresh")
     private val diagnosticOutcomes = setOf("started", "ok", "failed", "unavailable", "blocked", "connected", "disconnected", "stopped", "skipped")
     private val diagnosticProviders = setOf("root", "lsposed", "shizuku", "overlay", "native")
     private val executor = Executors.newSingleThreadExecutor()

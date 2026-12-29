@@ -25,6 +25,10 @@ import { getHistoryTransferQueue } from '../history/HistoryTransferQueue';
 import { getClipboardChangedHandler } from './ClipboardChangedHandler';
 import { createHistoryChangedHandler } from './historyChangedHandler';
 import { createTransferQueueChangedHandler } from './historyTransferQueueChangedHandler';
+import { addNetworkChangeListener } from 'native-util';
+import { clearTimer, setTimer } from 'native-timer';
+import { backgroundRuntimeState } from '../BackgroundRuntimeState';
+import { cancelPendingUpload, retryPendingUpload, stopPendingRetry } from './PersistentAutoUpload';
 import { cancelRemoteClipboardNotification } from '../notification/RemoteClipboardNotification';
 
 class ClipboardSyncService {
@@ -64,10 +68,12 @@ class ClipboardSyncService {
     this._subscribeToClipboardChanges();
     this._subscribeToHistoryChanges();
     this._subscribeToTransferQueue();
+    this._registerUploadRecovery();
   }
 
   async stop(): Promise<void> {
     this._isStarted = false;
+    stopPendingRetry();
     this._cleanups.forEach((unsub) => unsub());
     this._cleanups.length = 0;
     getClipboardChangedHandler().resetLastRemoteProfileHash();
@@ -79,8 +85,15 @@ class ClipboardSyncService {
   }
 
   private _applyConfig(cfg: AppConfig | null): void {
-    this._bgUploadEnabled = !!cfg?.enableBackgroundUpload;
+    const realtime = cfg?.backgroundRuntimeMode !== 'scheduled';
+    this._bgUploadEnabled = !!(
+      realtime &&
+      cfg?.enableBackgroundTasks &&
+      cfg.enableBackgroundUpload
+    );
+    if (cfg?.autoSync !== true && !this._bgUploadEnabled) cancelPendingUpload();
     this._bgDownloadEnabled = !!(
+      realtime &&
       cfg?.enableBackgroundTasks &&
       (cfg.enableBackgroundDownload || cfg.showRemoteClipboardNotification)
     );
@@ -96,6 +109,7 @@ class ClipboardSyncService {
       notifyEnabled !== this._notifyEnabled || autoApplyEnabled !== this._autoApplyEnabled;
     this._notifyEnabled = notifyEnabled;
     this._autoApplyEnabled = autoApplyEnabled;
+    if (newServerKey !== this._activeServerKey) stopPendingRetry();
     if (newServerKey !== this._activeServerKey || deliveryChanged) {
       this._activeServerKey = newServerKey;
       getClipboardChangedHandler().resetLastRemoteProfileHash();
@@ -153,6 +167,35 @@ class ClipboardSyncService {
     const handler = createHistoryChangedHandler();
     historyService.addChangeCallback(handler);
     this._cleanups.push(() => historyService.removeChangeCallback(handler));
+  }
+
+  private _registerUploadRecovery(): void {
+    const tick = () => {
+      void retryPendingUpload();
+    };
+    try {
+      const timer = setTimer(tick, 15000, 'clipboard-auto-upload-recovery');
+      this._cleanups.push(() => clearTimer(timer));
+    } catch {
+      // Foreground-only fallback if the existing native timer is unavailable.
+      const timer = setInterval(tick, 15000);
+      this._cleanups.push(() => clearInterval(timer));
+    }
+    try {
+      const network = addNetworkChangeListener?.(() => {
+        void retryPendingUpload(true);
+      });
+      if (network) this._cleanups.push(() => network.remove());
+    } catch {
+      // Periodic retry remains available in the existing runtime.
+    }
+    this._cleanups.push(
+      backgroundRuntimeState.subscribe(() => {
+        if (backgroundRuntimeState.isTempDisabled()) stopPendingRetry();
+        else tick();
+      })
+    );
+    tick();
   }
 
   private _subscribeToTransferQueue(): void {

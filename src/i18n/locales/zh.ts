@@ -265,8 +265,11 @@ const zh = {
     runtimeModeDesc: '默认跟随剪贴板读取方式，也可手动选择。守护仅负责恢复后台同步服务。',
     runtimeAuto: '跟随剪贴板模式（默认）',
     runtimeHint_lsposed:
-      '使用 LSPosed 监听剪贴板，前台服务和 Sticky 维持后台同步；不启用 Root、Shizuku 守护或悬浮窗保活。',
+      '使用 LSPosed 监听剪贴板，SystemUI 守护、前台服务和 Sticky 恢复后台同步；不需要 Root、Shizuku 或悬浮窗保活。',
     runtimeRoot: 'Root 独立守护',
+    runtimeScheduled: '定时接收（无常驻通知）',
+    runtimeHint_scheduled:
+      '由 Android 定时检查远端文字，检查间隔最短 15 分钟，实际可能更久。不含后台上传、文件下载或自动复制；内容通知仍由独立开关控制。',
     runtimeForeground: '前台服务',
     clipboardAccessSection: '后台剪贴板读取',
     backgroundReliabilitySection: '运行保障',
@@ -278,6 +281,11 @@ const zh = {
     enableBackgroundTasksTitle: '开启后台任务',
     enableBackgroundTasksMessage:
       '启用后台任务后，应用将在后台持续运行相关服务，大幅增加电量消耗，强烈建议按需开启。\n\n如有需要，可以在系统设置中将 SyncClipboard 的电池优化设为「不受限制」，并在多任务界面锁定 SyncClipboard，减少系统关闭后台任务的概率。',
+    backgroundServiceChannel: '后台服务通知渠道',
+    backgroundServiceChannelDesc:
+      '可在系统设置关闭“后台服务正在运行”的通知显示，保留后台服务和独立内容通知。系统仍可能在活动应用管理器显示前台服务。',
+    remoteClipboardChannelDesc: '单独管理远端剪贴板内容通知，与后台服务通知无关。',
+    notificationChannelSettings: '系统设置',
     foregroundNotification: '常驻通知',
     foregroundServiceSticky: '常驻通知自动恢复',
     foregroundServiceStickyDesc:
@@ -299,6 +307,8 @@ const zh = {
     independentBackground: '独立后台运行',
     independentBackgroundDesc:
       '划掉主界面后继续同步，设备重启并解锁后自动恢复。需开启后台上传或下载及前台服务通知。可通过通知暂停或停止同步。',
+    independentBackgroundScheduledDesc:
+      '重启并解锁后由 Android 恢复定时接收。仍需开启后台任务及后台下载或远端内容通知；不保证强制停止后继续运行。',
     independentBackgroundInactive: '当前未生效，请开启所需的后台任务和前台服务。',
     tileRecovery: '通过快捷操作磁贴恢复',
     tileRecoveryDesc: '下拉系统通知中心，显示 SyncClipboard 快捷磁贴时即会尝试恢复，无需点击',

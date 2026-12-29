@@ -3,10 +3,26 @@ import * as native from 'native-util';
 import i18n from '@/i18n';
 import { recordDiagnostic } from '@/utils/DiagnosticEvents';
 
-export function showRemoteClipboardNotification(text: string): boolean {
+export function showRemoteClipboardNotification(
+  text: string,
+  serverId?: string,
+  hash?: string
+): boolean {
   if (Platform.OS !== 'android' || !text.trim()) return false;
   try {
+    const nativeShown =
+      serverId && hash
+        ? native.publishNativeRemotePreview?.(
+            serverId,
+            hash,
+            text,
+            i18n.t('settings.remoteClipboardNotificationTitle'),
+            i18n.t('settings.remoteClipboardNotification'),
+            i18n.t('settings.remoteClipboardNotificationCopy')
+          )
+        : undefined;
     const shown =
+      nativeShown ??
       native.showRemoteClipboardNotification?.(
         text,
         i18n.t('settings.remoteClipboardNotificationTitle'),

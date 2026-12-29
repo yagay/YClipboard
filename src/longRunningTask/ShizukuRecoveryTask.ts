@@ -1,6 +1,9 @@
 import { Platform } from 'react-native';
 import { setRecoveryEnabled } from 'shizuku-clipboard';
-import { setRootRecoveryEnabled } from '../services/clipboard/PrivilegedClipboard';
+import {
+  setRootRecoveryEnabled,
+  setLsposedRecoveryEnabled,
+} from '../services/clipboard/PrivilegedClipboard';
 import { getStopReason } from 'foreground-service';
 import { LongRunningTask } from './LongRunningTask';
 import { configService } from '../services/ConfigService';
@@ -52,6 +55,7 @@ export class ShizukuRecoveryTask extends LongRunningTask {
       ) {
         setRecoveryEnabled(false);
         setRootRecoveryEnabled(false);
+        setLsposedRecoveryEnabled(false);
       }
       return;
     }
@@ -68,6 +72,7 @@ export class ShizukuRecoveryTask extends LongRunningTask {
     this.unsubscribeState = null;
     setRecoveryEnabled(false, preserveStartupFailure);
     setRootRecoveryEnabled(false, preserveStartupFailure);
+    setLsposedRecoveryEnabled(false, preserveStartupFailure);
   }
 
   isRunning(): boolean {
@@ -82,9 +87,10 @@ export class ShizukuRecoveryTask extends LongRunningTask {
       // The automatic guardian is for actual background sync. Manual/legacy policies
       // retain their existing behavior even with both directions off.
       (policy.mode !== 'auto' ||
-        policy.effectiveMode !== 'root' ||
+        (policy.recovery !== 'root' && policy.recovery !== 'lsposed') ||
         config.enableBackgroundUpload ||
-        config.enableBackgroundDownload)
+        config.enableBackgroundDownload ||
+        config.showRemoteClipboardNotification)
     );
   }
 
@@ -96,13 +102,14 @@ export class ShizukuRecoveryTask extends LongRunningTask {
       this.isConfigEnabled(config) &&
       !backgroundRuntimeState.isTempDisabled() &&
       !getStopReason();
-    if (enabled && runtimePolicy(config).recovery === 'root') {
-      setRecoveryEnabled(false);
-      setRootRecoveryEnabled(true);
-    } else {
-      setRootRecoveryEnabled(false);
-      setRecoveryEnabled(enabled);
-    }
+    const recovery = enabled ? runtimePolicy(config).recovery : null;
+    // Disable all old owners before granting the one new revocable capability.
+    if (recovery !== 'shizuku') setRecoveryEnabled(false);
+    if (recovery !== 'root') setRootRecoveryEnabled(false);
+    if (recovery !== 'lsposed') setLsposedRecoveryEnabled(false);
+    if (recovery === 'shizuku') setRecoveryEnabled(true);
+    if (recovery === 'root') setRootRecoveryEnabled(true);
+    if (recovery === 'lsposed') setLsposedRecoveryEnabled(true);
   }
 }
 

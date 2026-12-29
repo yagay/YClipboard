@@ -108,8 +108,15 @@ internal object RemoteClipboardNotification {
                 )
             }
             expire?.let(handler::removeCallbacks)
-            pending = CopyRequest(token, text, SystemClock.elapsedRealtime() + LIFETIME_MS)
-            expire = Runnable { expire(token) }.also { handler.postDelayed(it, LIFETIME_MS) }
+            val app = context.applicationContext
+            // Keep the in-memory ticket if the keystore is locked/unavailable; never fall
+            // back to persisting plaintext. Invalidate any previous persistent ticket first.
+            val deadline = SystemClock.elapsedRealtime() + LIFETIME_MS
+            RemoteCopyTicketStore.clear(app)
+            val durable = RemoteCopyTicketStore.save(app, token, text, deadline)
+            NativeLogger.i("RemoteClipboardNotification", "copy ticket durable=$durable")
+            pending = CopyRequest(token, text, deadline)
+            expire = Runnable { expire(app, token) }.also { handler.postDelayed(it, LIFETIME_MS) }
             try {
                 manager.notify(ID, builder.build())
             } catch (error: RuntimeException) {
@@ -131,10 +138,11 @@ internal object RemoteClipboardNotification {
     }
 
     @Synchronized
-    private fun expire(token: String) {
+    private fun expire(context: Context, token: String) {
         if (pending?.token == token) {
             pending = null
             expire = null
+            RemoteCopyTicketStore.clear(context)
         }
     }
 
@@ -143,6 +151,7 @@ internal object RemoteClipboardNotification {
         expire?.let(handler::removeCallbacks)
         expire = null
         pending = null
+        RemoteCopyTicketStore.clear(context)
         context.getSystemService(NotificationManager::class.java)?.cancel(ID)
     }
 
@@ -150,7 +159,9 @@ internal object RemoteClipboardNotification {
     fun copy(context: Context, token: String?): Boolean {
         val keyguard = context.getSystemService(KeyguardManager::class.java) ?: return false
         if (keyguard.isDeviceLocked || keyguard.isKeyguardLocked) return false
-        val item = pending ?: return false
+        val item = pending ?: RemoteCopyTicketStore.load(context)?.let {
+            CopyRequest(it.token, it.text, it.deadline)
+        } ?: return false
         if (item.token != token || SystemClock.elapsedRealtime() > item.deadline) return false
         val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return false
         return try {

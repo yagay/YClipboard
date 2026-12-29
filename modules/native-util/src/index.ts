@@ -77,6 +77,22 @@ export interface NativeUtilModuleType {
   openLocationSettings(): boolean;
   showNotification(options: NativeNotificationOptions): boolean;
   cancelNotification(id: number): boolean;
+  openClipboardNotificationChannel(content: boolean, channelName: string): boolean;
+  configureNativeRemoteReceiver(config: string | null): Promise<boolean>;
+  offerNativeTextUpload?(encoded: string): Promise<boolean>;
+  cancelNativeTextUpload?(): Promise<void>;
+  ownsNativeTextUpload?(id: string): Promise<boolean>;
+  readNativeRemoteInbox(): Promise<string>;
+  ackNativeRemoteInbox(id: string): Promise<boolean>;
+  recordNativeRemoteDelivery(serverId: string, hash: string): Promise<void>;
+  publishNativeRemotePreview(
+    serverId: string,
+    hash: string,
+    text: string,
+    title: string,
+    channel: string,
+    action: string
+  ): boolean;
   showRemoteClipboardNotification(
     text: string,
     title: string,
@@ -168,6 +184,62 @@ export function openLocationSettings(): boolean {
 export function showNotification(options: NativeNotificationOptions): boolean {
   if (Platform.OS !== 'android') return false;
   return NativeUtilModule.showNotification(options);
+}
+
+export function openClipboardNotificationChannel(content: boolean, channelName: string): boolean {
+  if (Platform.OS !== 'android') return false;
+  return NativeUtilModule.openClipboardNotificationChannel?.(content, channelName) ?? false;
+}
+
+export function configureNativeRemoteReceiver(config: string | null): Promise<boolean> {
+  if (Platform.OS !== 'android') return Promise.resolve(false);
+  return NativeUtilModule.configureNativeRemoteReceiver?.(config) ?? Promise.resolve(false);
+}
+
+export function offerNativeTextUpload(encoded: string): Promise<boolean> {
+  return NativeUtilModule?.offerNativeTextUpload?.(encoded) ?? Promise.resolve(false);
+}
+
+export function cancelNativeTextUpload(): Promise<void> {
+  return NativeUtilModule?.cancelNativeTextUpload?.() ?? Promise.resolve();
+}
+
+export function ownsNativeTextUpload(id: string): Promise<boolean> {
+  return NativeUtilModule?.ownsNativeTextUpload?.(id) ?? Promise.resolve(false);
+}
+
+export function readNativeRemoteInbox(): Promise<string> {
+  if (Platform.OS !== 'android') return Promise.resolve('[]');
+  return NativeUtilModule.readNativeRemoteInbox?.() ?? Promise.resolve('[]');
+}
+
+export function ackNativeRemoteInbox(id: string): Promise<boolean> {
+  if (Platform.OS !== 'android') return Promise.resolve(false);
+  return NativeUtilModule.ackNativeRemoteInbox?.(id) ?? Promise.resolve(false);
+}
+
+export function recordNativeRemoteDelivery(serverId: string, hash: string): Promise<void> {
+  if (Platform.OS !== 'android') return Promise.resolve();
+  return NativeUtilModule.recordNativeRemoteDelivery?.(serverId, hash) ?? Promise.resolve();
+}
+
+export function publishNativeRemotePreview(
+  serverId: string,
+  hash: string,
+  text: string,
+  title: string,
+  channel: string,
+  action: string
+): boolean | undefined {
+  if (Platform.OS !== 'android') return undefined;
+  return NativeUtilModule.publishNativeRemotePreview?.(
+    serverId,
+    hash,
+    text,
+    title,
+    channel,
+    action
+  );
 }
 
 export function showRemoteClipboardNotification(

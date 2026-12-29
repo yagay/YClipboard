@@ -139,6 +139,7 @@ export function migrateAppConfig(value: unknown, defaults: AppConfig): AppConfig
       raw.backgroundRuntimeMode === 'foreground' ||
       raw.backgroundRuntimeMode === 'shizuku' ||
       raw.backgroundRuntimeMode === 'root' ||
+      (raw.backgroundRuntimeMode === 'scheduled' && raw.backgroundRuntimeModeExplicit === true) ||
       (raw.backgroundRuntimeMode === 'legacy' && raw.backgroundRuntimeModeExplicit === true)
         ? raw.backgroundRuntimeMode
         : 'auto',

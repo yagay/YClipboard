@@ -149,6 +149,57 @@ class NativeUtilModule : Module() {
             )
         }
 
+        Function("openClipboardNotificationChannel") { content: Boolean, channelName: String ->
+            val context = appContext.reactContext ?: return@Function false
+            runCatching {
+                val manager = context.getSystemService(android.app.NotificationManager::class.java)
+                    ?: return@Function false
+                val id = if (content) "remote_clipboard" else "syncclipboard_foreground"
+                manager.createNotificationChannel(android.app.NotificationChannel(id, channelName,
+                    android.app.NotificationManager.IMPORTANCE_LOW).apply {
+                    setShowBadge(false)
+                    if (content) lockscreenVisibility = android.app.Notification.VISIBILITY_SECRET
+                })
+                context.startActivity(android.content.Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
+                    .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID, id)
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                true
+            }.getOrDefault(false)
+        }
+
+        AsyncFunction("configureNativeRemoteReceiver") { config: String? ->
+            val context = appContext.reactContext ?: return@AsyncFunction false
+            NativeRemoteReceiver.configure(context, config)
+        }
+        AsyncFunction("offerNativeTextUpload") { encoded: String ->
+            val context = appContext.reactContext ?: return@AsyncFunction false
+            NativeRemoteReceiver.offerUpload(context, encoded)
+        }
+        AsyncFunction("cancelNativeTextUpload") {
+            appContext.reactContext?.let { NativeRemoteReceiver.cancelUpload(it) }
+            Unit
+        }
+        AsyncFunction("ownsNativeTextUpload") { id: String ->
+            val context = appContext.reactContext ?: return@AsyncFunction false
+            NativeRemoteReceiver.ownsUpload(context, id)
+        }
+        AsyncFunction("readNativeRemoteInbox") {
+            val context = appContext.reactContext ?: return@AsyncFunction "[]"
+            NativeRemoteReceiver.readInbox(context)
+        }
+        AsyncFunction("ackNativeRemoteInbox") { id: String ->
+            val context = appContext.reactContext ?: return@AsyncFunction false
+            NativeRemoteReceiver.acknowledge(context, id)
+        }
+        AsyncFunction("recordNativeRemoteDelivery") { serverId: String, hash: String ->
+            appContext.reactContext?.let { NativeRemoteReceiver.delivered(it, serverId, hash) }
+        }
+        Function("publishNativeRemotePreview") { serverId: String, hash: String, text: String, title: String, channel: String, action: String ->
+            val context = appContext.reactContext ?: return@Function false
+            NativeRemoteReceiver.publishPreview(context, serverId, hash, text, title, channel, action)
+        }
+
         Function("showRemoteClipboardNotification") { text: String, title: String, channel: String, action: String ->
             val context = appContext.reactContext ?: return@Function false
             RemoteClipboardNotification.show(context, text, title, channel, action)

@@ -1,3 +1,6 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as native from 'native-util';
+import { AppState } from 'react-native';
 import type { ClipboardContent } from '../types/clipboard';
 
 const mockDownloadData = jest.fn();
@@ -20,13 +23,33 @@ jest.mock('../services/client/ClientService', () => ({
 jest.mock('../services/ConfigService', () => ({
   configService: {
     getActiveServer: jest.fn(),
+    getConfig: jest.fn(),
   },
+}));
+
+jest.mock('@react-native-async-storage/async-storage', () => ({
+  getItem: jest.fn(),
+  setItem: jest.fn(),
+  removeItem: jest.fn(),
+}));
+
+jest.mock('native-util', () => ({
+  offerNativeTextUpload: jest.fn(),
+  cancelNativeTextUpload: jest.fn(),
 }));
 
 jest.mock('../services/NetworkAutoSwitchService', () => ({
   networkAutoSwitchService: {
     ensureCurrentServer: jest.fn(async () => undefined),
   },
+}));
+
+jest.mock('../services/ClientFactory', () => ({
+  createClientFromConfig: jest.fn(),
+}));
+
+jest.mock('../services/sync/NativeRemoteReception', () => ({
+  noteNativeRemoteDelivery: jest.fn(),
 }));
 
 jest.mock('../services/sync/RemoteClipboardMonitor', () => ({
@@ -66,6 +89,9 @@ import { downloadRemoteClipboard, setRemoteClipboard } from '../services/sync/Cl
 import { configService } from '../services/ConfigService';
 import { networkAutoSwitchService } from '../services/NetworkAutoSwitchService';
 import { remoteClipboardMonitor } from '../services/sync/RemoteClipboardMonitor';
+import { clipboardSyncState } from '../services/sync/SyncState';
+import { historyService } from '../services/history/HistoryService';
+import { createHistoryItem } from '../types/clipboard';
 
 describe('setRemoteClipboard', () => {
   const localContent: ClipboardContent = {
@@ -93,6 +119,47 @@ describe('setRemoteClipboard', () => {
       expect.any(Function),
       expect.any(AbortSignal)
     );
+  });
+
+  it('uses the native first attempt without reporting delivery until the server accepts it', async () => {
+    const server = (await configService.getActiveServer())!;
+    let pending: string | null = null;
+    jest.mocked(AsyncStorage.getItem).mockImplementation(async () => pending);
+    jest.mocked(AsyncStorage.setItem).mockImplementation(async (_, value) => {
+      pending = value;
+    });
+    jest.mocked(AsyncStorage.removeItem).mockImplementation(async () => {
+      pending = null;
+    });
+    const previousAppState = AppState.currentState;
+    const previous = clipboardSyncState.getState();
+    jest.mocked(configService.getConfig).mockResolvedValue({
+      enableBackgroundTasks: true,
+      enableBackgroundUpload: true,
+      activeServerIndex: 0,
+      servers: [server],
+    } as never);
+    jest
+      .mocked(historyService.getItem)
+      .mockResolvedValue(
+        createHistoryItem({ ...localContent, profileHash: localContent.profileHash!, timestamp: 1 })
+      );
+    jest.mocked(clipboardSyncState.getState).mockReturnValueOnce({
+      ...previous,
+      remoteContent: { ...localContent, profileHash: 'remote' },
+    });
+    jest.mocked(native.offerNativeTextUpload!).mockResolvedValue(true);
+    AppState.currentState = 'background';
+    try {
+      expect(
+        await setRemoteClipboard(localContent, new AbortController().signal, undefined, true)
+      ).toBe(false);
+      expect(native.offerNativeTextUpload).toHaveBeenCalledTimes(1);
+      expect(mockSetRemoteClipboard).not.toHaveBeenCalled();
+      expect(clipboardSyncState.setRemoteContent).not.toHaveBeenCalled();
+    } finally {
+      AppState.currentState = previousAppState;
+    }
   });
 });
 

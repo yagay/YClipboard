@@ -18,5 +18,6 @@ interface IClipboardUserService {
     void reportRecoveryStartupFailed(IBinder callerToken) = 12;
     Bundle getSafeTextSnapshot() = 13;
     Bundle getSafeUriSnapshot() = 14;
+    boolean setSafeText(String text, long deadlineElapsed) = 15;
     void destroy() = 16777114;
 }

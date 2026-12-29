@@ -8,6 +8,7 @@ import android.os.Bundle
 import android.os.Binder
 import android.os.IBinder
 import android.os.Parcel
+import android.os.SystemClock
 import java.util.IdentityHashMap
 
 /**
@@ -160,6 +161,7 @@ class ClipboardUserService @JvmOverloads constructor(private val uriContext: Con
                 }
                 TRANSACTION_DISPATCH_PRIMARY_CLIP_CHANGED -> {
                     data.enforceInterface(PRIMARY_CLIP_CHANGED_DESCRIPTOR)
+                    if (Binder.getCallingUid() != android.os.Process.SYSTEM_UID) return false
                     val callbacks = synchronized(clientLifecycleLock) {
                         clients.values.map { record -> record.token to record.callback }
                     }
@@ -186,7 +188,8 @@ class ClipboardUserService @JvmOverloads constructor(private val uriContext: Con
     /** Snapshot for the opt-in Root provider. Sensitive clips are never returned. */
     override fun getSafeTextSnapshot(): Bundle {
         if (!isSafeCaller()) return PrivilegedClipboardProtocol.unavailable()
-        return readSafeSnapshot()
+        val identity = Binder.clearCallingIdentity()
+        return try { readSafeSnapshot() } finally { Binder.restoreCallingIdentity(identity) }
     }
 
     private fun readSafeSnapshot(): Bundle {
@@ -211,7 +214,33 @@ class ClipboardUserService @JvmOverloads constructor(private val uriContext: Con
         }
     }
 
+    /** Only the authenticated app may write bounded plain text through this transport. */
+    override fun setSafeText(text: String, deadlineElapsed: Long): Boolean {
+        if (!isSafeCaller() || text.length > PrivilegedClipboardProtocol.MAX_TEXT_LENGTH ||
+            deadlineElapsed - SystemClock.elapsedRealtime() !in 1L..4_000L) return false
+        val identity = Binder.clearCallingIdentity()
+        return try {
+            val clipboard = getClipboardService() ?: return false
+            val clip = ClipData.newPlainText("YClipboard", text)
+            val methods = clipboard.javaClass.methods.filter { it.name == "setPrimaryClip" }
+                .sortedByDescending { it.parameterCount }
+            for (method in methods) {
+                val args = ClipboardWriteArguments.build(method.parameterTypes, clip, PACKAGE_NAME) ?: continue
+                // Never retry after invoking a write: a delayed success may overwrite a newer clip.
+                if (SystemClock.elapsedRealtime() >= deadlineElapsed) return false
+                method.invoke(clipboard, *args)
+                return true
+            }
+            false
+        } catch (_: Exception) {
+            false
+        } finally {
+            Binder.restoreCallingIdentity(identity)
+        }
+    }
+
     override fun getPrimaryClipText(): String {
+        if (ownerUid != null && !isSafeCaller()) return ""
         return try {
             val clipboard = getClipboardService() ?: return ""
             val clip = findAndInvokeMethod(clipboard, "getPrimaryClip") as? ClipData
@@ -230,6 +259,7 @@ class ClipboardUserService @JvmOverloads constructor(private val uriContext: Con
     }
 
     override fun hasPrimaryClipText(): Boolean {
+        if (ownerUid != null && !isSafeCaller()) return false
         return try {
             val clipboard = getClipboardService()
                 ?: throw IllegalStateException("Clipboard service is unavailable")
@@ -245,6 +275,7 @@ class ClipboardUserService @JvmOverloads constructor(private val uriContext: Con
     }
 
     override fun hasPrimaryClipImage(): Boolean {
+        if (ownerUid != null && !isSafeCaller()) return false
         return try {
             val clipboard = getClipboardService() ?: return false
             val desc = findAndInvokeMethod(clipboard, "getPrimaryClipDescription") as? ClipDescription
@@ -256,6 +287,7 @@ class ClipboardUserService @JvmOverloads constructor(private val uriContext: Con
     }
 
     override fun getPrimaryClipImageUri(): String {
+        if (ownerUid != null && !isSafeCaller()) return ""
         return try {
             val clipboard = getClipboardService() ?: return ""
             val clip = findAndInvokeMethod(clipboard, "getPrimaryClip") as? ClipData
@@ -301,6 +333,7 @@ class ClipboardUserService @JvmOverloads constructor(private val uriContext: Con
         callerToken: IBinder,
         callback: IClipboardChangedCallback
     ): Boolean {
+        if (ownerUid != null && !isSafeCaller()) return false
         synchronized(clientLifecycleLock) {
             val client = registerClientLocked(callerToken, callback) ?: return false
             return try {
@@ -336,6 +369,7 @@ class ClipboardUserService @JvmOverloads constructor(private val uriContext: Con
     }
 
     override fun clearClipboardChangedCallback(callerToken: IBinder) {
+        if (ownerUid != null && !isSafeCaller()) return
         synchronized(clientLifecycleLock) {
             val client = clients[callerToken] ?: return
             removeClientLocked(client, unlinkDeathRecipient = true)
@@ -461,6 +495,7 @@ class ClipboardUserService @JvmOverloads constructor(private val uriContext: Con
      * It detects an alive UserService whose cached system clipboard Binder has died.
      */
     override fun isClipboardServiceHealthy(): Boolean {
+        if (ownerUid != null && !isSafeCaller()) return false
         if (getClipboardService() == null) return false
         val binder = clipboardBinder ?: return false
         return try {
@@ -474,22 +509,28 @@ class ClipboardUserService @JvmOverloads constructor(private val uriContext: Con
     private val recoveryWatch = RecoveryWatch()
 
     override fun watchRecovery(callerToken: IBinder, recovery: PendingIntent) {
+        if (ownerUid != null && !isSafeCaller()) return
+        if (recovery.creatorUid != Binder.getCallingUid()) return
         recoveryWatch.watch(callerToken, recovery)
     }
 
     override fun clearRecoveryWatch(callerToken: IBinder) {
+        if (ownerUid != null && !isSafeCaller()) return
         recoveryWatch.clear(callerToken)
     }
 
     override fun reportRecoveryStartupFailed(callerToken: IBinder) {
+        if (ownerUid != null && !isSafeCaller()) return
         recoveryWatch.startupFailed(callerToken)
     }
 
     override fun acknowledgeRecoveryReady(callerToken: IBinder) {
+        if (ownerUid != null && !isSafeCaller()) return
         recoveryWatch.ready(callerToken)
     }
 
     override fun destroy() {
+        if (ownerUid != null && !isSafeCaller()) return
         recoveryWatch.close()
         android.util.Log.i(TAG, "UserService destroy called, exiting process")
         synchronized(clientLifecycleLock) {

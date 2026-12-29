@@ -26,8 +26,16 @@ internal class RootRecoveryController {
     private var connection: ServiceConnection? = null
     private var context: Context? = null
     private var connectedOnce = false
-    private var retries = 0
-    private val retry = Runnable { if (requested) connect() }
+    private val rebind = UserServiceRebind(
+        schedule = { delay, action ->
+            val callback = Runnable { action() }
+            main.postDelayed(callback, delay)
+            val cancel: () -> Unit = { main.removeCallbacks(callback) }
+            cancel
+        },
+        canBind = { requested && connection == null },
+        bind = { connect() }
+    )
 
     private fun intent(context: Context) = Intent(context, RootRecoveryService::class.java)
         .addCategory(RootService.CATEGORY_DAEMON_MODE)
@@ -39,13 +47,13 @@ internal class RootRecoveryController {
             NativeLogger.diagnostic("recovery", if (enabled) "start" else "stop", if (enabled) "started" else "stopped", "root")
             if (enabled) {
                 if (!requested) {
-                    retries = 0
                     requested = true
+                    rebind.setRecoveryRequested(true)
                     connect()
                 }
             } else {
                 requested = false
-                main.removeCallbacks(retry)
+                rebind.setRecoveryRequested(false)
                 ShizukuRecovery.disable(context, owner)
                 runCatching { remote?.clear(token) }
                 val old = connection
@@ -79,7 +87,7 @@ internal class RootRecoveryController {
                     service.watch(token, ticket)
                     if (ServiceRuntimeSession.isReady()) service.ready(token)
                     else if (ServiceRuntimeSession.hasFailedStartup()) service.failed(token)
-                    retries = 0
+                    rebind.cancel()
                     NativeLogger.diagnostic("recovery", "recover", "connected", "root")
                     Log.i("YClipboardRecovery", "Root daemon registered")
                 } catch (_: Exception) { disconnected(this) }
@@ -102,10 +110,7 @@ internal class RootRecoveryController {
         runCatching { RootService.unbind(current) }
         NativeLogger.diagnostic("recovery", "recover", "unavailable", "root")
         Log.w("YClipboardRecovery", "Root daemon unavailable; foreground runtime remains active")
-        if (requested && connectedOnce && retries++ < 3) {
-            main.removeCallbacks(retry)
-            main.postDelayed(retry, 60_000)
-        }
+        if (requested) rebind.failed()
     }
 
     fun dispose() {
