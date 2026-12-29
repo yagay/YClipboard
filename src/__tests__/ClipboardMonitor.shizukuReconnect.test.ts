@@ -300,9 +300,13 @@ it.each(['root', 'lsposed'] as const)(
     event({ kind: 'empty' });
     for (let i = 0; i < 8; i++) await Promise.resolve();
     expect(changes).not.toHaveBeenCalled();
+    // An empty native snapshot now deliberately retries the configured reader.
+    // A subsequent valid text snapshot must not cause another native read.
+    const readsAfterEmptyFallback = readClipboard.mock.calls.length;
+    expect(readsAfterEmptyFallback).toBeGreaterThan(baseline);
     event({ kind: 'text', text: 'snapshot' });
     for (let i = 0; i < 8; i++) await Promise.resolve();
-    expect(readClipboard).toHaveBeenCalledTimes(baseline);
+    expect(readClipboard).toHaveBeenCalledTimes(readsAfterEmptyFallback);
     expect(changes).toHaveBeenCalledWith({ type: 'Text', text: 'snapshot', hasData: false });
   }
 );
