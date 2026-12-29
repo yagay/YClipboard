@@ -220,3 +220,56 @@ it('switches from Shizuku to Root, invalidates old listener and resumes on nativ
   await monitor.stop();
   expect(clean).toHaveBeenCalledTimes(1);
 });
+
+it('rechecks a quiet LSPosed listener without waiting for a clipboard event', async () => {
+  jest.useFakeTimers();
+  try {
+    jest.mocked(configService.getConfig).mockResolvedValue({
+      clipboardAccessMode: 'lsposed',
+    } as Awaited<ReturnType<typeof configService.getConfig>>);
+    jest
+      .mocked(subscribePrivilegedEvents)
+      .mockImplementationOnce(async (_mode, _change, _lost, available) => {
+        available();
+        return async () => {};
+      });
+    await monitor.start();
+    await jest.advanceTimersByTimeAsync(0);
+    const changed = jest.fn();
+    monitor.addCallback(changed);
+    const content = { type: 'Text', text: 'fresh foreground sample', hasData: true };
+    readClipboard.mockResolvedValue(content);
+    await jest.advanceTimersByTimeAsync(5000);
+    expect(changed).toHaveBeenCalledWith(content);
+    monitor.addBackgroundRunningChecker(() => true);
+    await monitor.handleBackground();
+    const reads = readClipboard.mock.calls.length;
+    await jest.advanceTimersByTimeAsync(10000);
+    expect(readClipboard).toHaveBeenCalledTimes(reads);
+  } finally {
+    await monitor.stop();
+    jest.useRealTimers();
+  }
+});
+
+it('queues a foreground recheck when a previous read is still running', async () => {
+  await monitor.start();
+  for (let i = 0; i < 5; i++) await Promise.resolve();
+  const changed = jest.fn();
+  monitor.addCallback(changed);
+  let finishRead!: (value: null) => void;
+  readClipboard.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finishRead = resolve;
+      })
+  );
+  const initial = monitor.triggerCheck();
+  monitor.handleForeground();
+  const content = { type: 'Text', text: 'new on foreground', hasData: true };
+  readClipboard.mockResolvedValue(content);
+  finishRead(null);
+  await initial;
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+  expect(changed).toHaveBeenCalledWith(content);
+});

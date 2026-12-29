@@ -65,6 +65,9 @@ const outcomes = [
   'disconnected',
   'connected',
   'changed',
+  'empty',
+  'unchanged',
+  'silent',
   'stopped',
 ] as const;
 const providers = ['root', 'lsposed', 'shizuku', 'overlay', 'native'] as const;

@@ -48,7 +48,7 @@ export class LocalClipboard {
   /**
    * 获取当前剪贴板内容
    */
-  async getClipboardContent(): Promise<ClipboardContent | null> {
+  async getClipboardContent(throwOnError = false): Promise<ClipboardContent | null> {
     try {
       // 先检查文本类型，避免 Android 将图片 URI 强制转换成文字并重新上传。
       const hasText = await measureStartup('local.hasText', () => ClipboardProxy.hasStringAsync());
@@ -108,6 +108,7 @@ export class LocalClipboard {
       // 没有内容
       return null;
     } catch (error) {
+      if (throwOnError) throw error;
       console.error('[ClipboardManager] Failed to get clipboard content:', error);
       return null;
     }

@@ -36,7 +36,16 @@ export async function readPrivilegedText(mode: PrivilegedMode): Promise<Privileg
   try {
     const result = await bridge.readText(mode);
     recordDiagnostic('provider', 'read', result.status, { provider: mode });
-    if (result.status === 'ok' || result.status === 'blocked') return result;
+    if (result.status === 'ok') {
+      recordDiagnostic(
+        'provider',
+        'detect',
+        result.text || result.hasImage || result.hasFile ? 'ok' : 'empty',
+        { provider: mode }
+      );
+      return result;
+    }
+    if (result.status === 'blocked') return result;
   } catch {
     // Missing native provider or authorization is a normal unavailable state.
   }
