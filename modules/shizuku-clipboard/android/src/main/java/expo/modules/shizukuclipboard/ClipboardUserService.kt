@@ -10,6 +10,8 @@ import android.os.IBinder
 import android.os.Parcel
 import android.os.SystemClock
 import java.util.IdentityHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 
 /**
  * ClipboardUserService — 运行在 Shizuku 进程（UID 2000/shell）中
@@ -150,6 +152,12 @@ class ClipboardUserService @JvmOverloads constructor(private val uriContext: Con
     private var systemListener: Any? = null
     private var registeredClipboardBinder: IBinder? = null
     private val clientLifecycleLock = Any()
+    // Never call ClipboardService again or invoke client Binder callbacks on
+    // ClipboardService's synchronous change-notification transaction.
+    private val changeDispatch = Executors.newSingleThreadExecutor { task ->
+        Thread(task, "YClipboard-clip-events").apply { isDaemon = true }
+    }
+
 
     /** Handles the hidden IOnPrimaryClipChangedListener Binder callback without linking it. */
     private val systemListenerBinder = object : Binder() {
@@ -162,25 +170,32 @@ class ClipboardUserService @JvmOverloads constructor(private val uriContext: Con
                 TRANSACTION_DISPATCH_PRIMARY_CLIP_CHANGED -> {
                     data.enforceInterface(PRIMARY_CLIP_CHANGED_DESCRIPTOR)
                     if (Binder.getCallingUid() != android.os.Process.SYSTEM_UID) return false
-                    val callbacks = synchronized(clientLifecycleLock) {
-                        clients.values.map { record -> record.token to record.callback }
-                    }
-                    val snapshot = if (ownerUid != null && callbacks.isNotEmpty()) {
-                        val identity = Binder.clearCallingIdentity()
-                        try {
-                            PrivilegedClipboardProtocol.eventSnapshot(readSafeSnapshot())
-                        } finally {
-                            Binder.restoreCallingIdentity(identity)
+                    try {
+                        changeDispatch.execute {
+                            val callbacks = synchronized(clientLifecycleLock) {
+                                clients.values.map { record -> record.token to record.callback }
+                            }
+                            if (callbacks.isEmpty()) return@execute
+                            val snapshot = if (ownerUid != null) {
+                                PrivilegedClipboardProtocol.eventSnapshot(readSafeSnapshot())
+                            } else null
+                            android.util.Log.d(
+                                TAG,
+                                "Clipboard event dispatch: mode=${if (ownerUid != null) "root" else "shizuku"}, " +
+                                    "kind=${snapshot?.getString("kind") ?: "signal"}, clients=${callbacks.size}"
+                            )
+                            callbacks.forEach { (token, callback) ->
+                                try {
+                                    if (snapshot != null) callback.onPrimaryClipSnapshot(snapshot)
+                                    else callback.onPrimaryClipChanged()
+                                } catch (e: Exception) {
+                                    android.util.Log.w(TAG, "Clipboard event forwarding failed: ${e.javaClass.simpleName}")
+                                    removeFailedClient(token, callback)
+                                }
+                            }
                         }
-                    } else null
-                    callbacks.forEach { (token, callback) ->
-                        try {
-                            if (snapshot != null) callback.onPrimaryClipSnapshot(snapshot)
-                            else callback.onPrimaryClipChanged()
-                        } catch (e: Exception) {
-                            android.util.Log.w(TAG, "Failed to forward clipboard change", e)
-                            removeFailedClient(token, callback)
-                        }
+                    } catch (e: RejectedExecutionException) {
+                        android.util.Log.w(TAG, "Clipboard event dispatch rejected")
                     }
                     return true
                 }
