@@ -61,7 +61,11 @@ object PrivilegedClipboardProtocol {
         val item = clip.getItemAt(0)
         // Explicit text wins; never coerce a URI or Intent into text.
         val text = item.text?.toString()
-        if (text != null && clip.description.hasMimeType("text/*")) {
+        // ClipData.Item.text is already explicit text. Some applications supply
+        // non-text or incomplete MIME descriptions alongside a valid text item.
+        // Rejecting that text causes a false empty snapshot even though the
+        // clipboard is readable. Do not coerce URI/Intent content into text.
+        if (text != null) {
             if (text.length > MAX_TEXT_LENGTH) return unavailable()
             return Bundle().apply { putString("status", "ok"); putString("text", text) }
         }
