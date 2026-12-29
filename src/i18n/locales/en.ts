@@ -180,6 +180,14 @@ const en: DeepString<typeof zh> = {
     syncSection: 'Sync Settings',
     autoSync: 'Auto Sync',
     autoSyncDesc: 'Automatically sync clipboard while in foreground',
+    remoteClipboardNotification: 'Remote text notification',
+    remoteClipboardNotificationDesc:
+      'Show new remote text in notifications. Tap Copy to apply it. Hidden on the lock screen and off by default.',
+    remoteClipboardNotificationTitle: 'Remote clipboard text received',
+    remoteClipboardNotificationCopy: 'Copy',
+    autoApplyRemoteClipboard: 'Apply remote items to system clipboard',
+    autoApplyRemoteClipboardDesc:
+      'Off by default. Remote items can still appear in history. Turning this on may replace the current clipboard.',
     autoCopyTextOnly: 'Auto-copy text only',
     autoCopyTextOnlyDesc:
       'When enabled, only remote text is copied automatically. Images are not copied automatically.',

@@ -172,8 +172,16 @@ const zh = {
     syncSection: '同步设置',
     autoSync: '自动同步',
     autoSyncDesc: '处于前台时自动同步剪贴板',
+    remoteClipboardNotification: '远端文字通知',
+    remoteClipboardNotificationDesc:
+      '在通知栏显示最新远端文字，点「复制」才写入手机剪贴板。锁屏隐藏，默认关闭。',
+    remoteClipboardNotificationTitle: '收到远端剪贴板文字',
+    remoteClipboardNotificationCopy: '复制',
+    autoApplyRemoteClipboard: '自动写入系统剪贴板',
+    autoApplyRemoteClipboardDesc:
+      '默认关闭。远端内容仍可保存到历史；打开后，同步可能替换手机当前复制的内容。',
     autoCopyTextOnly: '仅自动复制文字',
-    autoCopyTextOnlyDesc: '开启后，仅自动复制远程文字内容，不自动复制图片。',
+    autoCopyTextOnlyDesc: '开启自动写入后，可限制为仅写入文字，不自动写入图片或文件。',
     syncToast: '同步 Toast 通知',
     syncToastDesc: '上传/下载完成后显示 Toast 提示',
     autoDownloadMaxSize: '允许自动同步的数据大小',

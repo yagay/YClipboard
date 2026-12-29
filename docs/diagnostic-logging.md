@@ -13,3 +13,7 @@ Repeated identical events are sampled; state transitions are retained. Each JS/n
 The existing Mobile debug UI and ordinary raw log level settings are preserved. Structured diagnostics are independent of the normal log level so warnings, recovery and status changes remain available.
 
 For clipboard collection, `clipboard/detect/empty` means no collectable content was returned, while `unchanged` means the content matched the monitor's last observation. `listener/signal/silent` means foreground verification found a change without a corresponding event during the read, even though the Root or LSPosed listener was connected. Foreground verification uses the configured reader every five seconds and does not change provider priority or background access.
+
+The sync snapshot includes `autoApplyRemoteClipboard`. Receiving or downloading an item is not evidence that the Android clipboard was written. Upgraded configurations without an explicit opt-in receive remote items without automatic application. Manual copy remains separate.
+
+The optional remote text notification is separate from automatic clipboard writes. The notification is hidden on the lock screen. Its Copy action is only valid while its in-memory item is current (up to five minutes); if Android restarts the process, use history to copy it instead. Neither previews nor action data are written to diagnostic logs.

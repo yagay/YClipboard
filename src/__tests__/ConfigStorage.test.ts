@@ -46,17 +46,29 @@ describe('ConfigStorage', () => {
       const config = await configStorage.getConfig();
 
       expect(config.autoCopyTextOnly).toBe(false);
+      expect(config.autoApplyRemoteClipboard).toBe(false);
+      expect(config.showRemoteClipboardNotification).toBe(false);
     });
 
     it('仅自动复制文字开关可以通过同步模块保存并在重新加载后保留', async () => {
       mockGetItem.mockResolvedValue(null);
-      await configStorage.updateModule('sync', { autoCopyTextOnly: true });
+      await configStorage.updateModule('sync', {
+        autoCopyTextOnly: true,
+        autoApplyRemoteClipboard: true,
+        showRemoteClipboardNotification: true,
+      });
       const persisted = mockSetItem.mock.calls.at(-1)![1];
       mockGetItem.mockResolvedValue(persisted);
       getPrivate(configStorage).initialized = false;
       getPrivate(configStorage).config = null;
 
-      expect((await configStorage.getConfig()).autoCopyTextOnly).toBe(true);
+      expect(await configStorage.getConfig()).toEqual(
+        expect.objectContaining({
+          autoCopyTextOnly: true,
+          autoApplyRemoteClipboard: true,
+          showRemoteClipboardNotification: true,
+        })
+      );
     });
 
     it('并发冷启动只迁移保存一次，所有入口使用与存储一致的稳定 ID', async () => {

@@ -77,6 +77,14 @@ export interface NativeUtilModuleType {
   openLocationSettings(): boolean;
   showNotification(options: NativeNotificationOptions): boolean;
   cancelNotification(id: number): boolean;
+  showRemoteClipboardNotification(
+    text: string,
+    title: string,
+    channel: string,
+    action: string
+  ): boolean;
+  cancelRemoteClipboardNotification(): void;
+  consumeRemoteNotificationCopy(text: string): boolean;
   resetSharingState(): boolean;
   calculateStringMD5Base64(data: string): string;
   startCalculateFileMD5Base64(fileUri: string): string;
@@ -160,6 +168,28 @@ export function openLocationSettings(): boolean {
 export function showNotification(options: NativeNotificationOptions): boolean {
   if (Platform.OS !== 'android') return false;
   return NativeUtilModule.showNotification(options);
+}
+
+export function showRemoteClipboardNotification(
+  text: string,
+  title: string,
+  channel: string,
+  action: string
+): boolean {
+  return (
+    Platform.OS === 'android' &&
+    NativeUtilModule.showRemoteClipboardNotification?.(text, title, channel, action) === true
+  );
+}
+
+export function cancelRemoteClipboardNotification(): void {
+  if (Platform.OS === 'android') NativeUtilModule.cancelRemoteClipboardNotification?.();
+}
+
+export function consumeRemoteNotificationCopy(text: string): boolean {
+  return (
+    Platform.OS === 'android' && NativeUtilModule.consumeRemoteNotificationCopy?.(text) === true
+  );
 }
 
 /** Cancel a system notification previously shown through native-util. */

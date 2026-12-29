@@ -149,6 +149,19 @@ class NativeUtilModule : Module() {
             )
         }
 
+        Function("showRemoteClipboardNotification") { text: String, title: String, channel: String, action: String ->
+            val context = appContext.reactContext ?: return@Function false
+            RemoteClipboardNotification.show(context, text, title, channel, action)
+        }
+
+        Function("cancelRemoteClipboardNotification") {
+            appContext.reactContext?.let(RemoteClipboardNotification::cancel)
+        }
+
+        Function("consumeRemoteNotificationCopy") { text: String ->
+            RemoteClipboardNotification.consumeCopy(text)
+        }
+
         Function("cancelNotification") { id: Int ->
             NotificationHelper.cancel(appContext.reactContext, id)
         }

@@ -25,6 +25,7 @@ import { getHistoryTransferQueue } from '../history/HistoryTransferQueue';
 import { getClipboardChangedHandler } from './ClipboardChangedHandler';
 import { createHistoryChangedHandler } from './historyChangedHandler';
 import { createTransferQueueChangedHandler } from './historyTransferQueueChangedHandler';
+import { cancelRemoteClipboardNotification } from '../notification/RemoteClipboardNotification';
 
 class ClipboardSyncService {
   private static instance: ClipboardSyncService | null = null;
@@ -67,6 +68,7 @@ class ClipboardSyncService {
     this._isStarted = false;
     this._cleanups.forEach((unsub) => unsub());
     this._cleanups.length = 0;
+    cancelRemoteClipboardNotification();
   }
 
   onConfigChanged(cfg: AppConfig | null): void {
@@ -79,6 +81,9 @@ class ClipboardSyncService {
 
     const activeServer = cfg?.servers?.[cfg.activeServerIndex] ?? null;
     const newServerKey = activeServer ? JSON.stringify(activeServer) : null;
+    if (cfg?.showRemoteClipboardNotification !== true || newServerKey !== this._activeServerKey) {
+      cancelRemoteClipboardNotification();
+    }
     if (newServerKey !== this._activeServerKey) {
       this._activeServerKey = newServerKey;
       getClipboardChangedHandler().resetLastRemoteProfileHash();

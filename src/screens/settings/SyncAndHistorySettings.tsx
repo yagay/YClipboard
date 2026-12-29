@@ -9,6 +9,7 @@ import { getHistorySyncService } from '@/services/history/HistorySyncService';
 import { historyStorage } from '@/storage';
 import { useSettingsStore } from '@/stores';
 import { requestNotificationPermission } from '@/utils/notificationPermission';
+import { cancelRemoteClipboardNotification } from '@/services/notification/RemoteClipboardNotification';
 import { Directory } from 'expo-file-system';
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -35,6 +36,10 @@ export const SyncAndHistorySettings = ({ showMessage }: SettingsModuleProps) => 
 
   // 本地状态用于跟踪Switch的当前值，避免闪烁
   const [localAutoSyncEnabled, setLocalAutoSyncEnabled] = useState(config?.autoSync ?? false);
+
+  const [localAutoApplyRemote, setLocalAutoApplyRemote] = useState(
+    config?.autoApplyRemoteClipboard === true
+  );
 
   const [localAutoCopyTextOnly, setLocalAutoCopyTextOnly] = useState(
     config?.autoCopyTextOnly ?? false
@@ -68,6 +73,10 @@ export const SyncAndHistorySettings = ({ showMessage }: SettingsModuleProps) => 
   useEffect(() => {
     setLocalAutoSyncEnabled(config?.autoSync ?? false);
   }, [config?.autoSync]);
+
+  useEffect(() => {
+    setLocalAutoApplyRemote(config?.autoApplyRemoteClipboard === true);
+  }, [config?.autoApplyRemoteClipboard]);
 
   useEffect(() => {
     setLocalAutoCopyTextOnly(config?.autoCopyTextOnly ?? false);
@@ -321,6 +330,26 @@ export const SyncAndHistorySettings = ({ showMessage }: SettingsModuleProps) => 
     }
   };
 
+  const handleToggleRemoteNotification = async (enabled: boolean) => {
+    try {
+      if (enabled && !(await requestNotificationPermission())) return;
+      await updateModule('sync', { showRemoteClipboardNotification: enabled });
+      if (!enabled) cancelRemoteClipboardNotification();
+    } catch (error: unknown) {
+      showMessage(error instanceof Error ? error.message : t('common.setFailed'), 'error');
+    }
+  };
+
+  const handleToggleAutoApplyRemote = async (enabled: boolean) => {
+    setLocalAutoApplyRemote(enabled);
+    try {
+      await updateModule('sync', { autoApplyRemoteClipboard: enabled });
+    } catch (error: unknown) {
+      setLocalAutoApplyRemote(!enabled);
+      showMessage(error instanceof Error ? error.message : t('common.setFailed'), 'error');
+    }
+  };
+
   // 处理仅自动复制文字开关
   const handleToggleAutoCopyTextOnly = async (enabled: boolean) => {
     setLocalAutoCopyTextOnly(enabled);
@@ -353,8 +382,25 @@ export const SyncAndHistorySettings = ({ showMessage }: SettingsModuleProps) => 
           onChange={handleToggleAutoSync}
         />
 
+        {Platform.OS === 'android' && (
+          <SettingSwitch
+            label={t('settings.remoteClipboardNotification')}
+            description={t('settings.remoteClipboardNotificationDesc')}
+            value={config?.showRemoteClipboardNotification === true}
+            onChange={handleToggleRemoteNotification}
+          />
+        )}
+
+        <SettingSwitch
+          label={t('settings.autoApplyRemoteClipboard')}
+          description={t('settings.autoApplyRemoteClipboardDesc')}
+          value={localAutoApplyRemote}
+          onChange={handleToggleAutoApplyRemote}
+        />
+
         <SettingSwitch
           label={t('settings.autoCopyTextOnly')}
+          disabled={!localAutoApplyRemote}
           description={t('settings.autoCopyTextOnlyDesc')}
           value={localAutoCopyTextOnly}
           onChange={handleToggleAutoCopyTextOnly}

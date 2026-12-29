@@ -52,6 +52,8 @@ export interface AppConfig {
   autoSync: boolean;
 
   /** 仅自动复制文字；关闭时也自动复制已下载的图片 */
+  showRemoteClipboardNotification: boolean;
+  autoApplyRemoteClipboard: boolean;
   autoCopyTextOnly: boolean;
 
   /** 自动下载最大文件大小（字节），默认 5MB */
@@ -345,6 +347,8 @@ export const DEFAULT_APP_CONFIG: AppConfig = {
   syncInBackground: false,
   syncOnStartup: true,
   autoSync: false,
+  showRemoteClipboardNotification: false,
+  autoApplyRemoteClipboard: false,
   autoCopyTextOnly: false,
   autoDownloadMaxSize: 5 * 1024 * 1024, // 5MB
   debugMode: false,

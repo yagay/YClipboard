@@ -182,6 +182,8 @@ export async function getDiagnosticSnapshot() {
         backend === 'syncclipboard' || backend === 'webdav' || backend === 's3' ? backend : null,
       configuredServerCount: config.servers.length,
       automatic: config.autoSync,
+      remoteClipboardNotification: config.showRemoteClipboardNotification === true,
+      autoApplyRemoteClipboard: config.autoApplyRemoteClipboard === true,
       backgroundUpload: config.enableBackgroundUpload,
       backgroundDownload: config.enableBackgroundDownload,
       historySync: config.enableHistorySync,

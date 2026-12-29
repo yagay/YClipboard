@@ -1,0 +1,3 @@
+<resources>
+    <string name="remote_clipboard_copy_unavailable">通知中的内容已不可用，请打开 YClipboard 历史复制。</string>
+</resources>

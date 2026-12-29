@@ -11,6 +11,8 @@ export const CONFIG_MODULE_FIELDS = {
     'syncInBackground',
     'syncOnStartup',
     'autoSync',
+    'showRemoteClipboardNotification',
+    'autoApplyRemoteClipboard',
     'autoCopyTextOnly',
     'autoDownloadMaxSize',
     'remotePollingInterval',

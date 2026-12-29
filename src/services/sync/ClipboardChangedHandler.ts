@@ -17,6 +17,10 @@ import {
   clearJustSetLocalHash,
 } from './JustSetHash';
 import { updateForegroundNotification } from '../notification/ForegroundNotification';
+import {
+  showRemoteClipboardNotification,
+  consumeRemoteNotificationCopy,
+} from '../notification/RemoteClipboardNotification';
 import { historyService } from '../history/HistoryService';
 import { isClipboardFileSyncEnabled } from '../clipboard/ProviderPolicy';
 import { localClipboard } from '../clipboard/LocalClipboard';
@@ -90,7 +94,7 @@ class ClipboardChangedHandler {
 
     // 如果匹配刚上传的 hash，跳过处理
     if (currentHash && currentHash === getJustUploadedHash()) {
-      console.log('[ClipboardChangedHandler] Ignoring remote content with hash:', currentHash);
+      console.log('[ClipboardChangedHandler] Ignoring echo of local upload');
       // 清除刚上传 hash（只忽略一次）
       clearJustUploadedHash();
       // 更新 lastRemoteProfileHash，防止后续重复处理
@@ -108,13 +112,33 @@ class ClipboardChangedHandler {
 
     const config = await configService.getConfig();
     if (currentHash === this.lastRemoteProfileHash) return;
+    const previousHash = this.lastRemoteProfileHash;
     this.lastRemoteProfileHash = currentHash;
 
     let fileUri: string | undefined;
 
     if (content.profileHash) {
-      const addedItem = await historyService.addRemoteContent(content);
-      fileUri = addedItem.fileUri;
+      try {
+        const addedItem = await historyService.addRemoteContent(content);
+        fileUri = addedItem.fileUri;
+      } catch (error) {
+        if (this.lastRemoteProfileHash === currentHash) this.lastRemoteProfileHash = previousHash;
+        throw error;
+      }
+    }
+
+    if (
+      !isStartupBaseline &&
+      config?.showRemoteClipboardNotification === true &&
+      content.type === 'Text' &&
+      !content.hasData &&
+      content.text
+    ) {
+      const notificationAllowed = (await configService.getConfig())
+        ?.showRemoteClipboardNotification;
+      if (notificationAllowed === true && this.lastRemoteProfileHash === currentHash) {
+        showRemoteClipboardNotification(content.text);
+      }
     }
 
     if (fileUri && !content.fileUri) {
@@ -128,11 +152,12 @@ class ClipboardChangedHandler {
       content = downloadedContent;
     }
 
+    if (this.lastRemoteProfileHash !== currentHash) return;
     clipboardSyncState.setRemoteContent(content);
 
-    if (isStartupBaseline) return;
+    if (isStartupBaseline || config?.autoApplyRemoteClipboard !== true) return;
 
-    await this.tryAutoCopyToClipboard(content, config);
+    await this.tryAutoCopyToClipboard(content);
   }
 
   private async tryAutoDownload(
@@ -161,10 +186,13 @@ class ClipboardChangedHandler {
     }
   }
 
-  private async tryAutoCopyToClipboard(
-    content: ClipboardContent,
-    config: AppConfig
-  ): Promise<void> {
+  private async tryAutoCopyToClipboard(content: ClipboardContent): Promise<void> {
+    const activeServer = await configService.getActiveServer();
+    if (!activeServer) return;
+    // Re-read the preference after async downloads/server checks so disabling
+    // automatic application also protects against already-running downloads.
+    const config = await configService.getConfig();
+    if (config?.autoApplyRemoteClipboard !== true) return;
     if (
       content.type !== 'Text' &&
       content.type !== 'Image' &&
@@ -182,9 +210,8 @@ class ClipboardChangedHandler {
 
     const remoteHash = content.profileHash || content.text;
     const localMatchesRemote = remoteHash === this.lastLocalProfileHash;
-    const activeServer = await configService.getActiveServer();
 
-    if (localMatchesRemote || !activeServer) {
+    if (localMatchesRemote || remoteHash !== this.lastRemoteProfileHash) {
       return;
     }
 
@@ -221,6 +248,10 @@ class ClipboardChangedHandler {
   }
 
   async handleAutoUpload(content: ClipboardContent): Promise<void> {
+    if (content.type === 'Text' && content.text && consumeRemoteNotificationCopy(content.text)) {
+      this.lastLocalProfileHash = content.profileHash || content.text;
+      return;
+    }
     const isStartupBaseline = shouldUseStartupBaseline(this.lastLocalProfileHash, 'local');
     const config = await configService.getConfig();
 
@@ -235,10 +266,7 @@ class ClipboardChangedHandler {
 
     // 如果匹配刚设置到本地剪贴板的 hash，跳过自动上传
     if (currentHash && currentHash === getJustSetLocalHash()) {
-      console.log(
-        '[ClipboardChangedHandler] Ignoring local content just set from remote:',
-        currentHash
-      );
+      console.log('[ClipboardChangedHandler] Ignoring local echo of remote content');
       // 清除刚设置 hash（只忽略一次）
       clearJustSetLocalHash();
       // 更新 lastLocalProfileHash，防止后续重复处理

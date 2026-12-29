@@ -56,6 +56,11 @@ jest.mock('../services/clipboard/LocalClipboard', () => ({
   },
 }));
 
+jest.mock('../services/notification/RemoteClipboardNotification', () => ({
+  showRemoteClipboardNotification: jest.fn(),
+  consumeRemoteNotificationCopy: jest.fn(() => false),
+}));
+
 jest.mock('@/i18n', () => ({
   __esModule: true,
   default: { t: (key: string) => key },
@@ -70,6 +75,10 @@ import {
 } from '../services/sync/ClipboardSyncActions';
 import { localClipboard } from '../services/clipboard/LocalClipboard';
 import { getClipboardChangedHandler } from '../services/sync/ClipboardChangedHandler';
+import {
+  showRemoteClipboardNotification,
+  consumeRemoteNotificationCopy,
+} from '../services/notification/RemoteClipboardNotification';
 import * as startupClock from '../services/StartupTiming';
 
 const SYSTEM_START_TIME_MS = 2_728_733_964;
@@ -102,6 +111,7 @@ describe('ClipboardChangedHandler 启动基线窗口', () => {
       .mockResolvedValue();
     (configService.getConfig as jest.Mock).mockResolvedValue({
       autoSync: true,
+      autoApplyRemoteClipboard: true,
       enableBackgroundTasks: false,
       enableBackgroundUpload: false,
     });
@@ -196,6 +206,7 @@ describe('远程图片自动复制', () => {
     (configService.getConfig as jest.Mock).mockResolvedValue({
       ...DEFAULT_APP_CONFIG,
       autoSync: true,
+      autoApplyRemoteClipboard: true,
     });
     (configService.getActiveServer as jest.Mock).mockResolvedValue({ id: 'server' });
     (historyService.addRemoteContent as jest.Mock).mockResolvedValue({});
@@ -207,7 +218,60 @@ describe('远程图片自动复制', () => {
     jest.restoreAllMocks();
   });
 
-  it('默认下载并自动复制图片，重复通知不会再次复制', async () => {
+  it.each(['active', 'background'] as const)(
+    '%s 默认只保存远端历史，不写系统剪贴板',
+    async (state) => {
+      AppState.currentState = state;
+      // Legacy config: both sync features enabled, but no explicit auto-apply.
+      (configService.getConfig as jest.Mock).mockResolvedValue({
+        autoSync: true,
+        enableBackgroundTasks: true,
+        enableBackgroundDownload: true,
+      });
+      await handler.processRemoteClipboardContent({ ...content });
+      await handler.processRemoteClipboardContent({ ...image });
+      expect(historyService.addRemoteContent).toHaveBeenCalledTimes(2);
+      expect(downloadRemoteClipboard).toHaveBeenCalledWith(image);
+      expect(localClipboard.setClipboardContent).not.toHaveBeenCalled();
+    }
+  );
+
+  it('传输期间关闭远端自动写入，下载仍保留但不覆盖剪贴板', async () => {
+    (downloadRemoteClipboard as jest.Mock).mockImplementationOnce(async () => {
+      (configService.getConfig as jest.Mock).mockResolvedValue({
+        ...DEFAULT_APP_CONFIG,
+        autoSync: true,
+        autoApplyRemoteClipboard: false,
+      });
+      return downloadedImage;
+    });
+    await handler.processRemoteClipboardContent({ ...image });
+    expect(clipboardSyncState.setRemoteContent).toHaveBeenCalledWith(downloadedImage);
+    expect(localClipboard.setClipboardContent).not.toHaveBeenCalled();
+  });
+
+  it('远端通知开启后只提示文本，未点复制时绝不写系统剪贴板', async () => {
+    (configService.getConfig as jest.Mock).mockResolvedValue({
+      ...DEFAULT_APP_CONFIG,
+      showRemoteClipboardNotification: true,
+      autoSync: true,
+    });
+    await handler.processRemoteClipboardContent({ ...content });
+    await handler.processRemoteClipboardContent({ ...content });
+    await handler.processRemoteClipboardContent({ ...image });
+    expect(showRemoteClipboardNotification).toHaveBeenCalledTimes(1);
+    expect(showRemoteClipboardNotification).toHaveBeenCalledWith(content.text);
+    expect(localClipboard.setClipboardContent).not.toHaveBeenCalled();
+  });
+
+  it('点击远端通知复制的内容不自动上传回同一服务器', async () => {
+    jest.mocked(consumeRemoteNotificationCopy).mockReturnValueOnce(true);
+    await handler.handleAutoUpload({ ...content });
+    expect(consumeRemoteNotificationCopy).toHaveBeenCalledWith(content.text);
+    expect(uploadLocalClipboard).not.toHaveBeenCalled();
+  });
+
+  it('明确启用后下载并自动复制图片，重复通知不会再次复制', async () => {
     await handler.processRemoteClipboardContent({ ...image });
     await handler.processRemoteClipboardContent({ ...image });
 
@@ -220,6 +284,7 @@ describe('远程图片自动复制', () => {
     (configService.getConfig as jest.Mock).mockResolvedValue({
       ...DEFAULT_APP_CONFIG,
       autoSync: true,
+      autoApplyRemoteClipboard: true,
       autoCopyTextOnly: true,
     });
 
@@ -240,6 +305,7 @@ describe('远程图片自动复制', () => {
       autoSync: false,
       enableBackgroundTasks: true,
       enableBackgroundDownload: true,
+      autoApplyRemoteClipboard: true,
       autoCopyTextOnly: textOnly,
     });
 
@@ -313,6 +379,7 @@ describe('远程图片自动复制', () => {
       (configService.getConfig as jest.Mock).mockResolvedValue({
         ...DEFAULT_APP_CONFIG,
         autoSync: true,
+        autoApplyRemoteClipboard: true,
         clipboardAccessMode: mode,
         enableClipboardFileSync: true,
       });
