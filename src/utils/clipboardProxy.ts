@@ -21,6 +21,7 @@ import {
 } from '../services/overlay/OverlayManager';
 import { nativeHasClipboardImage, nativeSaveClipboardImageToFile } from 'native-util';
 import { recordDiagnostic } from '@/utils/DiagnosticEvents';
+import { isRootMode } from '@/utils/syncMode';
 
 function reportProvider(
   provider: 'lsposed' | 'shizuku' | 'overlay' | 'native',
@@ -43,6 +44,7 @@ export async function dismissOverlay(): Promise<void> {
 async function shouldUseXposed(): Promise<boolean> {
   if (Platform.OS !== 'android' || !xposedModule) return false;
   const config = await configService.getConfig();
+  if (!isRootMode(config)) return false;
   if (!(config?.enableXposedClipboard ?? false)) return false;
   if (!xposedModule.isXposedModuleSupported()) return false;
   return xposedModule.isXposedModuleActive();
@@ -52,7 +54,7 @@ async function shouldUseXposed(): Promise<boolean> {
 export async function isXposedClipboardRequested(): Promise<boolean> {
   if (Platform.OS !== 'android') return false;
   const config = await configService.getConfig();
-  return config?.enableXposedClipboard === true;
+  return isRootMode(config) && config?.enableXposedClipboard === true;
 }
 
 /**

@@ -20,6 +20,7 @@ import { backgroundRuntimeState } from '../services/BackgroundRuntimeState';
 import { acquireStartupOverlay } from '../services/overlay/OverlayManager';
 import { nativeSleep } from 'native-timer';
 import type { AppConfig } from '../types/storage';
+import { isEngineModeActive } from '@/utils/syncMode';
 
 export interface ForegroundServiceStartupDependencies {
   isRunning: () => boolean;
@@ -139,6 +140,7 @@ class ForegroundServiceTask extends LongRunningTask {
       !backgroundRuntimeState.isTempDisabled() &&
       !ForegroundService.getStopReason() &&
       !!config?.enableBackgroundTasks &&
+      !isEngineModeActive(config) &&
       !!(config?.enableBackgroundDownload || config?.enableBackgroundUpload) &&
       !!config?.enableForegroundNotification
     );

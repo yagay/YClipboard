@@ -210,6 +210,67 @@ describe('ClipboardChangedHandler 启动基线窗口', () => {
   });
 });
 
+describe('引擎模式后台不重复上传', () => {
+  let handler: ClipboardChangedHandler;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    handler = new ClipboardChangedHandler();
+    jest.spyOn(performance, 'now').mockReturnValue(SYSTEM_START_TIME_MS + 3_000);
+    (configService.getConfig as jest.Mock).mockResolvedValue({
+      appMode: 'root',
+      syncMode: 'engine',
+      enableSystemUiEngine: true,
+      autoSync: true,
+      autoApplyRemoteClipboard: true,
+      enableBackgroundTasks: true,
+      enableBackgroundUpload: true,
+    });
+    (configService.getActiveServer as jest.Mock).mockResolvedValue({
+      id: 'server',
+      type: 'syncclipboard',
+      url: 'https://example.com',
+    });
+    (uploadLocalClipboard as jest.Mock).mockResolvedValue(true);
+  });
+
+  afterEach(() => {
+    AppState.currentState = 'active';
+    jest.restoreAllMocks();
+  });
+
+  it('后台且引擎模式生效时跳过 JS 上传，前台仍正常上传', async () => {
+    AppState.currentState = 'background';
+    await handler.handleAutoUpload(content);
+    expect(uploadLocalClipboard).not.toHaveBeenCalled();
+
+    AppState.currentState = 'active';
+    const next = { ...content, text: 'foreground text', profileHash: 'fg-hash' };
+    await handler.handleAutoUpload(next);
+    expect(uploadLocalClipboard).toHaveBeenCalledWith(next, expect.any(AbortSignal));
+  });
+
+  it('引擎模式后台不执行 JS 远端自动回写', async () => {
+    AppState.currentState = 'background';
+    await handler.processRemoteClipboardContent({ ...content, profileHash: 'remote-engine' });
+    expect(localClipboard.setClipboardContent).not.toHaveBeenCalled();
+  });
+
+  it('应用内模式后台仍由 JS 上传', async () => {
+    AppState.currentState = 'background';
+    (configService.getConfig as jest.Mock).mockResolvedValue({
+      appMode: 'root',
+      syncMode: 'app',
+      enableSystemUiEngine: false,
+      autoSync: true,
+      enableBackgroundTasks: true,
+      enableBackgroundUpload: true,
+    });
+    await handler.handleAutoUpload(content);
+    expect(uploadLocalClipboard).toHaveBeenCalledWith(content, expect.any(AbortSignal));
+  });
+});
+
 describe('远程图片自动复制', () => {
   let handler: ClipboardChangedHandler;
   const image: ClipboardContent = {

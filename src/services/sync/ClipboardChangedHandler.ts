@@ -38,6 +38,7 @@ import { getAutoSyncSignal } from './autoSyncPause';
 import { SingletonTask, subscribeToAbort, waitAsync } from '@/utils/async';
 import i18n from '@/i18n';
 import { logStartupPoint, getStartupElapsedMs } from '../StartupTiming';
+import { isEngineModeActive } from '@/utils/syncMode';
 
 const STARTUP_BASELINE_WINDOW_MS = 2_000;
 
@@ -181,7 +182,7 @@ export class ClipboardChangedHandler {
       : this.lastRemoteProfileHash === content.text;
     const pending = sameHash ? this.pendingRemote : undefined;
     if (sameHash) {
-      const previous = displayed?.fileUri ? displayed : (pending?.content ?? displayed);
+      const previous = displayed?.fileUri ? displayed : pending?.content ?? displayed;
       if (!previous) {
         return;
       }
@@ -388,6 +389,10 @@ export class ClipboardChangedHandler {
     config: AppConfig,
     signal: AbortSignal
   ): Promise<void> {
+    // A background engine must not compete with the application write path.
+    if (AppState.currentState === 'background' && isEngineModeActive(config)) {
+      return;
+    }
     // 自动写入系统剪贴板是显式开关，默认关闭：远端内容仍会保存到历史与远端卡片。
     if (config?.autoApplyRemoteClipboard !== true) {
       return;
@@ -495,6 +500,10 @@ export class ClipboardChangedHandler {
     }
     const config = await configService.getConfig();
 
+    // The selected engine owns background sync. Do not run both upload paths.
+    if (AppState.currentState === 'background' && isEngineModeActive(config)) {
+      return;
+    }
     const autoSync = config?.autoSync ?? false;
     const bgUpload = backgroundTasksEnabled(config) && config.enableBackgroundUpload;
     if (!autoSync && !bgUpload) return;

@@ -247,3 +247,16 @@ test('changing Sticky on a running service updates the policy without restarting
   expect(ForegroundService.stopService).not.toHaveBeenCalled();
   expect(ForegroundService.startHeadlessRuntime).not.toHaveBeenCalled();
 });
+
+test('engine mode does not start a duplicate app foreground service for retained settings', async () => {
+  const config = await configService.getConfig();
+  jest.mocked(configService.getConfig).mockResolvedValue({
+    ...config,
+    appMode: 'root',
+    syncMode: 'engine',
+    enableSystemUiEngine: true,
+  });
+  jest.mocked(ForegroundService.isRunning).mockReturnValue(false);
+  await foregroundServiceTask.start();
+  expect(ForegroundService.startService).not.toHaveBeenCalled();
+});

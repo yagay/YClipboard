@@ -54,8 +54,11 @@ jest.mock('@/services/overlay/OverlayManager', () => ({
 
 const releaseOverlay = jest.fn();
 
-function setConfig(overrides: { xposed?: boolean; shizuku?: boolean } = {}) {
+function setConfig(
+  overrides: { xposed?: boolean; shizuku?: boolean; appMode?: 'root' | 'nonroot' } = {}
+) {
   jest.mocked(configService.getConfig).mockResolvedValue({
+    appMode: overrides.appMode ?? 'root',
     enableXposedClipboard: overrides.xposed ?? true,
     enableShizukuClipboard: overrides.shizuku ?? true,
   } as Awaited<ReturnType<typeof configService.getConfig>>);
@@ -175,4 +178,13 @@ it('Xposed 保存图片失败时回退到悬浮窗', async () => {
     mimeType: 'image/png',
   });
   expect(releaseOverlay).toHaveBeenCalledTimes(1);
+});
+
+it('非 root 模式保留的 Xposed 设置不会请求读取', async () => {
+  setConfig({ appMode: 'nonroot', shizuku: false });
+  AppState.currentState = 'active';
+  jest.mocked(acquireClipboardOverlay).mockResolvedValue(null);
+  jest.mocked(Clipboard.getStringAsync).mockResolvedValue('foreground');
+  await expect(getStringAsync()).resolves.toBe('foreground');
+  expect(xposed.getStringViaXposed).not.toHaveBeenCalled();
 });

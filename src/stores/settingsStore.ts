@@ -490,22 +490,13 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   },
 
   setSyncMode: async (mode) => {
-    if (mode === 'app') {
-      await get().updateModule('background', {
-        syncMode: 'app',
-        enableSystemUiEngine: false,
-        useRootNetworkModule: false,
-      });
-    } else {
-      // 引擎/Root 模式接管后台上传下载，原子关闭 JS 后台开关避免双实现同时运行。
-      await get().updateModule('background', {
-        syncMode: mode,
-        enableSystemUiEngine: true,
-        useRootNetworkModule: mode === 'root',
-        enableBackgroundUpload: false,
-        enableBackgroundDownload: false,
-      });
-    }
+    // 只切换模式字段，保留 JS 后台开关配置：引擎/Root 模式下由运行时门控暂停 JS 后台同步，
+    // 切回应用内模式时原开关直接恢复，不需要用户重新打开。
+    await get().updateModule('background', {
+      syncMode: mode,
+      enableSystemUiEngine: mode !== 'app',
+      useRootNetworkModule: mode === 'root',
+    });
   },
 
   // 剪贴板读取的不同实现同一时间只启用一种：打开一个时原子关闭其余实现。

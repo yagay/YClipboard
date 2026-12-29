@@ -1,3 +1,4 @@
+import { isEngineModeActive } from '@/utils/syncMode';
 import { buildEngineConfig, resolveSyncMode } from '@/services/xposedEngine/XposedEngine';
 import { ConflictResolution } from '@/types/sync';
 import type { AppConfig } from '@/types/storage';
@@ -238,4 +239,11 @@ it('非 root 模式一律使用应用内实现，不启用引擎或 Root 联网�
     enableHistorySync: false,
     useRootNetworkModule: false,
   });
+});
+
+it('关闭引擎开关后不因保留的模式值继续阻断应用同步', () => {
+  expect(isEngineModeActive(config({ syncMode: 'engine', enableSystemUiEngine: false }))).toBe(
+    false
+  );
+  expect(isEngineModeActive(config({ syncMode: 'engine', enableSystemUiEngine: true }))).toBe(true);
 });

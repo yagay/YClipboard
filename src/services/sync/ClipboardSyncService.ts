@@ -29,6 +29,7 @@ import { getClipboardChangedHandler } from './ClipboardChangedHandler';
 import { cancelRemoteClipboardNotification } from '../notification/RemoteClipboardNotification';
 import { createHistoryChangedHandler } from './historyChangedHandler';
 import { createTransferQueueChangedHandler } from './historyTransferQueueChangedHandler';
+import { isEngineModeActive } from '@/utils/syncMode';
 
 class ClipboardSyncService {
   private static instance: ClipboardSyncService | null = null;
@@ -149,8 +150,9 @@ class ClipboardSyncService {
   }
 
   private _applyConfig(cfg: AppConfig | null): void {
-    this._bgUploadEnabled = !!cfg?.enableBackgroundUpload;
-    this._bgDownloadEnabled = !!cfg?.enableBackgroundDownload;
+    const engineActive = isEngineModeActive(cfg);
+    this._bgUploadEnabled = !engineActive && !!cfg?.enableBackgroundUpload;
+    this._bgDownloadEnabled = !engineActive && !!cfg?.enableBackgroundDownload;
     // 关闭远端文字通知开关后立即撤销仍显示的通知与复制令牌。
     if (cfg?.showRemoteClipboardNotification !== true) {
       cancelRemoteClipboardNotification();

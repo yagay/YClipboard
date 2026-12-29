@@ -78,3 +78,19 @@ it('网络设置保存失败通过 store 记录错误，不产生未处理拒绝
   expect(useSettingsStore.getState().isSaving).toBe(false);
   expect(useSettingsStore.getState().config?.networkAutoSwitch.enabled).toBe(false);
 });
+
+it('切换引擎模式不覆盖用户已保存的应用后台上传下载开关', async () => {
+  const saved = {
+    ...DEFAULT_APP_CONFIG,
+    enableBackgroundUpload: true,
+    enableBackgroundDownload: true,
+  };
+  useSettingsStore.setState({ config: saved });
+  (configService.updateModule as jest.Mock).mockResolvedValue(saved);
+  await useSettingsStore.getState().setSyncMode('engine');
+  expect(configService.updateModule).toHaveBeenCalledWith('background', {
+    syncMode: 'engine',
+    enableSystemUiEngine: true,
+    useRootNetworkModule: false,
+  });
+});
