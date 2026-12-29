@@ -417,11 +417,14 @@ describe('UpdateService', () => {
       const pending = { ...release('v3.0.0', [ipa]), name: 'WIP: v3.0.0' };
       mockReleases(channel === 'gitee' ? [pending, beta] : [beta]);
       const result = await service.checkForUpdates();
-      const repository = channel === 'github' ? 'github.com/Jeric-X' : 'gitee.com/JericX';
+      const repository =
+        channel === 'github'
+          ? 'github.com/yagay/YClipboard'
+          : 'gitee.com/JericX/syncclipboard-mobile';
       expect(result).toMatchObject({
         hasUpdate: true,
         channel,
-        releaseUrl: `https://${repository}/syncclipboard-mobile/releases/tag/v2.0.0-beta1`,
+        releaseUrl: `https://${repository}/releases/tag/v2.0.0-beta1`,
       });
     });
 

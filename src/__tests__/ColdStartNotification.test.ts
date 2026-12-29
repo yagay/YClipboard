@@ -18,7 +18,7 @@ it('Headless Toast 使用独立存储中的中文偏好，不使用旧 AppConfig
   (AsyncStorage.getItem as jest.Mock).mockResolvedValue('zh');
   await notifyColdStart();
   expect(AsyncStorage.getItem).toHaveBeenCalledWith('@syncclipboard:language');
-  expect(ToastAndroid.show).toHaveBeenCalledWith('SyncClipboard 已冷启动', ToastAndroid.SHORT);
+  expect(ToastAndroid.show).toHaveBeenCalledWith('YClipboard 已冷启动', ToastAndroid.SHORT);
 });
 
 const enabledConfig = { debugMode: true, debugColdStartToast: true, language: 'zh' };
