@@ -18,6 +18,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PersistableBundle
 import android.os.SystemClock
+import android.widget.RemoteViews
 import android.widget.Toast
 import java.util.UUID
 
@@ -76,6 +77,31 @@ internal object RemoteClipboardNotification {
                 .setShowWhen(false)
                 .setTimeoutAfter(LIFETIME_MS)
                 .addAction(copyAction.build())
+            // Android may hide standard action buttons until the user expands the
+            // notification. Bind the SAME immutable action inside the compact content.
+            // The receiver still verifies the token, expiration and device lock state.
+            var compactConfigured = false
+            try {
+                val compact = RemoteViews(context.packageName, R.layout.remote_clipboard_compact).apply {
+                    setTextViewText(R.id.remote_clipboard_preview, preview)
+                    setTextViewText(R.id.remote_clipboard_copy, copyLabel)
+                    setContentDescription(R.id.remote_clipboard_copy, copyLabel)
+                    setOnClickPendingIntent(R.id.remote_clipboard_copy, copyIntent)
+                }
+                val expanded = RemoteViews(context.packageName, R.layout.remote_clipboard_expanded).apply {
+                    setTextViewText(R.id.remote_clipboard_title, title)
+                    setTextViewText(R.id.remote_clipboard_preview, preview)
+                }
+                builder.setStyle(Notification.DecoratedCustomViewStyle())
+                    .setCustomContentView(compact)
+                    .setCustomBigContentView(expanded)
+                compactConfigured = true
+            } catch (_: RuntimeException) {
+                builder.setCustomContentView(null)
+                    .setCustomBigContentView(null)
+                    .setStyle(Notification.BigTextStyle().bigText(preview))
+                NativeLogger.w("RemoteClipboardNotification", "compact layout unavailable; using standard notification")
+            }
             context.packageManager.getLaunchIntentForPackage(context.packageName)?.let {
                 builder.setAutoCancel(true).setContentIntent(
                     PendingIntent.getActivity(context, ID, it, PendingIntent.FLAG_IMMUTABLE)
@@ -84,8 +110,18 @@ internal object RemoteClipboardNotification {
             expire?.let(handler::removeCallbacks)
             pending = CopyRequest(token, text, SystemClock.elapsedRealtime() + LIFETIME_MS)
             expire = Runnable { expire(token) }.also { handler.postDelayed(it, LIFETIME_MS) }
-            manager.notify(ID, builder.build())
-            NativeLogger.i("RemoteClipboardNotification", "show ok")
+            try {
+                manager.notify(ID, builder.build())
+            } catch (error: RuntimeException) {
+                if (!compactConfigured) throw error
+                builder.setCustomContentView(null)
+                    .setCustomBigContentView(null)
+                    .setStyle(Notification.BigTextStyle().bigText(preview))
+                manager.notify(ID, builder.build())
+                compactConfigured = false
+                NativeLogger.w("RemoteClipboardNotification", "compact layout rejected; using standard notification")
+            }
+            NativeLogger.i("RemoteClipboardNotification", "show ok compact=$compactConfigured")
             true
         } catch (_: RuntimeException) {
             NativeLogger.w("RemoteClipboardNotification", "show failed")
