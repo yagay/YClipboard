@@ -37,10 +37,20 @@ class XposedEngineTask extends LongRunningTask {
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private retryDelay = INITIAL_RETRY_MS;
   private unsubscribeEvents: (() => void) | null = null;
+  private appStateSubscription?: ReturnType<typeof AppState.addEventListener>;
 
   async start(): Promise<void> {
+    if (this.started) return;
     this.started = true;
     this.foreground = AppState.currentState === 'active';
+    // 引擎交接直接响应 AppState，避免排在其他后台任务的启动或清理之后。
+    this.appStateSubscription = AppState.addEventListener('change', (state) => {
+      if (state !== 'active' && state !== 'background') return;
+      const foreground = state === 'active';
+      if (foreground === this.foreground) return;
+      this.foreground = foreground;
+      void this.push();
+    });
     this.subscribeEvents();
     await this.push();
     void this.syncEngineHistory();
@@ -61,6 +71,8 @@ class XposedEngineTask extends LongRunningTask {
     this.started = false;
     this.pending = false;
     this.clearRetry();
+    this.appStateSubscription?.remove();
+    this.appStateSubscription = undefined;
     this.unsubscribeEvents?.();
     this.unsubscribeEvents = null;
   }
@@ -77,7 +89,7 @@ class XposedEngineTask extends LongRunningTask {
     try {
       const type = event.type;
       if (type === 'event_clipboard_changed') {
-        recordDiagnostic('engine', 'refresh', 'changed', { provider: 'lsposed' });
+        recordDiagnostic('engine', 'signal', 'changed', { provider: 'lsposed' });
         void this.syncEngineHistory();
         return;
       }
@@ -123,16 +135,6 @@ class XposedEngineTask extends LongRunningTask {
     await this.push();
   }
 
-  override async onForeground(): Promise<void> {
-    this.foreground = true;
-    await this.push();
-  }
-
-  override async onBackground(): Promise<void> {
-    this.foreground = false;
-    await this.push();
-  }
-
   private clearRetry(): void {
     if (this.retryTimer) {
       clearTimeout(this.retryTimer);
@@ -175,7 +177,9 @@ class XposedEngineTask extends LongRunningTask {
   private async pushOnce(): Promise<void> {
     try {
       const config = await configService.getConfig();
-      const engineConfig = buildEngineConfig(config, this.foreground);
+      if (!this.started) return;
+      const foreground = this.foreground;
+      const engineConfig = buildEngineConfig(config, foreground);
       const signature = JSON.stringify(engineConfig);
       if (signature === this.lastSignature) {
         this.clearRetry();
@@ -184,12 +188,12 @@ class XposedEngineTask extends LongRunningTask {
       }
       let revision = Math.max(Date.now(), this.lastRevision + 1);
       this.lastRevision = revision;
-      let result = await applyXposedEngineConfig(config, revision, this.foreground);
+      let result = await applyXposedEngineConfig(config, revision, foreground);
       if (!result.applied && result.revision > 0 && !result.error) {
         // 引擎已应用过更大的版本号（例如系统时间回拨）：用引擎返回的版本号重试一次。
         revision = Math.max(revision + 1, result.revision + 1);
         this.lastRevision = revision;
-        result = await applyXposedEngineConfig(config, revision, this.foreground);
+        result = await applyXposedEngineConfig(config, revision, foreground);
       }
       if (result.applied) {
         this.lastSignature = signature;
@@ -200,7 +204,7 @@ class XposedEngineTask extends LongRunningTask {
           ready: true,
         });
         console.info(
-          `[XposedEngineTask] Config applied, foreground=${this.foreground}, engineActive=${engineConfig.enableAutoSync === true}`
+          `[XposedEngineTask] Config applied, foreground=${foreground}, engineActive=${engineConfig.enableAutoSync === true}`
         );
       } else if (!isRootMode(config) && result.error === 'unavailable') {
         // 非 root 模式且 LSPosed 引导器不可用：无需下发或重试，配置变化时会再次尝试。
