@@ -1,4 +1,5 @@
 import * as Clipboard from 'expo-clipboard';
+import { AppState } from 'react-native';
 import * as overlay from 'clipboard-overlay';
 import * as shizuku from 'shizuku-clipboard';
 import * as xposed from 'xposed-clipboard';
@@ -11,7 +12,10 @@ import {
   saveImageToFileAsync,
 } from '@/utils/clipboardProxy';
 
-jest.mock('react-native', () => ({ Platform: { OS: 'android' } }));
+jest.mock('react-native', () => ({
+  Platform: { OS: 'android' },
+  AppState: { currentState: 'background' },
+}));
 jest.mock('@/services/ConfigService', () => ({ configService: { getConfig: jest.fn() } }));
 jest.mock('expo-clipboard', () => ({
   hasStringAsync: jest.fn(),
@@ -59,6 +63,7 @@ function setConfig(overrides: { xposed?: boolean; shizuku?: boolean } = {}) {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  AppState.currentState = 'background';
   setConfig();
   jest.mocked(xposed.isXposedModuleSupported).mockReturnValue(true);
   jest.mocked(xposed.isXposedModuleActive).mockResolvedValue(true);
@@ -90,11 +95,21 @@ it('Xposed 可用时优先读取剪贴板，不调用 Shizuku 或悬浮窗', asy
   expect(acquireClipboardOverlay).not.toHaveBeenCalled();
 });
 
-it('Xposed 确认没有文本时直接返回，不唤起悬浮窗', async () => {
+it('后台 Xposed 返回空时直接返回，不请求原生剪贴板', async () => {
   await expect(hasStringAsync()).resolves.toBe(false);
   expect(shizuku.hasStringViaShizuku).not.toHaveBeenCalled();
   expect(acquireClipboardOverlay).not.toHaveBeenCalled();
   expect(Clipboard.hasStringAsync).not.toHaveBeenCalled();
+});
+
+it('前台 Xposed 返回空时，用原生 API 确认是否有文本或图片', async () => {
+  AppState.currentState = 'active';
+  jest.mocked(Clipboard.hasStringAsync).mockResolvedValue(true);
+  jest.mocked(Clipboard.hasImageAsync).mockResolvedValue(true);
+
+  await expect(hasStringAsync()).resolves.toBe(true);
+  await expect(hasImageAsync()).resolves.toBe(true);
+  expect(acquireClipboardOverlay).not.toHaveBeenCalled();
 });
 
 it('Xposed 读取失败时回退到 Shizuku', async () => {

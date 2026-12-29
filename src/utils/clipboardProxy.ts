@@ -13,7 +13,7 @@ import * as Clipboard from 'expo-clipboard';
 import * as overlayModule from 'clipboard-overlay';
 import * as shizukuModule from 'shizuku-clipboard';
 import * as xposedModule from 'xposed-clipboard';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { configService } from '@/services/ConfigService';
 import {
   acquireClipboardOverlay,
@@ -146,6 +146,9 @@ export async function hasStringAsync(): Promise<boolean> {
     try {
       const result = await xposedModule.hasStringViaXposed();
       reportProvider('lsposed', 'read', result ? 'ok' : 'empty');
+      if (!result && AppState.currentState === 'active') {
+        return Clipboard.hasStringAsync();
+      }
       return result;
     } catch (e) {
       reportProvider('lsposed', 'read', 'fallback');
@@ -180,6 +183,9 @@ export async function hasImageAsync(): Promise<boolean> {
     try {
       const result = await xposedModule.hasImageViaXposed();
       reportProvider('lsposed', 'image', result ? 'ok' : 'empty');
+      if (!result && AppState.currentState === 'active') {
+        return nativeHasClipboardImage() ?? Clipboard.hasImageAsync();
+      }
       return result;
     } catch (e) {
       reportProvider('lsposed', 'image', 'fallback');
