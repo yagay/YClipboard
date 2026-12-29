@@ -5,6 +5,11 @@
     <!-- libxposed service/interface 声明 minSdk 26；低版本系统不初始化服务连接 -->
     <uses-sdk tools:overrideLibrary="io.github.libxposed.service,io.github.libxposed.service.interfaces" />
 
+    <!-- 仅本应用（同签名）可向系统界面中的 Xposed 钩子发送请求广播 -->
+    <permission
+        android:name="com.yagay.yclipboard.permission.XPOSED_BRIDGE"
+        android:protectionLevel="signature" />
+
     <!-- 仅本应用（同签名）可向 Gboard 进程中的钩子发送历史交换/预览广播 -->
     <permission
         android:name="com.yagay.yclipboard.permission.CLIPBOARD_REQUEST"
@@ -15,6 +20,7 @@
         android:name="com.yagay.yclipboard.permission.ENGINE_BRIDGE"
         android:protectionLevel="signature" />
 
+    <uses-permission android:name="com.yagay.yclipboard.permission.XPOSED_BRIDGE" />
     <uses-permission android:name="com.yagay.yclipboard.permission.CLIPBOARD_REQUEST" />
     <uses-permission android:name="com.yagay.yclipboard.permission.ENGINE_BRIDGE" />
 
@@ -23,10 +29,11 @@
     </queries>
 
     <application>
-        <!-- SystemUI 下载的远端附件发布通道 -->
+        <!-- 与系统界面进程的文件通道：xposed-clipboard 接收回传文件，clipboard-transfer 发布远端附件；
+             仅持有 STATUS_BAR_SERVICE 的系统界面可调用 -->
         <provider
             android:name="expo.modules.xposedclipboard.XposedClipboardProvider"
-            android:authorities="${applicationId}.clipboard-transfer"
+            android:authorities="${applicationId}.xposed-clipboard;${applicationId}.clipboard-transfer"
             android:exported="true"
             android:readPermission="android.permission.STATUS_BAR_SERVICE"
             android:writePermission="android.permission.STATUS_BAR_SERVICE" />

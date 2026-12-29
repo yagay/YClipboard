@@ -166,6 +166,7 @@ interface SettingsState {
   setEnableShizukuClipboard: (enabled: boolean) => Promise<void>;
 
   /** 设置 Xposed 模块获取剪贴板 */
+  setEnableXposedClipboard: (enabled: boolean) => Promise<void>;
 
   /** 设置自动上传短信验证码 */
   setEnableSmsForwarding: (enabled: boolean) => Promise<void>;
@@ -515,6 +516,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
         ? {
             enableClipboardOverlay: true,
             enableShizukuClipboard: false,
+            enableXposedClipboard: false,
           }
         : { enableClipboardOverlay: false }
     );
@@ -527,8 +529,22 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
         ? {
             enableShizukuClipboard: true,
             enableClipboardOverlay: false,
+            enableXposedClipboard: false,
           }
         : { enableShizukuClipboard: false }
+    );
+  },
+
+  setEnableXposedClipboard: async (enabled: boolean) => {
+    await get().updateModule(
+      'clipboard',
+      enabled
+        ? {
+            enableXposedClipboard: true,
+            enableClipboardOverlay: false,
+            enableShizukuClipboard: false,
+          }
+        : { enableXposedClipboard: false }
     );
   },
 

@@ -46,6 +46,7 @@ export const CONFIG_MODULE_FIELDS = {
   clipboard: [
     'enableClipboardOverlay',
     'enableShizukuClipboard',
+    'enableXposedClipboard',
     'enableSmsForwarding',
     'smsUploadImplementation',
   ],

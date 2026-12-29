@@ -3,7 +3,7 @@ package expo.modules.xposedclipboard.hook
 import android.app.Application
 import android.os.Bundle
 import android.util.Log
-import io.github.erenche.syncclipboard.common.PackageNames
+import expo.modules.xposedclipboard.XposedClipboardProtocol
 import io.github.erenche.syncclipboard.bridge.BridgeKeys
 import io.github.erenche.syncclipboard.bridge.ConfigRevisionPolicy
 import io.github.erenche.syncclipboard.bridge.SyncClipboardBridge
@@ -75,8 +75,8 @@ internal object SystemUiEngineBootstrap {
      * 前台时最后一次下发的是禁用配置，因此不会启动；后台时为启用配置，自动接管同步。
      */
     fun restore(application: Application) {
-        val isSystemUiMainProcess = application.packageName == PackageNames.SYSTEM_UI &&
-            Application.getProcessName() == PackageNames.SYSTEM_UI
+        val isSystemUiMainProcess = application.packageName == XposedClipboardProtocol.SYSTEM_UI_PACKAGE &&
+            Application.getProcessName() == XposedClipboardProtocol.SYSTEM_UI_PACKAGE
         if (!isSystemUiMainProcess) {
             return
         }
@@ -86,9 +86,13 @@ internal object SystemUiEngineBootstrap {
         runCatching {
             val config = Prefs.loadConfig(application)
             if (config.appMode == ModuleMode.NON_ROOT) {
+                // 非 root 模式：不安装剪贴板桥、不启动引擎（bootstrap 保留以接收后续模式切换）。
+                SystemUiClipboardBridge.teardown()
                 Log.i(TAG, "Non-root mode: SystemUI hooks not installed")
                 return
             }
+            runCatching { SystemUiClipboardBridge.install(application) }
+                .onFailure { Log.w(TAG, "Clipboard bridge install failed: ${it.javaClass.simpleName}") }
             if (!config.enableAutoSync || config.servers.isEmpty()) {
                 return
             }
@@ -115,8 +119,12 @@ internal object SystemUiEngineBootstrap {
             val next = json.decodeFromString(AppConfig.serializer(), raw)
             val rootMode = next.appMode != ModuleMode.NON_ROOT
             Prefs.saveConfig(application, next)
-            if (!rootMode) {
-                // shutdown 会拆除引擎 IPC 路由，需重装引导器接收后续配置。
+            if (rootMode) {
+                runCatching { SystemUiClipboardBridge.install(application) }
+                    .onFailure { Log.w(TAG, "Clipboard bridge install failed: ${it.javaClass.simpleName}") }
+            } else {
+                // 非 root 模式：拆除剪贴板桥与引擎；shutdown 会拆除 bridge 路由，需重装轻量引导器。
+                runCatching { SystemUiClipboardBridge.teardown() }
                 if (SyncEngine.isInitialized()) {
                     runCatching { SyncEngine.getInstance().shutdown() }
                     installed = false

@@ -3,7 +3,7 @@ package expo.modules.xposedclipboard.hook
 import android.app.Application
 import android.util.Log
 import androidx.annotation.Keep
-import io.github.erenche.syncclipboard.common.PackageNames
+import expo.modules.xposedclipboard.XposedClipboardProtocol
 import expo.modules.xposedclipboard.gboard.GboardHistoryRules
 import expo.modules.xposedclipboard.gboard.GboardHooks
 import expo.modules.xposedclipboard.gboard.GboardPolicy
@@ -19,13 +19,15 @@ import io.github.libxposed.api.XposedModuleInterface
  *
  * 模块作用域固定为 com.android.systemui、com.google.android.inputmethod.latin 与 system
  * （见 META-INF/xposed/scope.list）：
- * - SystemUI：[SystemUiEngineBootstrap] 收到启用配置后才初始化 [SyncEngine]；
+ * - SystemUI：安装 [SystemUiClipboardBridge] 提供后台剪贴板事件与读取，并安装
+ *   [SystemUiEngineBootstrap] 作为纯 SystemUI 后台同步引擎（移植自 syncclipboard-xposed）的
+ *   懒加载入口：只有收到启用配置后才初始化 [SyncEngine]；
  * - system_server：安装通知验证码截获器（[SystemNotificationHooker]）与 Android 17
  *   局域网权限补充钩子（[SystemLocalNetworkHooker]）；
  * - Gboard：安装 [GboardHooks]，提供原生历史保留、敏感保护、历史交换、手动导入、
  *   空格快滑切换语言、按键上滑输入符号、隐藏逗号长按表情等可选增强。
  *
- * App 进程本身不加载本类，而是通过 XposedEngineModule / GboardSettingsModule 与钩子通信。
+ * App 进程本身不加载本类，而是通过 XposedClipboardModule / GboardSettingsModule 与钩子通信。
  */
 @Keep
 class XposedClipboardEntry : XposedModule() {
@@ -63,7 +65,7 @@ class XposedClipboardEntry : XposedModule() {
     }
 
     override fun onPackageLoaded(param: XposedModuleInterface.PackageLoadedParam) {
-        if (param.packageName != PackageNames.SYSTEM_UI) {
+        if (param.packageName != XposedClipboardProtocol.SYSTEM_UI_PACKAGE) {
             return
         }
         // SystemUI 默认禁止明文 HTTP，钩住网络安全策略以支持局域网自建 http:// 服务器。
@@ -113,7 +115,7 @@ class XposedClipboardEntry : XposedModule() {
             hook(onCreate).intercept { chain ->
                 val result = chain.proceed()
                 val application = chain.thisObject as? Application
-                if (application?.packageName == PackageNames.SYSTEM_UI) {
+                if (application?.packageName == XposedClipboardProtocol.SYSTEM_UI_PACKAGE) {
                     installSystemUi(application)
                 }
                 result
@@ -162,11 +164,12 @@ class XposedClipboardEntry : XposedModule() {
             return true
         }
         return runCatching {
-            // SystemUI 进程：先完整拆除同步引擎（协程、SignalR、数据库、IPC 路由）。
+            // SystemUI 进程：先完整拆除同步引擎（协程、SignalR、数据库、IPC 路由），再拆除剪贴板桥接。
             if (SyncEngine.isInitialized()) {
                 SyncEngine.getInstance().shutdown()
             }
             SystemUiEngineBootstrap.teardown()
+            SystemUiClipboardBridge.teardown()
             true
         }.getOrDefault(false)
     }
@@ -202,14 +205,14 @@ class XposedClipboardEntry : XposedModule() {
             }
             return
         }
-        if (param.processName != PackageNames.SYSTEM_UI) {
+        if (param.processName != XposedClipboardProtocol.SYSTEM_UI_PACKAGE) {
             return
         }
         // 热重载会卸载旧 Hook，需要重新安装明文流量钩子并重建桥接与引擎。
         hookCleartextTrafficPermitted()
         // 热重载不会重放 Application 生命周期，直接取当前进程的 Application 重新安装。
         val application = currentApplication() ?: return
-        if (application.packageName == PackageNames.SYSTEM_UI) {
+        if (application.packageName == XposedClipboardProtocol.SYSTEM_UI_PACKAGE) {
             installSystemUi(application)
         }
     }
@@ -225,8 +228,8 @@ class XposedClipboardEntry : XposedModule() {
         runCatching { ModuleMode.isRoot(getRemotePreferences(ModuleMode.GROUP)) }.getOrDefault(true)
 
     private fun installEngineBootstrap(application: Application) {
-        val isSystemUiMainProcess = application.packageName == PackageNames.SYSTEM_UI &&
-            Application.getProcessName() == PackageNames.SYSTEM_UI
+        val isSystemUiMainProcess = application.packageName == XposedClipboardProtocol.SYSTEM_UI_PACKAGE &&
+            Application.getProcessName() == XposedClipboardProtocol.SYSTEM_UI_PACKAGE
         if (!isSystemUiMainProcess) {
             return
         }

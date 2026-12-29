@@ -7,12 +7,16 @@
 -keep class expo.modules.xposedclipboard.gboard.GboardMerge { *; }
 
 # Expo 模块与 ContentProvider 由清单/自动链接按名称加载。
+-keep class expo.modules.xposedclipboard.XposedClipboardModule { *; }
 -keep class expo.modules.xposedclipboard.XposedEngineModule { *; }
 -keep class expo.modules.xposedclipboard.XposedClipboardProvider { *; }
 -keep class expo.modules.xposedclipboard.gboard.GboardSettingsModule { *; }
 -keep class expo.modules.xposedclipboard.gboard.GboardImageProvider { *; }
 
 # 跨进程回调 AIDL 的 Stub / Proxy 需要保留。
+-keep class expo.modules.xposedclipboard.IXposedClipboardCallback { *; }
+-keep class expo.modules.xposedclipboard.IXposedClipboardCallback$Stub { *; }
+-keep class expo.modules.xposedclipboard.IXposedClipboardCallback$Stub$Proxy { *; }
 
 # libxposed API 由框架在运行时提供，不在 APK 中；service 用于应用进程连接 LSPosed。
 -dontwarn io.github.libxposed.**

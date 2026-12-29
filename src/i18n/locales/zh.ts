@@ -367,7 +367,11 @@ const zh = {
     permissionRequestFailed: '权限请求失败',
     shizukuPermissionRequestFailed: '无法请求 Shizuku 权限，请确认 Shizuku 版本支持。',
     shizukuGrantThenEnable: '请在 Shizuku 弹窗中授予权限后重新启用',
-
+    xposedClipboard: '通过 Xposed 读取剪贴板',
+    xposedClipboardDesc: '需在 LSPosed 中启用 YClipboard 模块（作用域：系统界面）',
+    xposedNotActiveTitle: 'Xposed 模块未激活',
+    xposedNotActiveMessage:
+      '请先在 LSPosed 管理器中启用 YClipboard 模块（作用域选择「系统界面」），然后重启系统界面或设备，再返回开启此开关。',
     systemUiEngine: 'SystemUI 后台同步引擎（Xposed）',
     systemUiEngineDesc:
       '在系统界面进程中独立完成后台上传、远端下载、SignalR 与历史同步，应用进程被杀后仍可继续；开启后由引擎接管后台上传/下载。',
@@ -398,7 +402,7 @@ const zh = {
     appModeSection: '运行模式',
     appMode: '应用运行模式',
     appModeDesc:
-      '非 root 模式只显示普通应用可用的功能；root 模式额外显示 LSPosed 与 Root 相关选项（SystemUI 引擎、Root 联网模块、Gboard 增强）。切回非 root 会关闭这些实现',
+      '非 root 模式只显示普通应用可用的功能；root 模式额外显示 LSPosed 与 Root 相关选项（Xposed 读取、SystemUI 引擎、Root 联网模块、Gboard 增强）。切回非 root 会关闭这些实现',
     appModeNonRoot: '非 root',
     appModeRoot: 'root',
     syncMode: '后台同步模式',

@@ -11,9 +11,16 @@ import { LocalClipboard } from './LocalClipboard';
 import { ClipboardContent, ClipboardChangeCallback, ClipboardMonitorOptions } from '@/types';
 import { setTimer, clearTimer } from 'native-timer';
 import { subscribeToPrimaryClipChanges as subscribeToShizukuClipChanges } from 'shizuku-clipboard';
-import { isShizukuClipboardRequested } from '@/utils/clipboardProxy';
+import {
+  subscribeToPrimaryClipChanges as subscribeToXposedClipChanges,
+  isXposedModuleActive,
+  isXposedModuleSupported,
+} from 'xposed-clipboard';
+import { isShizukuClipboardRequested, isXposedClipboardRequested } from '@/utils/clipboardProxy';
 import { logStartupPoint, measureStartup } from '@/services/StartupTiming';
 import { recordDiagnostic } from '@/utils/DiagnosticEvents';
+
+type NativeClipboardEventSource = 'xposed' | 'shizuku';
 
 /**
  * 剪贴板监听器类
@@ -25,6 +32,7 @@ export class ClipboardMonitor {
   private isMonitoring: boolean = false;
   private pollingTimerTag: string | null = null;
   private nativeClipboardListenerCleanup: (() => Promise<void>) | null = null;
+  private nativeClipboardListenerSource: NativeClipboardEventSource | null = null;
   private nativeClipboardListenerReady = false;
   private nativeClipboardListenerGeneration = 0;
   private nativeClipboardListenerOperation: Promise<unknown> = Promise.resolve();
@@ -205,24 +213,57 @@ export class ClipboardMonitor {
     return this.queueNativeListenerOperation(() => this.installNativeClipboardListener(generation));
   }
 
+  /**
+   * 选择原生剪贴板事件来源：优先使用已启用的 Xposed 模块；模块未激活时若同时启用了
+   * Shizuku 则先用 Shizuku，否则保留 Xposed 订阅等待模块恢复，期间由轮询兜底。
+   */
+  private async resolveNativeClipboardEventSource(): Promise<NativeClipboardEventSource | null> {
+    const wantsXposed = await isXposedClipboardRequested();
+    const wantsShizuku = await isShizukuClipboardRequested();
+    if (wantsXposed && isXposedModuleSupported()) {
+      if (wantsShizuku && !(await isXposedModuleActive())) return 'shizuku';
+      return 'xposed';
+    }
+    return wantsShizuku ? 'shizuku' : null;
+  }
+
   private async installNativeClipboardListener(generation: number): Promise<boolean> {
     if (Platform.OS !== 'android') return false;
     const isCurrent = () =>
       this.isMonitoring && generation === this.nativeClipboardListenerGeneration;
 
     if (!isCurrent()) return false;
-    const requested = await isShizukuClipboardRequested();
+    const source = await this.resolveNativeClipboardEventSource();
     if (!isCurrent()) return false;
-    if (!requested) return false;
+    if (!source) return false;
 
-    if (this.nativeClipboardListenerCleanup) return this.nativeClipboardListenerReady;
+    if (this.nativeClipboardListenerCleanup) {
+      if (this.nativeClipboardListenerSource === source) {
+        return this.nativeClipboardListenerReady;
+      }
+      // 配置在事件源之间切换：先释放旧来源订阅，再订阅新来源。
+      const previousCleanup = this.nativeClipboardListenerCleanup;
+      this.nativeClipboardListenerCleanup = null;
+      this.nativeClipboardListenerSource = null;
+      this.nativeClipboardListenerReady = false;
+      try {
+        await previousCleanup();
+      } catch (e) {
+        console.warn('[ClipboardMonitor] Failed to stop previous event listener:', e);
+      }
+      if (!isCurrent()) return false;
+    }
 
-    const provider = 'shizuku';
+    const sourceLabel = source === 'xposed' ? 'Xposed' : 'Shizuku';
+    const provider = source === 'xposed' ? 'lsposed' : 'shizuku';
+    const subscribe =
+      source === 'xposed' ? subscribeToXposedClipChanges : subscribeToShizukuClipChanges;
     try {
-      const cleanup = await subscribeToShizukuClipChanges(
+      const cleanup = await subscribe(
         () => {
           if (!isCurrent()) return;
-          console.log(`[ClipboardMonitor] Shizuku primary-clip event received`);
+          recordDiagnostic('listener', 'signal', 'changed', { provider });
+          console.log(`[ClipboardMonitor] ${sourceLabel} primary-clip event received`);
           // 事件模式没有轮询兜底，异步计算摘要期间的连续变化合并为一次补读。
           this.recheckPending = true;
           void this.checkClipboard();
@@ -238,7 +279,7 @@ export class ClipboardMonitor {
           this.nativeClipboardListenerReady = true;
           this.stopPolling();
           recordDiagnostic('listener', 'subscribe', 'connected', { provider });
-          console.log(`[ClipboardMonitor] Shizuku primary-clip event listener restored`);
+          console.log(`[ClipboardMonitor] ${sourceLabel} primary-clip event listener restored`);
           // 重新注册不会补发断线期间的事件；已有读取在途时，结束后补读。
           this.recheckPending = true;
           void this.checkClipboard();
@@ -252,6 +293,7 @@ export class ClipboardMonitor {
         return false;
       }
       this.nativeClipboardListenerCleanup = cleanup;
+      this.nativeClipboardListenerSource = source;
       recordDiagnostic(
         'listener',
         'subscribe',
@@ -261,7 +303,7 @@ export class ClipboardMonitor {
       return this.nativeClipboardListenerReady;
     } catch (e) {
       recordDiagnostic('listener', 'subscribe', 'failed', { provider });
-      console.warn(`[ClipboardMonitor] Failed to start Shizuku event listener:`, e);
+      console.warn(`[ClipboardMonitor] Failed to start ${sourceLabel} event listener:`, e);
       return false;
     }
   }
@@ -272,6 +314,7 @@ export class ClipboardMonitor {
     return this.queueNativeListenerOperation(async () => {
       const cleanup = this.nativeClipboardListenerCleanup;
       this.nativeClipboardListenerCleanup = null;
+      this.nativeClipboardListenerSource = null;
       if (!cleanup) return;
       try {
         await cleanup();
@@ -299,9 +342,9 @@ export class ClipboardMonitor {
     }
 
     const generation = this.monitoringGeneration;
-    const requested = await isShizukuClipboardRequested();
+    const source = await this.resolveNativeClipboardEventSource();
     if (!this.isMonitoring || generation !== this.monitoringGeneration) return;
-    if (requested) {
+    if (source) {
       if (await this.startNativeClipboardListener()) return;
     } else {
       await this.stopNativeClipboardListener();

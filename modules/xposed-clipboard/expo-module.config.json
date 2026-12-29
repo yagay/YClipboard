@@ -3,6 +3,7 @@
   "name": "xposed-clipboard",
   "android": {
     "modules": [
+      "expo.modules.xposedclipboard.XposedClipboardModule",
       "expo.modules.xposedclipboard.XposedEngineModule",
       "expo.modules.xposedclipboard.gboard.GboardSettingsModule"
     ]

@@ -168,6 +168,9 @@ export interface AppConfig {
   /** 是否使用 Shizuku 在后台获取剪贴板（仅 Android） */
   enableShizukuClipboard: boolean;
 
+  /** 是否通过 LSPosed/Xposed 模块在系统界面进程中读取剪贴板（仅 Android） */
+  enableXposedClipboard: boolean;
+
   /** 是否启用自动上传短信验证码（仅 Android） */
   enableSmsForwarding: boolean;
 
@@ -426,6 +429,7 @@ export const DEFAULT_APP_CONFIG: AppConfig = {
   enableTileRecovery: false, // 默认关闭快捷设置被动恢复
   enableClipboardOverlay: false, // 默认关闭悬浮窗获取剪贴板
   enableShizukuClipboard: false, // 默认关闭 Shizuku 获取剪贴板
+  enableXposedClipboard: false, // 默认关闭 Xposed 获取剪贴板
   enableSmsForwarding: false, // 默认关闭自动上传短信验证码
   smsUploadImplementation: 'app', // 默认使用应用内上传实现
   debugOverlayVisible: false, // 默认不显示悬浮窗

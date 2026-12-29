@@ -10,7 +10,7 @@
 - 每个文件约 1 MiB/天，超出后重建；诊断文件保留 7 天，写入时自动清理过期文件。
 - 结构化诊断独立于普通日志等级；关闭 Debug 日志时仍会记录关键状态迁移。
 
-覆盖范围包括：Provider 读取/回退（Shizuku、悬浮窗、原生）、剪贴板监听订阅/断开/恢复、Gboard 状态/探测/导入/预览、SystemUI 后台引擎配置下发与状态、远端通知预览/复制、上传/下载结果、日志导出与 Root 日志采集。
+覆盖范围包括：Provider 读取/回退（Xposed、Shizuku、悬浮窗、原生）、剪贴板监听订阅/断开/恢复、Gboard 状态/探测/导入/预览、SystemUI 后台引擎配置下发与状态、远端通知预览/复制、上传/下载结果、日志导出与 Root 日志采集。
 
 ## 查看与导出
 
@@ -28,7 +28,7 @@
 `modules/native-util/.../RootModuleLogs.kt` 通过 `su -c` 执行只读采集（超时 15 秒，最大约 2 MiB）：
 
 - `logcat -d` 过滤本模块与框架标签：`XposedClipboard`、`XposedEngineBootstrap`、`SyncClipboardGboard`、`SyncClipboard`、`LSPosed`、`LSPosed-Bridge`、`LSPosedManager`、`Xposed`、`XposedBridge`；
-- 关键字过滤的 `logcat`（`XposedClipboard`、`SyncClipboard`、`LSPosed`、`XposedBridge`、`GboardHooks`、`XposedClipboardEntry` 等）；
+- 关键字过滤的 `logcat`（`XposedClipboard`、`SyncClipboard`、`LSPosed`、`XposedBridge`、`SystemUiClipboardBridge`、`GboardHooks`、`XposedClipboardEntry` 等）；
 - Root 环境信息（`id`、系统版本、Magisk/KernelSU/APatch 版本，可用时）；
 - LSPosed 日志目录：`/data/adb/lspd/log`、`/data/adb/lspd/logs`、`/data/misc/lsposed`、`/data/adb/modules/*lsposed*/log`（存在时读取最近文件）；
 - Root 管理器日志：`/cache/magisk.log`、`/data/adb/ksu/log/*.log`、`/data/adb/ap/log/daemon.log`（存在时）。
