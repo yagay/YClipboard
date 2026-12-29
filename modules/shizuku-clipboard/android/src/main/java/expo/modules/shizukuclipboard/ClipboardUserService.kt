@@ -165,9 +165,18 @@ class ClipboardUserService @JvmOverloads constructor(private val uriContext: Con
                     val callbacks = synchronized(clientLifecycleLock) {
                         clients.values.map { record -> record.token to record.callback }
                     }
+                    val snapshot = if (ownerUid != null && callbacks.isNotEmpty()) {
+                        val identity = Binder.clearCallingIdentity()
+                        try {
+                            PrivilegedClipboardProtocol.eventSnapshot(readSafeSnapshot())
+                        } finally {
+                            Binder.restoreCallingIdentity(identity)
+                        }
+                    } else null
                     callbacks.forEach { (token, callback) ->
                         try {
-                            callback.onPrimaryClipChanged()
+                            if (snapshot != null) callback.onPrimaryClipSnapshot(snapshot)
+                            else callback.onPrimaryClipChanged()
                         } catch (e: Exception) {
                             android.util.Log.w(TAG, "Failed to forward clipboard change", e)
                             removeFailedClient(token, callback)

@@ -36,6 +36,23 @@ object PrivilegedClipboardProtocol {
 
     fun unavailable() = Bundle().apply { putString("status", "unavailable") }
 
+    /** Only bounded plain text crosses the authenticated event callback. URI/file reads
+     * continue through the existing explicit request, including its file-sync policy. */
+    fun eventSnapshot(result: Bundle): Bundle {
+        val text = result.getString("text")
+        val kind = when {
+            result.getString("status") == "blocked" -> "blocked"
+            result.getString("status") != "ok" -> "unavailable"
+            !text.isNullOrEmpty() && text.length <= MAX_TEXT_LENGTH -> "text"
+            result.getBoolean("hasFile") || result.getBoolean("hasImage") -> "payload"
+            else -> "empty"
+        }
+        return Bundle().apply {
+            putString("kind", kind)
+            if (kind == "text") putString("text", text)
+        }
+    }
+
     fun snapshot(clip: ClipData?): Bundle {
         if (clip?.description?.extras?.getBoolean("android.content.extra.IS_SENSITIVE", false) == true) {
             return Bundle().apply { putString("status", "blocked") }

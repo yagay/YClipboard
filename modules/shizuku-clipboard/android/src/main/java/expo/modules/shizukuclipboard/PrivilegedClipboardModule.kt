@@ -1,5 +1,6 @@
 package expo.modules.shizukuclipboard
 
+import android.app.BroadcastOptions
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -266,6 +267,26 @@ class PrivilegedClipboardModule : Module() {
         }
     }
 
+    private fun emitClipboardChanged(id: String, data: Bundle?) {
+        val mode = eventMode ?: return
+        if (!eventReady || id != eventSession) return
+        val kind = data?.getString("kind")
+        val text = data?.getString("text")
+        val outcome = when (kind) {
+            "text" -> "ok"
+            "empty", "blocked", "unavailable" -> kind
+            else -> "fallback"
+        }
+        NativeLogger.diagnostic("listener", "read", outcome, mode)
+        val payload = when {
+            kind == "text" && !text.isNullOrEmpty() &&
+                text.length <= PrivilegedClipboardProtocol.MAX_TEXT_LENGTH -> mapOf("kind" to kind, "text" to text)
+            kind == "blocked" || kind == "empty" -> mapOf("kind" to kind)
+            else -> emptyMap()
+        }
+        sendEvent("onClipChanged", payload)
+    }
+
     private fun renewEvents() {
         val mode = eventMode ?: return
         val id = eventSession
@@ -283,17 +304,20 @@ class PrivilegedClipboardModule : Module() {
                 override fun onReceiveResult(code: Int, data: Bundle?) {
                     if (id != eventSession || eventMode == null) return
                     if (code == PrivilegedClipboardProtocol.EVENT) {
-                        if (eventReady) sendEvent("onClipChanged", emptyMap<String, Any>())
+                        emitClipboardChanged(id, data)
                     } else finish(data?.getString("status") == "ok")
                 }
             }
             runCatching {
-                context.sendBroadcast(Intent(PrivilegedClipboardProtocol.REQUEST)
+                val request = Intent(PrivilegedClipboardProtocol.REQUEST)
                     .setPackage(PrivilegedClipboardProtocol.SYSTEM_UI)
                     .putExtra(PrivilegedClipboardProtocol.OP, PrivilegedClipboardProtocol.SUBSCRIBE)
                     .putExtra(PrivilegedClipboardProtocol.SESSION, id)
-                    .putExtra(PrivilegedClipboardProtocol.REPLY, reply),
-                    PrivilegedClipboardProtocol.SYSTEM_PERMISSION)
+                    .putExtra(PrivilegedClipboardProtocol.REPLY, reply)
+                if (android.os.Build.VERSION.SDK_INT >= 34) {
+                    context.sendBroadcast(request, PrivilegedClipboardProtocol.SYSTEM_PERMISSION,
+                        BroadcastOptions.makeBasic().setShareIdentityEnabled(true).toBundle())
+                } else context.sendBroadcast(request, PrivilegedClipboardProtocol.SYSTEM_PERMISSION)
             }.onFailure { finish(false) }
         } else if (mode == "root") {
             val register: () -> Unit = register@{
@@ -301,9 +325,10 @@ class PrivilegedClipboardModule : Module() {
                 val remote = service ?: run { finish(false); return@register }
                 val callback = object : IClipboardChangedCallback.Stub() {
                     override fun onPrimaryClipChanged() {
-                        main.post {
-                            if (id == eventSession && eventReady) sendEvent("onClipChanged", emptyMap<String, Any>())
-                        }
+                        main.post { emitClipboardChanged(id, null) }
+                    }
+                    override fun onPrimaryClipSnapshot(snapshot: Bundle) {
+                        main.post { emitClipboardChanged(id, snapshot) }
                     }
                 }
                 rootEventRemote = remote

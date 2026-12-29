@@ -10,7 +10,7 @@ import { ClipboardContent, ClipboardChangeCallback, ClipboardMonitorOptions } fr
 import { setTimer, clearTimer } from 'native-timer';
 import { subscribeToPrimaryClipChanges } from 'shizuku-clipboard';
 import { requestedEventProvider } from '@/utils/clipboardProxy';
-import { subscribePrivilegedEvents } from './PrivilegedClipboard';
+import { subscribePrivilegedEvents, type PrivilegedClipboardEvent } from './PrivilegedClipboard';
 import { logStartupPoint, measureStartup } from '@/services/StartupTiming';
 
 const FOREGROUND_VERIFY_MS = 5000;
@@ -28,6 +28,7 @@ export class ClipboardMonitor {
   private foregroundVerificationTimer: ReturnType<typeof setInterval> | null = null;
   private foregroundSuspended = false;
   private nativeChangeSequence = 0;
+  private pendingNativeCapture?: PrivilegedClipboardEvent;
   private eventProvider: 'root' | 'lsposed' | 'shizuku' | null = null;
   private transportPaused = false;
   private nativeClipboardListenerGeneration = 0;
@@ -218,16 +219,20 @@ export class ClipboardMonitor {
       const subscribe =
         provider === 'shizuku'
           ? subscribeToPrimaryClipChanges
-          : (change: () => void, unavailable: () => void, available: () => void) =>
-              subscribePrivilegedEvents(provider, change, unavailable, available);
+          : (
+              change: (capture?: PrivilegedClipboardEvent) => void,
+              unavailable: () => void,
+              available: () => void
+            ) => subscribePrivilegedEvents(provider, change, unavailable, available);
       const cleanup = await subscribe(
-        () => {
+        (capture?: PrivilegedClipboardEvent) => {
           if (!isCurrent()) return;
           this.nativeChangeSequence++;
+          this.pendingNativeCapture = capture;
           recordDiagnostic('listener', 'signal', 'changed', { provider });
           console.log('[ClipboardMonitor] Native primary-clip event:', provider);
           if (this.isChecking) this.recheckAfterReconnect = true;
-          // 系统回调只表示“可能变更”；读取并使用既有哈希逻辑去重。
+          // Old providers signal only; an authenticated snapshot skips a second read.
           void this.checkClipboard();
         },
         () => {
@@ -267,6 +272,7 @@ export class ClipboardMonitor {
 
   private stopNativeClipboardListener(): Promise<void> {
     this.nativeClipboardListenerGeneration++;
+    this.pendingNativeCapture = undefined;
     this.nativeClipboardListenerReady = false;
     this.stopForegroundVerification();
     return this.queueNativeListenerOperation(async () => {
@@ -285,6 +291,7 @@ export class ClipboardMonitor {
   private fallbackToPollingAfterNativeListenerLoss(): void {
     // 保留订阅和原生连接需求；只有停止监控或关闭获取开关才注销。
     this.nativeClipboardListenerReady = false;
+    this.pendingNativeCapture = undefined;
     this.stopForegroundVerification();
     if (this.isMonitoring && !this.pollingTimerTag) {
       recordDiagnostic('listener', 'poll', 'fallback');
@@ -350,14 +357,23 @@ export class ClipboardMonitor {
     this.recheckAfterReconnect = false;
     const gen = this.checkGeneration;
     const changeSequence = this.nativeChangeSequence;
+    const capture = this.pendingNativeCapture;
+    this.pendingNativeCapture = undefined;
     try {
+      if (capture?.kind === 'blocked' || capture?.kind === 'empty') {
+        recordDiagnostic('clipboard', 'detect', capture.kind);
+        return;
+      }
       const content = await measureStartup('local.readContent', () =>
-        this.clipboardManager.getClipboardContent(true)
+        capture?.kind === 'text'
+          ? this.clipboardManager.getTextContentFromString(capture.text)
+          : this.clipboardManager.getClipboardContent(true)
       );
 
       // 如果在 getClipboardContent 期间 setLastContent 被调用，丢弃本次结果
       if (
         gen !== this.checkGeneration ||
+        (capture !== undefined && changeSequence !== this.nativeChangeSequence) ||
         (verificationProvider && (this.foregroundSuspended || AppState.currentState !== 'active'))
       )
         return;
@@ -493,6 +509,7 @@ export class ClipboardMonitor {
    * 手动更新上次已知内容，防止监听器将外部设置的剪贴板内容误判为用户新复制
    */
   async setLastContent(content: ClipboardContent): Promise<void> {
+    this.pendingNativeCapture = undefined;
     this.checkGeneration++; // 使正在进行的 checkClipboard 结果失效
     this.lastContent = content;
   }

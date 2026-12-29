@@ -273,3 +273,36 @@ it('queues a foreground recheck when a previous read is still running', async ()
   for (let i = 0; i < 10; i++) await Promise.resolve();
   expect(changed).toHaveBeenCalledWith(content);
 });
+
+it.each(['root', 'lsposed'] as const)(
+  'uses the %s event snapshot without re-reading',
+  async (mode) => {
+    jest.mocked(configService.getConfig).mockResolvedValue({
+      clipboardAccessMode: mode,
+    } as Awaited<ReturnType<typeof configService.getConfig>>);
+    let event!: (capture: { kind: 'text'; text: string } | { kind: 'blocked' | 'empty' }) => void;
+    jest.mocked(subscribePrivilegedEvents).mockImplementationOnce(async (_mode, change) => {
+      event = change;
+      return async () => {};
+    });
+    const text = jest.fn(async (value: string) => ({ type: 'Text', text: value, hasData: false }));
+    monitor = new ClipboardMonitor({
+      registerCopyLifecycleCallbacks: jest.fn(),
+      getClipboardContent: readClipboard,
+      getTextContentFromString: text,
+    } as unknown as LocalClipboard);
+    await monitor.start();
+    for (let i = 0; i < 8; i++) await Promise.resolve();
+    const changes = jest.fn();
+    monitor.addCallback(changes);
+    const baseline = readClipboard.mock.calls.length;
+    event({ kind: 'blocked' });
+    event({ kind: 'empty' });
+    for (let i = 0; i < 8; i++) await Promise.resolve();
+    expect(changes).not.toHaveBeenCalled();
+    event({ kind: 'text', text: 'snapshot' });
+    for (let i = 0; i < 8; i++) await Promise.resolve();
+    expect(readClipboard).toHaveBeenCalledTimes(baseline);
+    expect(changes).toHaveBeenCalledWith({ type: 'Text', text: 'snapshot', hasData: false });
+  }
+);

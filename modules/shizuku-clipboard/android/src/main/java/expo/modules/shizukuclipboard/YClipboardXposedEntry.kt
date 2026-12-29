@@ -32,6 +32,7 @@ class YClipboardXposedEntry : XposedModule() {
     private var listener: ClipboardManager.OnPrimaryClipChangedListener? = null
     private var session: String? = null
     private var eventReply: ResultReceiver? = null
+    private var captureOnEvent = false
     private val expire = Runnable { stopEvents() }
 
     private fun stopEvents() {
@@ -42,21 +43,27 @@ class YClipboardXposedEntry : XposedModule() {
         listener = null
         session = null
         eventReply = null
+        captureOnEvent = false
     }
 
-    private fun subscribe(id: String, reply: ResultReceiver): Boolean {
+    private fun subscribe(id: String, reply: ResultReceiver, verifiedSender: Boolean): Boolean {
         val manager = context?.getSystemService(ClipboardManager::class.java) ?: return false
         if (session != id || listener == null) {
             stopEvents()
             val callback = ClipboardManager.OnPrimaryClipChangedListener {
-                // Notification only. Clipboard contents are read separately by the app.
-                runCatching { eventReply?.send(PrivilegedClipboardProtocol.EVENT, Bundle()) }
+                val target = eventReply ?: return@OnPrimaryClipChangedListener
+                val event = if (captureOnEvent) PrivilegedClipboardProtocol.eventSnapshot(
+                    runCatching { PrivilegedClipboardProtocol.snapshot(manager.primaryClip) }
+                        .getOrElse { PrivilegedClipboardProtocol.unavailable() }
+                ) else Bundle()
+                runCatching { target.send(PrivilegedClipboardProtocol.EVENT, event) }
             }
             manager.addPrimaryClipChangedListener(callback)
             listener = callback
         }
         session = id
         eventReply = reply
+        captureOnEvent = verifiedSender
         main.removeCallbacks(expire)
         main.postDelayed(expire, PrivilegedClipboardProtocol.LEASE_MS)
         return true
@@ -87,11 +94,13 @@ class YClipboardXposedEntry : XposedModule() {
         val rx = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
                 if (intent.action != PrivilegedClipboardProtocol.REQUEST) return
+                var verifiedSender = false
                 if (Build.VERSION.SDK_INT >= 34 && sentFromUid >= 0) {
                     val expected = runCatching {
                         context.packageManager.getApplicationInfo(PrivilegedClipboardProtocol.APP_PACKAGE, 0).uid
                     }.getOrNull()
                     if (expected != sentFromUid) return
+                    verifiedSender = sentFromPackage == PrivilegedClipboardProtocol.APP_PACKAGE
                 }
                 val operation = intent.getStringExtra(PrivilegedClipboardProtocol.OP)
                 if (operation in setOf(PrivilegedClipboardProtocol.RECOVERY_WATCH,
@@ -123,7 +132,7 @@ class YClipboardXposedEntry : XposedModule() {
                 val op = intent.getStringExtra(PrivilegedClipboardProtocol.OP)
                 val id = intent.getStringExtra(PrivilegedClipboardProtocol.SESSION)
                 if (op == PrivilegedClipboardProtocol.SUBSCRIBE && id != null) {
-                    val ok = runCatching { subscribe(id, reply) }.getOrDefault(false)
+                    val ok = runCatching { subscribe(id, reply, verifiedSender) }.getOrDefault(false)
                     reply.send(0, Bundle().apply { putString("status", if (ok) "ok" else "unavailable") })
                     return
                 }

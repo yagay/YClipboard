@@ -4,6 +4,9 @@ import { Platform } from 'react-native';
 import type { ClipboardWriteResult } from './ClipboardWritePolicy';
 
 export type PrivilegedMode = 'root' | 'lsposed';
+export type PrivilegedClipboardEvent =
+  | { kind: 'text'; text: string }
+  | { kind: 'blocked' | 'empty' };
 export type PrivilegedSnapshot = {
   status: 'ok' | 'blocked' | 'unavailable';
   text?: string;
@@ -31,7 +34,7 @@ type NativeBridge = {
   saveFile(mode: PrivilegedMode): Promise<PrivilegedPayload>;
   startEvents(mode: PrivilegedMode): void;
   stopEvents(): void;
-  addListener(event: string, listener: () => void): { remove(): void };
+  addListener(event: string, listener: (payload?: unknown) => void): { remove(): void };
 };
 
 const retryAfter = new Map<PrivilegedMode, number>();
@@ -67,10 +70,10 @@ export function closePrivilegedRoot(): void {
   requireOptionalNativeModule<NativeBridge>('YClipboardPrivileged')?.closeRoot();
 }
 
-/** Native transport keeps a short lease and reports loss/recovery; no clipboard in event payloads. */
+/** Bounded text arrives only over the existing authenticated callback. */
 export async function subscribePrivilegedEvents(
   mode: PrivilegedMode,
-  onChange: () => void,
+  onChange: (capture?: PrivilegedClipboardEvent) => void,
   onUnavailable: () => void,
   onAvailable: () => void
 ): Promise<(() => Promise<void>) | null> {
@@ -78,9 +81,20 @@ export async function subscribePrivilegedEvents(
   const bridge = requireOptionalNativeModule<NativeBridge>('YClipboardPrivileged');
   if (!bridge?.startEvents) return null;
   const subscriptions = [
-    bridge.addListener('onClipChanged', onChange),
+    bridge.addListener('onClipChanged', (payload) => {
+      if (payload && typeof payload === 'object') {
+        const { kind, text } = payload as { kind?: unknown; text?: unknown };
+        if (kind === 'blocked' || kind === 'empty') return onChange({ kind });
+        if (kind === 'text' && typeof text === 'string' && text.length > 0 && text.length <= 100000)
+          return onChange({ kind, text });
+      }
+      onChange();
+    }),
     bridge.addListener('onListenerUnavailable', onUnavailable),
-    bridge.addListener('onListenerAvailable', onAvailable),
+    bridge.addListener('onListenerAvailable', () => {
+      retryAfter.delete(mode);
+      onAvailable();
+    }),
   ];
   try {
     onUnavailable();

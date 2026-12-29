@@ -67,6 +67,8 @@ class ShizukuClipboardModule : Module() {
     )
 
     private val clipboardChangedCallback = object : IClipboardChangedCallback.Stub() {
+        override fun onPrimaryClipSnapshot(snapshot: android.os.Bundle) = onPrimaryClipChanged()
+
         override fun onPrimaryClipChanged() {
             mainHandler.post {
                 if (clipboardListenerRequested) {
