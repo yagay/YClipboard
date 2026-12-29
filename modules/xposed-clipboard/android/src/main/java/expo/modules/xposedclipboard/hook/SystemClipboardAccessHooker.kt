@@ -1,7 +1,5 @@
 package expo.modules.xposedclipboard.hook
 
-import android.content.ClipData
-import android.content.ClipDescription
 import android.content.Context
 import android.os.Binder
 import io.github.erenche.syncclipboard.common.PackageNames
@@ -78,31 +76,9 @@ object SystemClipboardAccessHooker {
                     hooked++
                 }
 
-            // 2) 顶层读取兜底：原方法被拒绝返回 null 时，直接从服务内部字段取当前 ClipData。
-            serviceClass.declaredMethods
-                .filter { method ->
-                    val returnsClip = method.returnType == ClipData::class.java
-                    val returnsDescription = method.returnType == ClipDescription::class.java
-                    (returnsClip || returnsDescription) &&
-                        (method.name == "getPrimaryClip" || method.name == "getPrimaryClipDescription")
-                }
-                .forEach { method ->
-                    val returnsClip = method.returnType == ClipData::class.java
-                    hookHandles.add(
-                        module.hook(method)
-                            .setPriority(XposedInterface.PRIORITY_HIGHEST)
-                            .intercept { chain ->
-                                val result = chain.proceed()
-                                if (result != null || !shouldBypass(isRootMode)) {
-                                    return@intercept result
-                                }
-                                val clip = extractClipData(chain.thisObject) ?: return@intercept null
-                                logBypassOnce()
-                                if (returnsClip) clip else clip.description
-                            }
-                    )
-                    hooked++
-                }
+            // Do not read ClipboardService private fields as a fallback. A null result can
+            // mean access denial, an empty clip, or a different user's clipboard.
+            // Returning internal ClipData bypasses Android's URI grants and user isolation.
 
             if (hooked == 0) {
                 Logger.warn(TAG, "ClipboardService access hooks not found, hook skipped")
@@ -141,6 +117,9 @@ object SystemClipboardAccessHooker {
         uidDecisionCache[uid]?.let { return it }
         val appIds = allowedAppIds
         if (appIds.isEmpty()) return false
+        // Do not authorize system/root callers by appId: Binder's caller identity
+        // can be absent or changed for internal service invocations.
+        if (uid == android.os.Process.SYSTEM_UID || uid == android.os.Process.ROOT_UID) return false
         val allowed = appIds.contains(appIdOf(uid))
         if (uidDecisionCache.size < 256) {
             uidDecisionCache[uid] = allowed
@@ -212,42 +191,4 @@ object SystemClipboardAccessHooker {
         }
     }
 
-    /** 从 ClipboardService 内部读取当前 ClipData（兼容字段与 ClipboardAccessInfo 包装）。 */
-    private fun extractClipData(service: Any?): ClipData? {
-        if (service == null) return null
-        runCatching {
-            val accessor = service.javaClass.declaredMethods.firstOrNull {
-                it.name == "getClipboardAccessInfoLocked" && it.parameterCount == 0
-            }
-            if (accessor != null) {
-                accessor.isAccessible = true
-                findClipDataIn(accessor.invoke(service), 0)?.let { return it }
-            }
-        }
-        return findClipDataIn(service, 0)
-    }
-
-    private fun findClipDataIn(holder: Any?, depth: Int): ClipData? {
-        if (holder == null || depth > 2) return null
-        if (holder is ClipData) return holder
-        var cls: Class<*>? = holder.javaClass
-        while (cls != null && cls != Any::class.java) {
-            for (field in cls.declaredFields) {
-                try {
-                    field.isAccessible = true
-                    val value = field.get(holder) ?: continue
-                    if (value is ClipData) return value
-                    val name = value.javaClass.name
-                    if (name.contains("ClipboardAccessInfo", ignoreCase = true) ||
-                        name.contains("ClipboardData", ignoreCase = true)
-                    ) {
-                        findClipDataIn(value, depth + 1)?.let { return it }
-                    }
-                } catch (_: Throwable) {
-                }
-            }
-            cls = cls.superclass
-        }
-        return null
-    }
 }
