@@ -63,6 +63,9 @@ internal class SystemUiClipboardBridge private constructor(private val context: 
     private val executor: ExecutorService = Executors.newCachedThreadPool { runnable ->
         Thread(runnable, "xposed-clipboard-systemui").apply { isDaemon = true }
     }
+    private val eventExecutor: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "xposed-clipboard-events").apply { isDaemon = true }
+    }
     private val clipboardManager =
         context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
 
@@ -109,9 +112,17 @@ internal class SystemUiClipboardBridge private constructor(private val context: 
         if (stopped) {
             return@OnPrimaryClipChangedListener
         }
-        val type = runCatching { currentClipType() }
-            .getOrDefault(P.EVENT_TYPE_OTHER)
-        sendEvent(type)
+        // Never perform a clipboard Binder read on the framework callback thread.
+        // Keep events ordered and notify the app even if content is temporarily denied.
+        runCatching {
+            eventExecutor.execute {
+                if (!stopped) {
+                    val type = runCatching { currentClipType() }
+                        .getOrDefault(P.EVENT_TYPE_OTHER)
+                    sendEvent(type)
+                }
+            }
+        }.onFailure { Log.w(TAG, "Clipboard event dispatch failed: ${it.javaClass.simpleName}") }
     }
 
     private fun start(): Boolean {
@@ -149,6 +160,7 @@ internal class SystemUiClipboardBridge private constructor(private val context: 
         }
         runCatching { clipboardManager?.removePrimaryClipChangedListener(clipChangedListener) }
         executor.shutdownNow()
+        eventExecutor.shutdownNow()
     }
 
     private fun handle(method: String, params: Bundle): Bundle = when (method) {
