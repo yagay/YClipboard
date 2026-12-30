@@ -115,7 +115,7 @@ object SystemClipboardAccessHooker {
     private fun shouldBypass(
         isRootMode: () -> Boolean,
         parameterTypes: Array<Class<*>>,
-        args: Array<Any?>?
+        args: List<Any?>?
     ): Boolean {
         if (!isRootMode() || args == null) return false
         val appIds = allowedAppIds
