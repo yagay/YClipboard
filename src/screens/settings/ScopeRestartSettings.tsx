@@ -3,6 +3,7 @@ import { Alert } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { SettingAction, SettingItem, SettingsSection } from '@/components/settings';
 import { restartGboard } from '@/services/gboard/GboardSettings';
+import { scopeRestartErrorKey } from '@/services/gboard/ScopeRestartError';
 import {
   getScopeRestartStatus,
   restartSystemUi,
@@ -90,7 +91,7 @@ export function ScopeRestartSettings({
                   ? t(
                       gboard ? 'settings.gboardRestartSuccess' : 'settings.scopeRestartSystemUiSent'
                     )
-                  : `${t('settings.scopeRestartFailed')} (${result.status})`,
+                  : `${t(scopeRestartErrorKey(result.status))} (${result.status})`,
                 ok ? 'success' : 'error'
               );
             } catch {

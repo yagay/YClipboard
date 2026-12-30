@@ -91,3 +91,28 @@ it('keeps actions disabled if disconnected or in ordinary mode', async () => {
     expect(item.props.disabled).toBe(true);
   }
 });
+
+it.each([
+  ['root_not_granted', 'settings.scopeRestartRootNotGranted'],
+  ['root_session_failed', 'settings.scopeRestartRootSessionFailed'],
+  ['target_lookup_failed', 'settings.scopeRestartTargetLookupFailed'],
+  ['root_failed', 'settings.scopeRestartFailed'],
+  ['target_not_running', 'settings.scopeRestartTargetNotRunning'],
+  ['target_ambiguous', 'settings.scopeRestartTargetAmbiguous'],
+  ['restart_rejected', 'settings.scopeRestartRejected'],
+  ['not_scoped', 'settings.scopeRestartNotScoped'],
+  ['scope_unavailable', 'settings.scopeRestartDisconnected'],
+  ['timeout', 'settings.scopeRestartTimeout'],
+])('reports %s without claiming the user lacks Root permission', async (status, label) => {
+  (restartSystemUi as jest.Mock).mockResolvedValue({ status });
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const view = await render(<ScopeRestartSettings showMessage={showMessage} rootMode />);
+  const button = hostNodes(view, 'SettingAction').find(
+    (item) => item.props.label === 'settings.scopeRestartSystemUi'
+  )!;
+  await act(async () => button.props.onPress());
+  await act(async () => {
+    await alert.mock.calls[0][2]?.[1].onPress?.();
+  });
+  expect(showMessage).toHaveBeenLastCalledWith(`${label} (${status})`, 'error');
+});

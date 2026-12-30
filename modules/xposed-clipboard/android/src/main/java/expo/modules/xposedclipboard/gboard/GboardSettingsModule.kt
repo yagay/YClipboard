@@ -143,22 +143,29 @@ class GboardSettingsModule : Module() {
         }
         AsyncFunction("restartSystemUi") { promise: Promise ->
             val service = framework()
-            if (appContext.reactContext == null || service == null ||
-                !runCatching { service.scope.contains("com.android.systemui") }.getOrDefault(false)) {
+            // Service loss and a genuinely missing scope must not be conflated.
+            val scoped = runCatching { service?.scope?.contains("com.android.systemui") }.getOrNull()
+            if (appContext.reactContext == null || scoped == null) {
+                promise.resolve(mapOf("status" to "scope_unavailable"))
+            } else if (!scoped) {
                 promise.resolve(mapOf("status" to "not_scoped"))
             } else {
                 restartWorker.execute {
                     var process: Process? = null
                     val result = try {
-                        // Only signal a single exact SystemUI process; no caller-provided commands or PIDs.
-                        val command = "pid=\$(pidof com.android.systemui) || exit 2; case \"\$pid\" in ''|*[!0-9]*) exit 2;; esac; kill -TERM \"\$pid\""
-                        process = ProcessBuilder("su", "-c", command).redirectErrorStream(true).start()
+                        // Only signal a single exact SystemUI process using the existing authorized Root session.
+                        process = ProcessBuilder("su", "-c", SystemUiRestartStatus.COMMAND)
+                            .redirectErrorStream(true).start()
                         if (!process.waitFor(8, TimeUnit.SECONDS)) {
                             process.destroyForcibly()
                             "timeout"
-                        } else if (process.exitValue() == 0) "ok" else "root_failed"
+                        } else {
+                            val exit = process.exitValue()
+                            Log.i("SyncClipboardGboard", "SystemUI restart exit=$exit")
+                            SystemUiRestartStatus.fromExitCode(exit)
+                        }
                     } catch (e: Exception) {
-                        Log.w("SyncClipboardGboard", "SystemUI restart request failed", e)
+                        Log.w("SyncClipboardGboard", "SystemUI restart request failed: ${e.javaClass.simpleName}")
                         "root_unavailable"
                     } finally {
                         process?.destroy()
@@ -345,5 +352,23 @@ class GboardSettingsModule : Module() {
                 }.onFailure { finish(mapOf("status" to "unavailable")) }
             }
         }
+    }
+}
+
+/** Fixed maintenance request with separate authorization, process lookup and signal outcomes. */
+internal object SystemUiRestartStatus {
+    // Keep the existing exact process and single-PID policy. Check the effective UID in
+    // the same authorized shell, not a separate root-manager preference or stale grant.
+    const val COMMAND = """uid=${'$'}(id -u) || exit 40; [ "${'$'}uid" = 0 ] || exit 41; pid=${'$'}(pidof com.android.systemui); lookup=${'$'}?; case "${'$'}lookup" in 0) ;; 1) exit 42;; *) exit 43;; esac; case "${'$'}pid" in '') exit 42;; 0|1|0*|*[!0-9]*) exit 44;; esac; kill -TERM "${'$'}pid" || exit 45"""
+
+    fun fromExitCode(exit: Int): String = when (exit) {
+        0 -> "ok"
+        40 -> "root_session_failed"
+        41 -> "root_not_granted"
+        42 -> "target_not_running"
+        43 -> "target_lookup_failed"
+        44 -> "target_ambiguous"
+        45 -> "restart_rejected"
+        else -> "root_session_failed"
     }
 }

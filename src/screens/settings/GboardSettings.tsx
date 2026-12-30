@@ -22,6 +22,7 @@ import {
   unavailableGboardStatus,
   type GboardOptions,
 } from '@/services/gboard/GboardSettings';
+import { scopeRestartErrorKey } from '@/services/gboard/ScopeRestartError';
 import { gboardHistoryTask } from '@/longRunningTask/GboardHistoryTask';
 import { importGboardTexts } from '@/services/gboard/importHistory';
 import { calculateTextHash } from '@/utils/hash';
@@ -137,7 +138,7 @@ export const GboardSettings = ({ showMessage }: SettingsModuleProps) => {
             showMessageRef.current(
               ok
                 ? t('settings.gboardRestartSuccess')
-                : t('settings.gboardRestartFailed') + ' (' + result.status + ')',
+                : t(scopeRestartErrorKey(result.status)) + ' (' + result.status + ')',
               ok ? 'success' : 'error'
             );
             setStatus(await getGboardStatus());

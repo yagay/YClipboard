@@ -445,7 +445,16 @@ const en: DeepString<typeof zh> = {
       'Restarting System UI may briefly interrupt interaction. No data will be cleared. Continue?',
     scopeRestartSystemUiSent:
       'System UI restart requested. Wait for the interface to return, then check the hooks.',
-    scopeRestartFailed: 'Restart request failed. Check root access and LSPosed status.',
+    scopeRestartFailed: 'Restart request failed; the cause has not been confirmed.',
+    scopeRestartRootNotGranted: 'This root session did not obtain UID 0. Check authorization.',
+    scopeRestartRootSessionFailed:
+      'Could not establish or verify this root session. Authorization may still be valid.',
+    scopeRestartTargetNotRunning: 'No running target process was found.',
+    scopeRestartTargetAmbiguous:
+      'Multiple or unrecognized target PIDs were found. Restart aborted.',
+    scopeRestartTargetLookupFailed: 'Target process lookup failed. Restart was not attempted.',
+    scopeRestartRejected: 'Root was obtained, but the system rejected the restart command.',
+    scopeRestartTimeout: 'Restart request timed out. The execution result is unknown.',
     scopeRestartFramework: 'Android system framework',
     scopeRestartFrameworkDesc:
       'Restart your phone manually if framework code or scope changes. Ordinary UI updates do not require a reboot.',
