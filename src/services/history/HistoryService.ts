@@ -16,6 +16,7 @@ import { nativeCopyFile, type ProgressInfo } from 'native-util';
 import { historyStorage } from '@/storage';
 import { getProfileId } from '@/utils/clipboard/profileId';
 import { getHistoryTransferQueue } from './HistoryTransferQueue';
+import { calculateTextHash } from '@/utils/hash';
 
 /**
  * HistoryService - 历史记录业务服务
@@ -109,6 +110,18 @@ export class HistoryService {
       },
       signal
     );
+  }
+
+  async addText(text: string, starred: boolean): Promise<HistoryItem> {
+    const profileHash = await calculateTextHash(text);
+    if (!profileHash) {
+      throw new Error('History text is empty');
+    }
+    const item = clipboardContentToItem(
+      { type: 'Text', text, profileHash, hasData: false },
+      { starred }
+    );
+    return historyStorage.addItem(item, undefined, { ensureStarred: starred });
   }
 
   addItems(items: HistoryItem[]): Promise<void> {

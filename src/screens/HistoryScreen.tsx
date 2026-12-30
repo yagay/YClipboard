@@ -9,6 +9,7 @@ import {
   View,
   type ViewInstance,
   Text,
+  TextInput,
   StyleSheet,
   KeyboardAvoidingView,
   Keyboard,
@@ -111,6 +112,68 @@ interface HistoryImport {
   size?: number;
   image: boolean;
   previewImage?: string;
+}
+
+function AddHistoryText({ starred, close }: { starred: boolean; close: () => void }) {
+  const { t } = useTranslation();
+  const { theme } = useTheme();
+  const [text, setText] = useState('');
+  const [error, setError] = useState<{ message: string }>();
+  const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const writing = useRef(false);
+
+  const save = async () => {
+    if (writing.current || saved) {
+      return;
+    }
+    if (!text.trim()) {
+      setError({ message: t('history.addTextEmpty') });
+      return;
+    }
+    writing.current = true;
+    setBusy(true);
+    setError(undefined);
+    try {
+      await historyService.addText(text, starred);
+      Keyboard.dismiss();
+      setSaved(true);
+    } catch {
+      setError({ message: t('history.addTextFailed') });
+    } finally {
+      writing.current = false;
+      setBusy(false);
+    }
+  };
+
+  return (
+    <HistorySheet
+      title={t('history.addText')}
+      close={close}
+      submit={() => void save()}
+      busy={busy}
+      saved={saved}
+      error={error}
+    >
+      <TextInput
+        accessibilityLabel={t('history.addTextPlaceholder')}
+        placeholder={t('history.addTextPlaceholder')}
+        placeholderTextColor={theme.colors.textSecondary}
+        style={[
+          styles.addTextInput,
+          { color: theme.colors.text, borderColor: theme.colors.divider },
+        ]}
+        value={text}
+        onChangeText={(value) => {
+          setText(value);
+          setError(undefined);
+        }}
+        multiline
+        editable={!busy}
+        textAlignVertical="top"
+      />
+    </HistorySheet>
+  );
 }
 
 /** 两种选择器都返回本地副本，直接计算摘要，只在写入历史时复制一次。 */
@@ -249,7 +312,7 @@ function HistoryMain({ navigation }: NativeStackScreenProps<HistoryStackParams, 
   const [keyboard, setKeyboard] = useState(false);
   const [popup, setPopup] = useState(false);
   const [panel, setPanel] = useState<
-    'tags' | 'dates' | 'more' | { edit: HistoryItem[]; batch?: boolean }
+    'tags' | 'dates' | 'more' | 'add-text' | { edit: HistoryItem[]; batch?: boolean }
   >();
   const jumpRef = useRef<(day: number) => void>(null);
   const allowPressRef = useRef<() => boolean>(null);
@@ -1476,6 +1539,11 @@ function HistoryMain({ navigation }: NativeStackScreenProps<HistoryStackParams, 
   );
 
   const { menuItems, moreItems } = useMemo(() => {
+    const addText = {
+      id: 'addText',
+      label: t('history.addText'),
+      onPress: () => setPanel('add-text'),
+    };
     const addImage = { id: 'addImage', label: t('history.addImage'), onPress: handleImportImage };
     const addFile = { id: 'addFile', label: t('history.addFile'), onPress: handleImportFile };
     const queue = {
@@ -1501,8 +1569,8 @@ function HistoryMain({ navigation }: NativeStackScreenProps<HistoryStackParams, 
       checked: showFullImage,
     };
     // 长按标签打开的面板保留原有顺序。
-    const moreItems: MenuItemConfig[] = [addImage, addFile, queue, categories, preview];
-    const imports: MenuItemConfig[] = [addFile, addImage];
+    const moreItems: MenuItemConfig[] = [addText, addImage, addFile, queue, categories, preview];
+    const imports: MenuItemConfig[] = [addText, addFile, addImage];
     if (!isMultiSelectMode) {
       imports.push({
         id: 'select',
@@ -1644,6 +1712,9 @@ function HistoryMain({ navigation }: NativeStackScreenProps<HistoryStackParams, 
             .map((item) => option(item.label, () => item.onPress?.()))}
         </HistorySheet>
       );
+    }
+    if (panel === 'add-text') {
+      return <AddHistoryText starred={filter.starred} close={closeSheet} />;
     }
     const first = panel.edit[0];
     const saving = activeSaves.has(getProfileId(first.type, hashKey(first.profileHash)));
@@ -1826,6 +1897,13 @@ function HistoryMain({ navigation }: NativeStackScreenProps<HistoryStackParams, 
 }
 
 const styles = StyleSheet.create({
+  addTextInput: {
+    minHeight: 120,
+    padding: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 12,
+    fontSize: 16,
+  },
   container: {
     flex: 1,
   },

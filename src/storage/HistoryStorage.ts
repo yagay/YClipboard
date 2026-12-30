@@ -524,7 +524,11 @@ export class HistoryStorage {
   /**
    * 添加历史记录
    */
-  public async addItem(item: HistoryItem, signal?: AbortSignal): Promise<HistoryItem> {
+  public async addItem(
+    item: HistoryItem,
+    signal?: AbortSignal,
+    options?: { ensureStarred?: boolean }
+  ): Promise<HistoryItem> {
     return this.withHistoryLock(async () => {
       const processedItem = { ...item };
       const existingIndex = this.findHistoryIndex(item.profileHash, signal);
@@ -574,6 +578,7 @@ export class HistoryStorage {
         resultItem = {
           ...existing,
           text,
+          starred: existing.starred || options?.ensureStarred === true,
           fileUri: processedItem.fileUri ?? existing.fileUri,
           size: attachmentByteSize(processedItem.type, processedItem.size) ?? existing.size,
           localClipboardHash: processedItem.localClipboardHash ?? existing.localClipboardHash,

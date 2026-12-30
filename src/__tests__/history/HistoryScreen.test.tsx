@@ -407,6 +407,35 @@ function page(covered = false, closeOverlay?: () => void) {
   );
 }
 
+it('收藏筛选下可添加多行文字，空白不保存，成功后关闭输入面板', async () => {
+  mockSettings.config.needsHistoryReorganize = false;
+  const text = '  第一行\n第二行  ';
+  const save = jest.spyOn(historyService, 'addText').mockResolvedValue(
+    createHistoryItem({
+      type: 'Text',
+      text,
+      profileHash: 'new-text',
+      hasData: false,
+      timestamp: 1,
+    })
+  );
+  const screen = await render(page());
+  try {
+    await fireEvent.press(screen.getByLabelText('history.tabStarred'));
+    await act(async () => pressDockAction(screen, 'addText'));
+    await fireEvent.press(screen.getByText('common.save'));
+    expect(save).not.toHaveBeenCalled();
+    expect(screen.getByText('history.addTextEmpty')).toBeOnTheScreen();
+    await fireEvent.changeText(screen.getByPlaceholderText('history.addTextPlaceholder'), text);
+    await fireEvent.press(screen.getByText('common.save'));
+    expect(save).toHaveBeenCalledWith(text, true);
+    expect(screen.queryByPlaceholderText('history.addTextPlaceholder')).toBeNull();
+  } finally {
+    save.mockRestore();
+    await screen.unmount();
+  }
+});
+
 it.each(['addFile', 'addImage'] as const)(
   '历史导入 %s 复用上传卡片，取消后忽略迟到结果，失败可重试',
   async (action) => {

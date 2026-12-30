@@ -105,6 +105,24 @@ test('readable legacy history migrates with local fields and remains readable af
   expect(await restart().getCount()).toBe(2);
 });
 
+test('adding existing text as a favorite preserves its metadata and does not duplicate it', async () => {
+  const storage = restart();
+  const existing = { ...item('existing-text'), title: 'Existing title', tags: ['tag'] };
+  await storage.addItem(existing);
+
+  await storage.addItem({ ...item('existing-text'), starred: true }, undefined, {
+    ensureStarred: true,
+  });
+
+  const saved = restart();
+  expect(await saved.getCount()).toBe(1);
+  expect(await saved.getItem('existing-text')).toMatchObject({
+    title: existing.title,
+    tags: existing.tags,
+    starred: true,
+  });
+});
+
 test('unrelated read failures reject initialization and cannot overwrite persisted history', async () => {
   const original = JSON.stringify([item('old')]);
   mockValues.set(STORAGE_KEYS.HISTORY, original);
