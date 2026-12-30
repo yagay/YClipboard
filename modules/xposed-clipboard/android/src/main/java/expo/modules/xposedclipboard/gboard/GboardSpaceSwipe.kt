@@ -198,20 +198,17 @@ internal class GboardSpaceSwipe(
                     if (spaceDown && result == true) {
                         runCatching {
                             candidates.incrementAndGet()
-                            if (plan(view, p.spaceSwipeMode, -1f) == null) {
-                                if (rejected.incrementAndGet() == 1) log("space swipe Chinese/English subtype unavailable; original gesture retained")
-                                return@runCatching
-                                val item = Gesture(event.x, event.y, event.eventTime, event.getPointerId(0),
-                                    p.spaceSwipeDistance * view.resources.displayMetrics.density,
-                                    p.spaceSwipeDuration, p.spaceSwipeMode)
-                                active[view] = item
-                                activeCount.incrementAndGet()
-                                val timeout = Runnable {
-                                    if (active[view] === item) release(view, item, method, true)
-                                }
-                                item.timeout = timeout
-                                handler.postDelayed(timeout, (item.duration - (android.os.SystemClock.uptimeMillis() - item.time)).coerceAtLeast(0L))
+                            // Choose the target only after ACTION_UP supplies the actual direction.
+                            val item = Gesture(event.x, event.y, event.eventTime, event.getPointerId(0),
+                                p.spaceSwipeDistance * view.resources.displayMetrics.density,
+                                p.spaceSwipeDuration, p.spaceSwipeMode)
+                            active[view] = item
+                            activeCount.incrementAndGet()
+                            val timeout = Runnable {
+                                if (active[view] === item) release(view, item, method, true)
                             }
+                            item.timeout = timeout
+                            handler.postDelayed(timeout, (item.duration - (android.os.SystemClock.uptimeMillis() - item.time)).coerceAtLeast(0L))
                         }.onFailure { rejected.incrementAndGet() }
                     }
                     return@intercept result
