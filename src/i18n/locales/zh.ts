@@ -427,7 +427,7 @@ const zh = {
     scopeRestartRootNotGranted: '本次 Root 会话未取得 UID 0，请检查授权。',
     scopeRestartRootSessionFailed: '无法建立或确认本次 Root 会话，并不代表已撤销授权。',
     scopeRestartTargetNotRunning: '未找到正在运行的目标进程。',
-    scopeRestartTargetAmbiguous: '发现多个或无法识别的目标 PID，已停止重启。',
+    scopeRestartTargetAmbiguous: '目标进程查询返回了无效 PID，已停止重启。',
     scopeRestartTargetLookupFailed: '目标进程查询失败，未执行重启。',
     scopeRestartRejected: '已获得 Root，但系统拒绝了重启命令。',
     scopeRestartTimeout: '重启请求超时，未确认执行结果。',

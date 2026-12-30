@@ -143,9 +143,10 @@ class GboardSettingsModule : Module() {
         }
         AsyncFunction("restartSystemUi") { promise: Promise ->
             val service = framework()
+            val context = appContext.reactContext
             // Service loss and a genuinely missing scope must not be conflated.
             val scoped = runCatching { service?.scope?.contains("com.android.systemui") }.getOrNull()
-            if (appContext.reactContext == null || scoped == null) {
+            if (context == null || scoped == null) {
                 promise.resolve(mapOf("status" to "scope_unavailable"))
             } else if (!scoped) {
                 promise.resolve(mapOf("status" to "not_scoped"))
@@ -153,8 +154,13 @@ class GboardSettingsModule : Module() {
                 restartWorker.execute {
                     var process: Process? = null
                     val result = try {
-                        // Only signal a single exact SystemUI process using the existing authorized Root session.
-                        process = ProcessBuilder("su", "-c", SystemUiRestartStatus.COMMAND)
+                        // Resolve the installed package UID for this app's Android user. The
+                        // fixed command can query PackageManager if package visibility hides it.
+                        val userId = android.os.Process.myUid() / 100_000
+                        val targetUid = runCatching {
+                            context.packageManager.getApplicationInfo("com.android.systemui", 0).uid
+                        }.getOrNull()
+                        process = ProcessBuilder("su", "-c", SystemUiRestartStatus.command(userId, targetUid))
                             .redirectErrorStream(true).start()
                         if (!process.waitFor(8, TimeUnit.SECONDS)) {
                             process.destroyForcibly()
@@ -357,10 +363,33 @@ class GboardSettingsModule : Module() {
 
 /** Fixed maintenance request with separate authorization, process lookup and signal outcomes. */
 internal object SystemUiRestartStatus {
-    // Keep the existing exact process and single-PID policy. Check the effective UID in
-    // the same authorized shell, not a separate root-manager preference or stale grant.
-    const val COMMAND = """uid=${'$'}(id -u) || exit 40; [ "${'$'}uid" = 0 ] || exit 41; pid=${'$'}(pidof com.android.systemui); lookup=${'$'}?; case "${'$'}lookup" in 0) ;; 1) exit 42;; *) exit 43;; esac; case "${'$'}pid" in '') exit 42;; 0|1|0*|*[!0-9]*) exit 44;; esac; kill -TERM "${'$'}pid" || exit 45"""
+    // Match the exact SystemUI command line and package UID, independent of
+    // the number of matching processes or the whitespace in pgrep's output.
+    // No caller-controlled package, process name, PID or shell command.
+    fun command(userId: Int, uid: Int?): String {
+        require(userId >= 0)
+        val knownUid = uid?.takeIf { it > 0 && it / 100_000 == userId } ?: 0
+        return "target_user=$userId; target_uid=$knownUid; " + COMMAND
+    }
 
+    const val COMMAND = """uid=${'$'}(id -u) || exit 40
+[ "${'$'}uid" = 0 ] || exit 41
+if [ "${'$'}target_uid" = 0 ]; then
+    packages=${'$'}(cmd package list packages -U --user "${'$'}target_user" com.android.systemui) || exit 43
+    target_uid=${'$'}(printf '%s\n' "${'$'}packages" | awk '${'$'}1 == "package:com.android.systemui" && ${'$'}2 ~ /^uid:[0-9]+${'$'}/ { print substr(${'$'}2,5) }')
+fi
+case "${'$'}target_uid" in ''|0*|*[!0-9]*) exit 43;; esac
+[ "${'$'}((target_uid / 100000))" = "${'$'}target_user" ] || exit 43
+pids=${'$'}(pgrep -f -x -u "${'$'}target_uid" 'com[.]android[.]systemui')
+lookup=${'$'}?
+case "${'$'}lookup" in 0) ;; 1) exit 42;; *) exit 43;; esac
+set -f
+set -- ${'$'}pids
+[ "${'$'}#" -gt 0 ] || exit 42
+for pid in "${'$'}@"; do
+    case "${'$'}pid" in ''|0|1|0*|*[!0-9]*) exit 44;; esac
+done
+kill -TERM "${'$'}@" || exit 45"""
     fun fromExitCode(exit: Int): String = when (exit) {
         0 -> "ok"
         40 -> "root_session_failed"

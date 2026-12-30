@@ -450,8 +450,7 @@ const en: DeepString<typeof zh> = {
     scopeRestartRootSessionFailed:
       'Could not establish or verify this root session. Authorization may still be valid.',
     scopeRestartTargetNotRunning: 'No running target process was found.',
-    scopeRestartTargetAmbiguous:
-      'Multiple or unrecognized target PIDs were found. Restart aborted.',
+    scopeRestartTargetAmbiguous: 'The process lookup returned an invalid PID. Restart aborted.',
     scopeRestartTargetLookupFailed: 'Target process lookup failed. Restart was not attempted.',
     scopeRestartRejected: 'Root was obtained, but the system rejected the restart command.',
     scopeRestartTimeout: 'Restart request timed out. The execution result is unknown.',
