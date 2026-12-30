@@ -2,6 +2,7 @@ export type SettingsDetailSection =
   | 'syncAndHistorySection'
   | 'backgroundTasksSection'
   | 'xposedRootSection'
+  | 'scopeRestartSection'
   | 'permissionsSection'
   | 'gboardSection'
   | 'storageSection'

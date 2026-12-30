@@ -420,6 +420,22 @@ const en: DeepString<typeof zh> = {
     systemUiEngineApplyStorageError: 'Engine config storage unavailable',
     systemUiEngineApplyIdle: 'Config not pushed yet',
     systemUiEngineAdvanced: 'Engine advanced settings',
+    scopeRestartSection: 'Restart scopes',
+    scopeRestartStatus: 'Refresh scope status',
+    scopeRestartRootRequired: 'Switch the app to Root mode and grant root access first.',
+    scopeRestartNotScoped: 'Enable this scope in LSPosed first.',
+    scopeRestartDisconnected: 'LSPosed is disconnected; scope cannot be confirmed.',
+    scopeRestartSystemUi: 'Restart System UI',
+    scopeRestartSystemUiDesc:
+      'Reload System UI hooks; status and navigation bars may briefly disappear.',
+    scopeRestartSystemUiConfirm:
+      'Restarting System UI may briefly interrupt interaction. No data will be cleared. Continue?',
+    scopeRestartSystemUiSent:
+      'System UI restart requested. Wait for the interface to return, then check the hooks.',
+    scopeRestartFailed: 'Restart request failed. Check root access and LSPosed status.',
+    scopeRestartFramework: 'Android system framework',
+    scopeRestartFrameworkDesc:
+      'After changing the framework scope, restart your phone manually. This does not terminate system processes.',
     xposedRootSection: 'LSPosed',
     appModeSection: 'App mode',
     appMode: 'App mode',

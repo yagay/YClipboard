@@ -47,6 +47,9 @@ jest.mock('@/screens/settings/GboardSettings', () => ({
 jest.mock('@/screens/settings/XposedRootSettings', () => ({
   XposedRootSettings: 'XposedRootSettings',
 }));
+jest.mock('@/screens/settings/ScopeRestartSettings', () => ({
+  ScopeRestartSettings: 'ScopeRestartSettings',
+}));
 jest.mock('@/screens/settings/StorageSettings', () => ({ StorageSettings: 'StorageSettings' }));
 jest.mock('@/screens/settings/LogsAndDebugSettings', () => ({
   LogsAndDebugSettings: 'LogsAndDebugSettings',
@@ -69,6 +72,7 @@ const details: [SettingsDetailSection, string][] = [
   ['syncAndHistorySection', 'SyncAndHistorySettings'],
   ['backgroundTasksSection', 'BackgroundSettings'],
   ['xposedRootSection', 'XposedRootSettings'],
+  ['scopeRestartSection', 'ScopeRestartSettings'],
   ['permissionsSection', 'PermissionsSettings'],
   ['storageSection', 'StorageSettings'],
   ['logsAndDebugSection', 'LogsAndDebugSettings'],
@@ -173,6 +177,9 @@ it('非 root 模式隐藏 LSPosed 分组与 Gboard 详情，点击运行模式�
   root = await render(screen());
   const labels = hostNodes(root, 'SettingItem').map((item) => item.props.label);
   expect(labels).not.toContain('settings.xposedRootSection');
+  expect(labels).toContain('settings.scopeRestartSection');
+  await root.rerender(screen('scopeRestartSection'));
+  expect(hostNode(root, 'ScopeRestartSettings').props.rootMode).toBe(false);
   expect(labels).toContain('settings.backgroundTasksSection');
   await root.rerender(screen('xposedRootSection'));
   expect(hostNodes(root, 'XposedRootSettings')).toHaveLength(0);

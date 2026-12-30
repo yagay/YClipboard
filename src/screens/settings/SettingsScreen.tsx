@@ -26,6 +26,7 @@ import { StorageSettings } from './StorageSettings';
 import { SyncAndHistorySettings } from './SyncAndHistorySettings';
 import { GboardSettings } from './GboardSettings';
 import { XposedRootSettings } from './XposedRootSettings';
+import { ScopeRestartSettings } from './ScopeRestartSettings';
 import type { AppMode } from '@/services/xposedEngine/XposedEngine';
 
 function hasPermissionSettings(): boolean {
@@ -44,6 +45,7 @@ const menuSections: {
     section: 'xposedRootSection',
     isVisible: (mode) => Platform.OS === 'android' && mode === 'root',
   },
+  { section: 'scopeRestartSection', isVisible: () => Platform.OS === 'android' },
   { section: 'permissionsSection', isVisible: hasPermissionSettings },
   { section: 'storageSection' },
   { section: 'logsAndDebugSection' },
@@ -165,6 +167,9 @@ export const SettingsScreen = ({ navigation, route }: Props) => {
             showMessage={showMessage}
             onOpenGboard={() => navigation.navigate('SettingsDetail', { section: 'gboardSection' })}
           />
+        )}
+        {section === 'scopeRestartSection' && (
+          <ScopeRestartSettings showMessage={showMessage} rootMode={appMode === 'root'} />
         )}
         {section === 'permissionsSection' && <PermissionsSettings />}
         {section === 'gboardSection' && <GboardSettings showMessage={showMessage} />}

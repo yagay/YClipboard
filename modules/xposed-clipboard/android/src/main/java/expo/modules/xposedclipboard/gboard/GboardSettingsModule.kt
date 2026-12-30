@@ -114,6 +114,44 @@ class GboardSettingsModule : Module() {
             Log.i("SyncClipboardGboard", "symbol swipe configuration saved enabled=$enabled")
             status()
         }
+        // Fixed, user-initiated maintenance operations; never change scopes or stop system_server.
+        AsyncFunction("getScopeRestartStatus") {
+            val service = framework()
+            val scope = runCatching { service?.scope }.getOrNull()
+            mapOf(
+                "connected" to (scope != null),
+                "gboardScoped" to (scope?.contains(GboardPolicy.PACKAGE) == true && installed(appContext.reactContext)),
+                "systemUiScoped" to (scope?.contains("com.android.systemui") == true),
+                "frameworkScoped" to (scope?.contains("system") == true || scope?.contains("android") == true)
+            )
+        }
+        AsyncFunction("restartSystemUi") { promise: Promise ->
+            val service = framework()
+            if (appContext.reactContext == null || service == null ||
+                !runCatching { service.scope.contains("com.android.systemui") }.getOrDefault(false)) {
+                promise.resolve(mapOf("status" to "not_scoped"))
+            } else {
+                restartWorker.execute {
+                    var process: Process? = null
+                    val result = try {
+                        // Only signal a single exact SystemUI process; no caller-provided commands or PIDs.
+                        val command = "pid=\$(pidof com.android.systemui) || exit 2; case \"\$pid\" in ''|*[!0-9]*) exit 2;; esac; kill -TERM \"\$pid\""
+                        process = ProcessBuilder("su", "-c", command).redirectErrorStream(true).start()
+                        if (!process.waitFor(8, TimeUnit.SECONDS)) {
+                            process.destroyForcibly()
+                            "timeout"
+                        } else if (process.exitValue() == 0) "ok" else "root_failed"
+                    } catch (e: Exception) {
+                        Log.w("SyncClipboardGboard", "SystemUI restart request failed", e)
+                        "root_unavailable"
+                    } finally {
+                        process?.destroy()
+                    }
+                    Log.i("SyncClipboardGboard", "SystemUI restart request status=$result")
+                    promise.resolve(mapOf("status" to result))
+                }
+            }
+        }
         AsyncFunction("restartGboard") { promise: Promise ->
             val context = appContext.reactContext
             val service = framework()
