@@ -215,6 +215,21 @@ class SyncEngine private constructor() {
     @Volatile private var rootReady: Boolean? = null
     @Volatile private var rootStatus: RootEngineStatus? = null
     @Volatile private var lastPublishedHash: String? = null
+    private val localUploadEchoes = LocalUploadEchoes()
+
+    private fun notificationReceiptKey(key: LocalUploadEchoes.Key): String =
+        "local_notification_upload_${key.serverId}_${key.serverKey}"
+
+    private fun matchesNotificationReceipt(key: LocalUploadEchoes.Key): Boolean =
+        synchronized(localUploadEchoes) {
+            val prefs = appContext?.let(Prefs::getPrefs) ?: return@synchronized false
+            val receiptKey = notificationReceiptKey(key)
+            val previous = prefs.getString(receiptKey, null)
+            if (previous != null && previous != key.hash) {
+                prefs.edit().remove(receiptKey).apply()
+            }
+            previous == key.hash
+        }
 
     private fun overview(): SyncOverview {
         val settings = config
@@ -2126,6 +2141,11 @@ class SyncEngine private constructor() {
         }
 
         var rootUploadTemporary: java.io.File? = null
+        val notificationKey = config.notificationServerId
+            ?.takeIf { content.type == ClipboardContentType.Text && !content.hasData && content.text.isNotEmpty() }
+            ?.let { LocalUploadEchoes.Key(it, serverKey, HashUtils.sha256(content.text)) }
+            ?.takeUnless { background && client is RootClipboardClient }
+        val notificationUpload = notificationKey?.let(localUploadEchoes::begin)
         try {
             // 如果 fileUri 是 content:// URI，先复制到临时文件（putFile 需要文件路径）
             val fileUri = content.fileUri
@@ -2152,6 +2172,17 @@ class SyncEngine private constructor() {
                 return true
             }
             client.putContent(uploadContent, onProgress)
+            if (notificationKey != null && notificationUpload != null) {
+                synchronized(localUploadEchoes) {
+                    runCatching {
+                        appContext?.let { context ->
+                            Prefs.getPrefs(context).edit()
+                                .putString(notificationReceiptKey(notificationKey), notificationKey.hash).apply()
+                        }
+                    }.onFailure { Logger.warn(TAG, "Failed to save local notification receipt") }
+                    localUploadEchoes.finish(notificationKey, notificationUpload, true)
+                }
+            }
             check(client === apiClient && serverKey == config.serverStorageKey()) { "Server changed during upload" }
             uploadedAt = System.currentTimeMillis()
             // 设置 lastRemoteHash，防止轮询循环立即下载刚上传的内容
@@ -2181,6 +2212,9 @@ class SyncEngine private constructor() {
             Logger.error(TAG, "Upload failed")
             return false
         } finally {
+            if (notificationKey != null && notificationUpload != null && !notificationUpload.isCompleted) {
+                localUploadEchoes.finish(notificationKey, notificationUpload, false)
+            }
             rootUploadTemporary?.delete()
         }
     }
@@ -2832,6 +2866,19 @@ class SyncEngine private constructor() {
                     if (profileJson != null) putString("profile", profileJson)
                     if (lastRemoteFilePath != null) putString("filePath", lastRemoteFilePath)
                 })
+            }
+
+            onQuery(BridgeKeys.IS_LOCAL_UPLOAD_ECHO) {
+                val settings = config
+                val serverId = data.getString("serverId")
+                val hash = data.getString("hash")
+                val matches = if (serverId != null && serverId == settings.notificationServerId && hash != null) {
+                    val key = LocalUploadEchoes.Key(serverId, settings.serverStorageKey(), hash)
+                    localUploadEchoes.awaitMatch(key) || matchesNotificationReceipt(key)
+                } else {
+                    false
+                }
+                reply(Bundle().apply { putBoolean("matches", matches) })
             }
 
             onCommand(BridgeKeys.TRIGGER_SYNC) {

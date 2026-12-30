@@ -39,6 +39,7 @@ import { SingletonTask, subscribeToAbort, waitAsync } from '@/utils/async';
 import i18n from '@/i18n';
 import { logStartupPoint, getStartupElapsedMs } from '../StartupTiming';
 import { isEngineModeActive } from '@/utils/syncMode';
+import { isXposedLocalUploadEcho } from '../xposedEngine/XposedEngine';
 
 const STARTUP_BASELINE_WINDOW_MS = 2_000;
 
@@ -136,6 +137,19 @@ export class ClipboardChangedHandler {
     const receipt = await this.readReceipt(receiptKey);
     if (signal.aborted || receipt === currentHash) {
       return;
+    }
+    if (server?.id && content.profileHash && isEngineModeActive(config)) {
+      const ownUpload = await waitAsync(
+        isXposedLocalUploadEcho(server.id, content.profileHash),
+        signal
+      );
+      if (signal.aborted) {
+        return;
+      }
+      if (ownUpload) {
+        recordDiagnostic('remote', 'preview', 'skipped', { provider: 'lsposed' });
+        return;
+      }
     }
     // 异步等待期间用户可能已关闭开关，发送前再次确认。
     const latestConfig = await configService.getConfig();

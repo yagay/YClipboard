@@ -39,6 +39,7 @@ object BridgeKeys {
 
     /** 获取同步状态 */
     const val GET_SYNC_STATUS = "get_sync_status"
+    const val IS_LOCAL_UPLOAD_ECHO = "is_local_upload_echo"
 
     /** 获取当前剪贴板内容 */
     const val GET_CURRENT_CLIPBOARD = "get_current_clipboard"

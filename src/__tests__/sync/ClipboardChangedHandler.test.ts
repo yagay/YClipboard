@@ -31,6 +31,15 @@ jest.mock('../../services/notification/ForegroundNotification', () => ({
   updateForegroundNotification: jest.fn(),
 }));
 
+jest.mock('../../services/notification/RemoteClipboardNotification', () => ({
+  consumeRemoteNotificationCopy: jest.fn(() => false),
+  showRemoteClipboardNotification: jest.fn(() => true),
+}));
+
+jest.mock('../../services/xposedEngine/XposedEngine', () => ({
+  isXposedLocalUploadEcho: jest.fn(),
+}));
+
 jest.mock('../../services/history/HistoryService', () => ({
   historyService: {
     addRemoteContent: jest.fn(),
@@ -70,6 +79,8 @@ import {
 } from '../../services/sync/ClipboardSyncActions';
 import { localClipboard } from '../../services/clipboard/LocalClipboard';
 import { ClipboardChangedHandler } from '../../services/sync/ClipboardChangedHandler';
+import { showRemoteClipboardNotification } from '../../services/notification/RemoteClipboardNotification';
+import { isXposedLocalUploadEcho } from '../../services/xposedEngine/XposedEngine';
 import { pauseAutoSync } from '@/services/sync/autoSyncPause';
 import * as startupClock from '../../services/StartupTiming';
 
@@ -118,6 +129,29 @@ describe('ClipboardChangedHandler 启动基线窗口', () => {
 
   afterEach(() => {
     jest.restoreAllMocks();
+  });
+
+  it('SystemUI 本机回传照常更新云剪贴板，只有其他设备的新内容显示复制通知', async () => {
+    jest.mocked(configService.getConfig).mockResolvedValue({
+      ...DEFAULT_APP_CONFIG,
+      appMode: 'root',
+      syncMode: 'engine',
+      enableSystemUiEngine: true,
+      showRemoteClipboardNotification: true,
+    });
+    jest.mocked(isXposedLocalUploadEcho).mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+
+    await handler.processRemoteClipboardContent(content);
+
+    expect(isXposedLocalUploadEcho).toHaveBeenCalledWith('server', content.profileHash);
+    expect(showRemoteClipboardNotification).not.toHaveBeenCalled();
+    expect(clipboardSyncState.setRemoteContent).toHaveBeenCalledWith(content);
+
+    const otherDeviceContent = { ...content, text: 'other device text', profileHash: 'other-hash' };
+    await handler.processRemoteClipboardContent(otherDeviceContent);
+
+    expect(showRemoteClipboardNotification).toHaveBeenCalledTimes(1);
+    expect(showRemoteClipboardNotification).toHaveBeenCalledWith(otherDeviceContent.text);
   });
 
   it('两秒内首次本地内容仅建立基线', async () => {

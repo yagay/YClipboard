@@ -184,6 +184,21 @@ class XposedEngineModule : Module() {
             promise.resolve(true)
         }
 
+        AsyncFunction("isLocalUploadEcho") { serverId: String, hash: String, promise: Promise ->
+            val context = resolveContext()
+            if (context == null) {
+                promise.resolve(false)
+                return@AsyncFunction
+            }
+            WORKER.execute {
+                val reply = request(context, BridgeKeys.IS_LOCAL_UPLOAD_ECHO, Bundle().apply {
+                    putString("serverId", serverId)
+                    putString("hash", hash)
+                }, 1_800)
+                promise.resolve(reply?.getBoolean("matches") == true)
+            }
+        }
+
         AsyncFunction("uploadNow") { promise: Promise ->
             sendCommand(resolveContext(), BridgeKeys.UPLOAD_NOW)
             NativeLogger.diagnostic("engine", "start", "ok", "lsposed")

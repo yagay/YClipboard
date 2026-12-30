@@ -69,6 +69,7 @@ interface NativeEngineBridge {
   isEngineAvailable(): Promise<boolean>;
   applyConfig(configJson: string, revision: number): Promise<XposedEngineApplyResult>;
   getStatus(): Promise<XposedEngineStatus>;
+  isLocalUploadEcho?(serverId: string, hash: string): Promise<boolean>;
   triggerSync(): Promise<boolean>;
   uploadNow(): Promise<boolean>;
   clearEngineData(): Promise<boolean>;
@@ -223,6 +224,7 @@ export function buildEngineConfig(
       forcePathStyle: server.forcePathStyle ?? null,
     })),
     activeServerIndex: config.activeServerIndex ?? -1,
+    notificationServerId: config.servers?.[config.activeServerIndex]?.id ?? null,
     syncInterval: config.syncInterval ?? 5000,
     enableAutoSync: backgroundOn && config.autoSync !== false,
     conflictResolution: mapConflictResolution(config.conflictResolution),
@@ -307,6 +309,14 @@ export async function getXposedEngineStatus(): Promise<XposedEngineStatus> {
   } catch (error) {
     console.warn('[XposedEngine] getStatus failed:', error);
     return unavailableEngineStatus;
+  }
+}
+
+export async function isXposedLocalUploadEcho(serverId: string, hash: string): Promise<boolean> {
+  try {
+    return (await bridge()?.isLocalUploadEcho?.(serverId, hash.toLowerCase())) === true;
+  } catch {
+    return false;
   }
 }
 

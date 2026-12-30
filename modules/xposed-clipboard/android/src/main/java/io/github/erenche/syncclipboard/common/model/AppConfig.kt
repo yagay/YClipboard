@@ -11,6 +11,7 @@ data class AppConfig(
     val servers: List<ServerConfig> = emptyList(),
     /** 当前激活的服务器索引 */
     val activeServerIndex: Int = -1,
+    val notificationServerId: String? = null,
     /** 同步间隔（毫秒） */
     val syncInterval: Long = 5000,
     /** 是否启用自动同步（总开关）。关闭后不轮询远程、不上传本地，子开关也会被置为 false */
