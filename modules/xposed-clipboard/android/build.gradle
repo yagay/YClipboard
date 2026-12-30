@@ -5,6 +5,32 @@ plugins {
   id 'com.google.devtools.ksp'
 }
 
+// Hash source inputs instead of the APK/versionCode: an app UI-only edit must not retire host hooks.
+// Shared entry, protocol, library dependencies and native utility inputs conservatively affect both.
+def scopeDigest = { String scope ->
+  def digest = java.security.MessageDigest.getInstance('SHA-256')
+  def nativeFiles = fileTree('src/main').files.findAll { it.isFile() }
+  def appOnly = ['GboardSettingsModule.kt', 'ScopeReloadCoordinator.kt', 'XposedClipboardClient.kt', 'XposedClipboardModule.kt', 'XposedEngineModule.kt', 'XposedEngineBridge.kt'] as Set
+  def inputs = nativeFiles.findAll { f ->
+    def path = projectDir.toPath().relativize(f.toPath()).toString().replace('\\', '/')
+    if (appOnly.contains(f.name)) return false
+    if (path.contains('/xposedclipboard/gboard/')) return scope == 'gboard'
+    if (path.contains('/xposedclipboard/hook/') && f.name != 'XposedClipboardEntry.kt' && f.name != 'ModuleMode.kt') return scope == 'systemUi'
+    if (path.contains('/syncclipboard/')) return scope == 'systemUi'
+    return true
+  }.collect { f -> [path: 'module/' + projectDir.toPath().relativize(f.toPath()).toString().replace('\\', '/'), file: f] }
+  inputs.add([path: 'module/build.gradle', file: file('build.gradle')])
+  def utility = project(':native-util').projectDir
+  fileTree(dir: utility, includes: ['src/main/**', 'build.gradle', 'build.gradle.kts']).files.findAll { it.isFile() }.each { f ->
+    inputs.add([path: 'native-util/' + utility.toPath().relativize(f.toPath()).toString().replace('\\', '/'), file: f])
+  }
+  inputs.sort { it.path }.each { item ->
+    digest.update(item.path.getBytes('UTF-8')); digest.update((byte) 0)
+    digest.update(item.file.bytes); digest.update((byte) 0)
+  }
+  return digest.digest().encodeHex().toString()
+}
+
 group = 'com.yagay.yclipboard'
 version = '1.0.0'
 
@@ -14,9 +40,12 @@ android {
     versionCode 1
     versionName "1.0.0"
     consumerProguardFiles 'consumer-rules.pro'
+    buildConfigField 'String', 'SCOPE_SYSTEM_UI_REVISION', '"' + scopeDigest('systemUi') + '"'
+    buildConfigField 'String', 'SCOPE_GBOARD_REVISION', '"' + scopeDigest('gboard') + '"'
   }
   buildFeatures {
     aidl true
+    buildConfig true
   }
 }
 

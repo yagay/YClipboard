@@ -22,6 +22,18 @@ jest.mock('@/services/gboard/ScopeRestart', () => ({
   },
 }));
 jest.mock('@/services/gboard/GboardSettings', () => ({ restartGboard: jest.fn() }));
+jest.mock('@/services/gboard/ScopeHotReload', () => ({
+  getReloadSnapshot: jest.fn().mockResolvedValue({
+    connected: false,
+    evidence: { systemUi: { targets: [] }, gboard: { targets: [] } },
+  }),
+  unavailableReloadSnapshot: {
+    connected: false,
+    evidence: { systemUi: { targets: [] }, gboard: { targets: [] } },
+  },
+  scopeState: jest.fn().mockReturnValue('unknown'),
+  reloadScope: jest.fn(),
+}));
 
 const showMessage = jest.fn();
 beforeEach(() => {

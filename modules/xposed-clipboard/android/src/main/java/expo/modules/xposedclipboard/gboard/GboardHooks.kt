@@ -485,6 +485,7 @@ internal class GboardHooks(private val module: XposedModule) {
                     runCatching {
                         reply.send(0, Bundle().apply {
                             putString("status", "ok")
+                            putString("scopeRevision", expo.modules.xposedclipboard.BuildConfig.SCOPE_GBOARD_REVISION)
                             putBoolean("enabled", policy.enabled)
                             putInt("registered", registeredCount + nativeList.hookCount.get() + commaEmoji.registered.get() + commaEmoji.symbolRegistered.get() + commaEmoji.symbolTouchRegistered.get() + spaceSwipe.registered.get())
                             putBoolean("commaEmojiDiscovered", commaEmoji.discovered.get())

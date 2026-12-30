@@ -167,6 +167,7 @@ internal class SystemUiClipboardBridge private constructor(private val context: 
         P.METHOD_PING -> Bundle().apply {
             putBoolean(P.KEY_ACTIVE, true)
             putInt(P.KEY_VERSION, P.MODULE_PROTOCOL_VERSION)
+            putString(P.KEY_SCOPE_REVISION, expo.modules.xposedclipboard.BuildConfig.SCOPE_SYSTEM_UI_REVISION)
         }
         P.METHOD_HAS_TEXT -> Bundle().apply { putBoolean(P.KEY_VALUE, hasText()) }
         P.METHOD_GET_TEXT -> getText(params)

@@ -225,6 +225,11 @@ internal object XposedClipboardClient {
         return pingInternal(ensureContext(context), force = false)
     }
 
+    /** Probe only bridge identity; does not request clipboard contents. */
+    fun scopeRevision(context: Context): String = sendRequest(
+        ensureContext(context), XposedClipboardProtocol.METHOD_PING, Bundle.EMPTY, PING_TIMEOUT_MS
+    )?.getString(XposedClipboardProtocol.KEY_SCOPE_REVISION).orEmpty()
+
     fun hasString(context: Context): Boolean {
         val ctx = ensureContext(context)
         val reply = sendRequest(

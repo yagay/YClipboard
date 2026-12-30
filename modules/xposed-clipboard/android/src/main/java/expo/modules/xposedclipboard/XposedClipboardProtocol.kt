@@ -44,6 +44,7 @@ object XposedClipboardProtocol {
     // 回传 Bundle 的键
     const val KEY_ACTIVE = "active"
     const val KEY_VERSION = "version"
+    const val KEY_SCOPE_REVISION = "scopeRevision"
     const val KEY_VALUE = "value"
     const val KEY_TEXT = "text"
     const val KEY_TEXT_FILE = "textFile"

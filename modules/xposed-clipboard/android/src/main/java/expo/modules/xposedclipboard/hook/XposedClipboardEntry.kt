@@ -174,8 +174,9 @@ class XposedClipboardEntry : XposedModule() {
             }
             SystemUiEngineBootstrap.teardown()
             SystemUiClipboardBridge.teardown()
+            Log.i(TAG, "SystemUI reload teardown completed")
             true
-        }.getOrDefault(false)
+        }.onFailure { Log.w(TAG, "SystemUI reload teardown failed: ${it.javaClass.simpleName}") }.getOrDefault(false)
     }
 
     override fun onHotReloaded(param: XposedModuleInterface.HotReloadedParam) {
@@ -216,10 +217,13 @@ class XposedClipboardEntry : XposedModule() {
         // 热重载会卸载旧 Hook，需要重新安装明文流量钩子并重建桥接与引擎。
         hookCleartextTrafficPermitted()
         // 热重载不会重放 Application 生命周期，直接取当前进程的 Application 重新安装。
-        val application = currentApplication() ?: return
-        if (application.packageName == XposedClipboardProtocol.SYSTEM_UI_PACKAGE) {
-            installSystemUi(application)
+        val application = currentApplication()
+        if (application?.packageName != XposedClipboardProtocol.SYSTEM_UI_PACKAGE) {
+            Log.w(TAG, "SystemUI reload restore skipped: application unavailable")
+            return
         }
+        installSystemUi(application)
+        Log.i(TAG, "SystemUI reload restore requested; awaiting app-side bridge verification")
     }
 
     private fun installSystemUi(application: Application) {

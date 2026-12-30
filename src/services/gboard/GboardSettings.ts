@@ -38,6 +38,7 @@ export type GboardPreview = {
 
 export type GboardDiagnostics = {
   status: string;
+  scopeRevision?: string;
   enabled?: boolean;
   registered?: number;
   queryMatched?: boolean;

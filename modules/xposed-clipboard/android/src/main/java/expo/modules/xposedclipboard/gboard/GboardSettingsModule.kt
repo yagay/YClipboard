@@ -115,6 +115,22 @@ class GboardSettingsModule : Module() {
             status()
         }
         // Fixed, user-initiated maintenance operations; never change scopes or stop system_server.
+        AsyncFunction("getScopeReloadSnapshot") { promise: Promise ->
+            val context = appContext.reactContext?.applicationContext
+            val service = framework()
+            if (context == null || service == null) {
+                promise.resolve(mapOf("connected" to false))
+            } else restartWorker.execute {
+                promise.resolve(ScopeReloadCoordinator.snapshot(context, service))
+            }
+        }
+        AsyncFunction("hotReloadScope") { scope: String, promise: Promise ->
+            val service = framework()
+            if (service == null) promise.resolve(mapOf("status" to "unavailable"))
+            else restartWorker.execute {
+                promise.resolve(mapOf("status" to ScopeReloadCoordinator.reload(service, scope)))
+            }
+        }
         AsyncFunction("getScopeRestartStatus") {
             val service = framework()
             val scope = runCatching { service?.scope }.getOrNull()
@@ -198,7 +214,7 @@ class GboardSettingsModule : Module() {
                         if (data?.getString("status") != "ok") {
                             finish(mapOf("status" to "unavailable")); return
                         }
-                        finish(mapOf("status" to "ok", "enabled" to data.getBoolean("enabled"),
+                        finish(mapOf("status" to "ok", "scopeRevision" to data.getString("scopeRevision").orEmpty(), "enabled" to data.getBoolean("enabled"),
                             "registered" to data.getInt("registered"), "queryMatched" to data.getBoolean("queryMatched"),
                             "cleanupMatched" to data.getBoolean("cleanupMatched"), "sensitiveMatched" to data.getBoolean("sensitiveMatched"),
                             "mergeMatched" to data.getBoolean("mergeMatched"), "observed" to data.getInt("observed"),

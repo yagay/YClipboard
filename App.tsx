@@ -26,6 +26,7 @@ import { setDynamicShortcuts } from 'shortcut';
 import { moveTaskToBack, setExcludeFromRecents } from 'native-util';
 import { pauseAutoSync } from '@/services/sync/autoSyncPause';
 import { requestServiceRuntime, useForegroundRecovery } from './src/services/ServiceRuntime';
+import { automaticallyReloadChangedScopes } from './src/services/gboard/ScopeHotReload';
 
 const QUICK_UPLOAD_URL = 'syncclipboard://quick-upload';
 const QUICK_DOWNLOAD_URL = 'syncclipboard://quick-download';
@@ -92,6 +93,23 @@ export default function App() {
       loadConfig();
     }
   }, [isLoaded, loadConfig]);
+
+  // Scope fingerprints and live bridge evidence decide whether an APK update needs hot reload.
+  useEffect(() => {
+    if (!isLoaded || Platform.OS !== 'android' || config?.appMode !== 'root') return;
+    let active = true;
+    const check = () =>
+      void automaticallyReloadChangedScopes(() => active && AppState.currentState === 'active');
+    const timer = setTimeout(check, 2000);
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') check();
+    });
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      subscription.remove();
+    };
+  }, [isLoaded, config?.appMode]);
 
   // 应用启动时恢复「最近任务隐藏」设置（仅 Android）
   useEffect(() => {

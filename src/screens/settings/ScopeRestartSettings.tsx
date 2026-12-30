@@ -8,6 +8,13 @@ import {
   restartSystemUi,
   unavailableScopeStatus,
 } from '@/services/gboard/ScopeRestart';
+import {
+  getReloadSnapshot,
+  reloadScope,
+  scopeState,
+  unavailableReloadSnapshot,
+} from '@/services/gboard/ScopeHotReload';
+import type { ReloadScope, ScopeState } from '@/services/gboard/ScopeReloadPolicy';
 import type { SettingsModuleProps } from './types';
 
 /** Explicit maintenance controls, separate from clipboard access and synchronization modes. */
@@ -17,6 +24,7 @@ export function ScopeRestartSettings({
 }: SettingsModuleProps & { rootMode: boolean }) {
   const { t } = useTranslation();
   const [status, setStatus] = useState(unavailableScopeStatus);
+  const [reloadSnapshot, setReloadSnapshot] = useState(unavailableReloadSnapshot);
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
   const active = useRef(false);
@@ -25,10 +33,16 @@ export function ScopeRestartSettings({
 
   const refresh = useCallback(async () => {
     try {
-      const next = await getScopeRestartStatus();
-      if (active.current) setStatus(next);
+      const [next, reload] = await Promise.all([getScopeRestartStatus(), getReloadSnapshot()]);
+      if (active.current) {
+        setStatus(next);
+        setReloadSnapshot(reload);
+      }
     } catch {
-      if (active.current) setStatus(unavailableScopeStatus);
+      if (active.current) {
+        setStatus(unavailableScopeStatus);
+        setReloadSnapshot(unavailableReloadSnapshot);
+      }
     }
   }, []);
   useEffect(() => {
@@ -93,8 +107,58 @@ export function ScopeRestartSettings({
       ]
     );
   };
+  const stateLabel = {
+    notRunning: 'settings.scopeReloadNotRunning',
+    current: 'settings.scopeReloadCurrent',
+    unchanged: 'settings.scopeReloadUnchanged',
+    changed: 'settings.scopeReloadChanged',
+    unknown: 'settings.scopeReloadUnknown',
+    reloading: 'settings.scopeReloadInProgress',
+    failed: 'settings.scopeReloadFailed',
+  } as const satisfies Record<ScopeState, string>;
+  const reloadAction = async (scope: ReloadScope) => {
+    if (!rootMode || pending.current) return;
+    pending.current = true;
+    setBusy(true);
+    try {
+      const result = await reloadScope(scope);
+      if (active.current)
+        showMessage(
+          result.status === 'ok'
+            ? t('settings.scopeReloadVerified')
+            : `${t('settings.scopeReloadNotVerified')} (${result.status})`,
+          result.status === 'ok' ? 'success' : 'error'
+        );
+    } finally {
+      pending.current = false;
+      if (active.current) {
+        setBusy(false);
+        void refresh();
+      }
+    }
+  };
+  const canReload = (scope: ReloadScope) =>
+    rootMode &&
+    reloadSnapshot.connected &&
+    !busy &&
+    ['changed', 'unknown', 'failed'].includes(scopeState(reloadSnapshot, scope)) &&
+    reloadSnapshot.evidence[scope].targets.length > 0;
   return (
     <SettingsSection title={t('settings.scopeRestartSection')}>
+      <SettingAction
+        label={t('settings.scopeReloadGboard')}
+        description={t(stateLabel[scopeState(reloadSnapshot, 'gboard')])}
+        buttonText={t('settings.scopeReloadAction')}
+        disabled={!canReload('gboard')}
+        onPress={() => void reloadAction('gboard')}
+      />
+      <SettingAction
+        label={t('settings.scopeReloadSystemUi')}
+        description={t(stateLabel[scopeState(reloadSnapshot, 'systemUi')])}
+        buttonText={t('settings.scopeReloadAction')}
+        disabled={!canReload('systemUi')}
+        onPress={() => void reloadAction('systemUi')}
+      />
       <SettingAction
         label={t('settings.gboardRestart')}
         buttonText={t('settings.gboardRestart')}
